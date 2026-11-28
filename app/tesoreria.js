@@ -1588,10 +1588,10 @@ const GASTOS = [
 ];
 // Lotes abiertos que explican un depósito: uno, o 2 o 3 que suman exacto su importe, todos del día del depósito a 5
 // días antes (o el día siguiente); entre los que cumplen, el más cercano en fecha.
-// Hasta 99 centavos de diferencia entre el depósito y sus lotes es redondeo (28/11/2026: los pagos de PedidosYa a BRUBANK del 20/11 y el
+// Hasta $10 de diferencia entre el depósito y sus lotes es redondeo (28/11/2026: los pagos de PedidosYa a BRUBANK del 20/11 y el
 // 27/11 llegaron con 5 y 6 centavos de diferencia y quedaron sin confirmar, con $2,9 M en "a acreditar" que ya estaban en el banco). Primero
 // lo exacto; si no hay, lo más chico. Devuelve los lotes con la diferencia (depósito − lotes) en `dif`.
-const REDONDEO_LOTE = 99n;
+const REDONDEO_LOTE = 1000n; // centavos: $10 (Fer, 28/11/2026: 99 centavos era poco)
 function grupoDeLotes(lotes, l) {
   const dias = x => (Date.parse(l.fecha) - Date.parse(x.fecha)) / 864e5, L = centavos(l.importe);
   const cand = lotes.filter(x => dias(x) >= -1 && dias(x) <= 5 && centavos(x.neto) <= L + REDONDEO_LOTE);
