@@ -35,7 +35,15 @@
     .sa .f{grid-column:1;} .sa .i{grid-column:2;grid-row:1;} .sa .c{grid-column:1 / -1;}
     .sa > div,.sa > select,.sa > .acc{grid-column:1 / -1;}
   }
-  .ref-p{color:var(--mut);font-size:.86rem;margin:4px 0 0;}
+  /* Lo que cobra el colaborador y lo que lleva pagado en el período (Fer, 28/11/2026: verlo antes de cargar el importe). */
+  .info-pago{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin:4px 0 12px;background:var(--bg);}
+  .info-pago .ip-sub{color:var(--mut);font-size:.84rem;margin:0 0 8px;}
+  .info-pago .ip-k{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+  .info-pago .ip-k span{display:block;color:var(--mut);font-size:.8rem;} .info-pago .ip-k b{font-size:1.25rem;font-weight:600;font-stretch:80%;font-variant-numeric:tabular-nums;}
+  .info-pago .ip-k b.ok{color:var(--ok);} .info-pago .ip-k b.aviso{color:var(--aviso);}
+  .info-pago ul{list-style:none;margin:8px 0 0;padding:8px 0 0;border-top:1px solid var(--line);font-size:.86rem;}
+  .info-pago li{display:flex;justify-content:space-between;gap:10px;padding:2px 0;} .info-pago li span:first-child{color:var(--mut);}
+  @media (max-width:600px){ .info-pago .ip-k{grid-template-columns:minmax(0,1fr) minmax(0,1fr);} }
 </style>
 </head>
 <body>
@@ -111,12 +119,12 @@
 <dialog id="dlgPago" style="width:min(640px,calc(100vw - 32px))">
   <form id="fp" novalidate>
     <h2>Registrar pago</h2>
+    <div class="fila"><label>Colaborador *<select name="colaborador_id"></select></label></div>
+    <div class="info-pago" id="pInfo" hidden></div>
     <div class="fila">
-      <label>Colaborador *<select name="colaborador_id"></select></label>
       <label>Concepto *<select name="concepto" data-nativo></select></label>
+      <label id="pPerMes">Mes que paga<input type="month" name="mes"></label>
     </div>
-    <p class="ref-p" id="pRef"></p>
-    <div class="fila" id="pPerMes"><label>Mes que paga<input type="month" name="mes"></label></div>
     <div class="fila" id="pPerRango">
       <label id="pDesdeL">Desde<input type="date" name="desde"></label>
       <label id="pHastaL">Hasta<input type="date" name="hasta"></label>
@@ -124,10 +132,10 @@
     </div>
     <div class="fila">
       <label>Importe *<input name="importe" inputmode="numeric"></label>
-      <label>Fecha de pago *<input type="date" name="fecha"></label>
+      <label>Cómo se pagó *<select name="cuenta_id"></select></label>
     </div>
     <div class="fila">
-      <label>Sale de *<select name="cuenta_id"></select></label>
+      <label>Fecha de pago *<input type="date" name="fecha"></label>
       <label>Local (para el costo)<select name="sede_id"></select></label>
     </div>
     <div class="fila"><label>Detalle<input name="detalle" placeholder="horas del sábado, a cuenta del sueldo…"></label></div>
@@ -271,28 +279,72 @@ function semanaAnterior() {
   const l = d.toISOString().slice(0, 10); d.setUTCDate(d.getUTCDate() + 6);
   return [l, d.toISOString().slice(0, 10)];
 }
+// Un fijo cobra por mes: todo lo que se le paga (sueldo, adelanto, horas extra, presentismo…) va contra un mes, salvo la liquidación final.
+// Un eventual, por semana o jornal; su presentismo, SAC o vacaciones, por mes.
+const esPorMes = (c, v) => c && (c.tipo === 'fijo' ? v !== 'liquidacion_final' : POR_MES.includes(v));
 function conceptoPago() {
-  const c = cols.find(x => x.id === fp.colaborador_id.value), v = fp.concepto.value, porMes = POR_MES.includes(v);
+  const c = cols.find(x => x.id === fp.colaborador_id.value), v = fp.concepto.value, porMes = esPorMes(c, v);
   $('#pPerMes').hidden = !porMes; $('#pPerRango').hidden = porMes;
   $('#pDesdeL').firstChild.textContent = v === 'jornal' ? 'Día' : 'Desde';
   $('#pHastaL').hidden = v === 'jornal'; $('#pJorL').hidden = !['jornal', 'semana'].includes(v);
   if (v === 'semana' && !fp.desde.value) [fp.desde.value, fp.hasta.value] = semanaAnterior();
   if (v === 'jornal' && !fp.desde.value) fp.desde.value = hoy();
-  if (c && c.importe_ref && !fp.importe.value && ((c.tipo === 'fijo' && v === 'sueldo') || (c.tipo === 'eventual' && v === c.modalidad))) fp.importe.value = miles(c.importe_ref);
+  if (c && c.importe_ref && !fp.importe.value && c.tipo === 'eventual' && v === c.modalidad) fp.importe.value = miles(c.importe_ref);
+  infoPago();
 }
+// Lo que cobra y lo que lleva pagado en el período del pago: el mes (fijo), la semana o el mes del día (eventual).
+const pagosDe = new Map();
+const NOMBRE_MES = m => new Date(m + '-15T12:00:00Z').toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+function periodoInfo(c) {
+  const v = fp.concepto.value;
+  if (esPorMes(c, v) || !(fp.desde.value || fp.fecha.value)) { const m = fp.mes.value || hoy().slice(0, 7); return { d: m + '-01', h: finMes(m), nombre: NOMBRE_MES(m) }; }
+  if (v === 'semana' && fp.desde.value && fp.hasta.value) return { d: fp.desde.value, h: fp.hasta.value, nombre: `la semana del ${fecha(fp.desde.value)} al ${fecha(fp.hasta.value)}` };
+  const m = (fp.desde.value || fp.fecha.value).slice(0, 7);
+  return { d: m + '-01', h: finMes(m), nombre: NOMBRE_MES(m) };
+}
+async function infoPago() {
+  const c = cols.find(x => x.id === fp.colaborador_id.value), box = $('#pInfo');
+  if (!c) { box.hidden = true; return; }
+  if (!pagosDe.has(c.id)) {
+    box.hidden = false; box.replaceChildren(el('p', { className: 'ip-sub', textContent: 'Consultando lo pagado…' }));
+    try { pagosDe.set(c.id, (await api(`fin/colaboradores/pagos?colaborador=${c.id}`)).pagos); } catch (e) { box.replaceChildren(el('p', { className: 'ip-sub', textContent: e.message })); return; }
+    if (fp.colaborador_id.value !== c.id) return;
+  }
+  const per = periodoInfo(c);
+  // Un pago cae en el período por el período que paga; uno sin período, por su fecha.
+  const P = pagosDe.get(c.id).filter(p => p.desde ? p.desde <= per.h && (p.hasta || p.desde) >= per.d : p.fecha >= per.d && p.fecha <= per.h);
+  const pagado = P.reduce((t, p) => t + centavos(p.importe), 0n);
+  const ref = c.importe_ref ? centavos(c.importe_ref) : null;
+  const mensual = c.tipo === 'fijo' && ref !== null, resta = mensual ? ref - pagado : null;
+  const cobra = ref === null ? 'sin salario base' : `${pesos(c.importe_ref)} ${c.tipo === 'fijo' ? 'por mes' : c.modalidad === 'semana' ? 'por semana' : 'por jornal'}`;
+  box.hidden = false;
+  box.replaceChildren(
+    el('p', { className: 'ip-sub', textContent: [`${TIPO[c.tipo]}${c.modalidad ? ' por ' + c.modalidad : ''}`, c.puesto, c.con_recibo ? 'con recibo' : 'sin recibo', c.sede].filter(Boolean).join(' · ') }),
+    el('div', { className: 'ip-k' },
+      el('div', {}, el('span', { textContent: 'Cobra' }), el('b', { textContent: ref === null ? '—' : pesos(c.importe_ref) }), el('span', { textContent: ref === null ? 'cargalo en su ficha' : cobra.replace(/^\S+ /, '') })),
+      el('div', {}, el('span', { textContent: 'Pagado en ' + per.nombre }), el('b', { textContent: pesos(deCentavos(pagado)) }), el('span', { textContent: `${P.length} pago${P.length === 1 ? '' : 's'}` })),
+      mensual ? el('div', {}, el('span', { textContent: resta >= 0n ? 'Resta pagar' : 'Pagado de más' }),
+        el('b', { className: resta > 0n ? 'aviso' : 'ok', textContent: pesos(deCentavos(resta < 0n ? -resta : resta)) }), el('span', { textContent: 'contra el salario base' })) : ''),
+    P.length ? el('ul', {}, ...P.map(p => el('li', {}, el('span', { textContent: `${fecha(p.fecha)} · ${CONCEPTO[p.concepto]}${p.detalle ? ' · ' + p.detalle : ''}` }), el('span', { textContent: pesos(p.importe) })))) : '');
+  // En un sueldo, se propone lo que resta del mes (si no se tocó el importe).
+  if (mensual && fp.concepto.value === 'sueldo' && !fp.importe.dataset.tocado) fp.importe.value = resta > 0n ? miles(deCentavos(resta)) : '';
+}
+fp.importe.addEventListener('input', () => { fp.importe.dataset.tocado = '1'; });
+fp.mes.addEventListener('change', infoPago); fp.desde.addEventListener('change', infoPago); fp.hasta.addEventListener('change', infoPago); fp.fecha.addEventListener('change', infoPago);
 function colPago() {
   const c = cols.find(x => x.id === fp.colaborador_id.value);
   opciones(fp.concepto, (c ? conceptos[c.tipo] : []).map(x => [x, CONCEPTO[x]]), c ? (c.tipo === 'fijo' ? 'sueldo' : c.modalidad || 'jornal') : null);
   if (c) fp.sede_id.value = c.sede_id;
-  $('#pRef').textContent = c ? `${TIPO[c.tipo]}${c.modalidad ? ' por ' + c.modalidad : ''}${c.con_recibo ? ', con recibo' : ''} · ${c.sede}` + (c.importe_ref ? ` · salario base ${pesos(c.importe_ref)}` : '') : '';
-  fp.desde.value = fp.hasta.value = ''; fp.importe.value = ''; conceptoPago();
+  fp.desde.value = fp.hasta.value = ''; fp.importe.value = ''; delete fp.importe.dataset.tocado; conceptoPago();
 }
 fp.colaborador_id.onchange = colPago; fp.concepto.onchange = () => { fp.desde.value = fp.hasta.value = ''; conceptoPago(); };
 function abrirPago(id) {
-  fp.reset(); msg('', '', '#msgP');
+  fp.reset(); msg('', '', '#msgP'); pagosDe.clear(); delete fp.importe.dataset.tocado;
   opcionesCol(fp.colaborador_id, id || null);
-  const cs = cuentas.filter(x => x.activa && ['caja', 'banco', 'socios'].includes(x.tipo));
-  opciones(fp.cuenta_id, cs.map(x => [x.id, x.nombre]), (cs.find(x => x.tipo === 'caja' && /mayor/i.test(x.nombre)) || cs.find(x => x.tipo === 'caja') || cs[0] || {}).id);
+  // Cómo se pagó: efectivo de una caja, transferencia de un banco o pagado por los socios.
+  const cs = cuentas.filter(x => x.activa && ['caja', 'banco', 'socios'].includes(x.tipo)).sort((a, b) => ['caja', 'banco', 'socios'].indexOf(a.tipo) - ['caja', 'banco', 'socios'].indexOf(b.tipo));
+  opciones(fp.cuenta_id, cs.map(x => [x.id, x.tipo === 'caja' ? `Efectivo · ${x.nombre}` : x.tipo === 'banco' ? `Transferencia · ${x.nombre}` : 'Lo pagaron los socios']),
+    (cs.find(x => x.tipo === 'caja' && /mayor/i.test(x.nombre)) || cs.find(x => x.tipo === 'caja') || cs[0] || {}).id);
   opciones(fp.sede_id, sedes.map(s => [s.id, s.nombre]), (central || {}).id);
   fp.fecha.value = hoy();
   const m = new Date(hoy() + 'T12:00:00Z'); m.setUTCDate(0); fp.mes.value = m.toISOString().slice(0, 7);   // a principio de mes se paga el mes anterior
@@ -301,7 +353,7 @@ function abrirPago(id) {
 }
 fp.onsubmit = async e => {
   e.preventDefault();
-  const v = fp.concepto.value, porMes = POR_MES.includes(v);
+  const v = fp.concepto.value, porMes = esPorMes(cols.find(x => x.id === fp.colaborador_id.value), v);
   const b = { colaborador_id: fp.colaborador_id.value, concepto: v, importe: fp.importe.value.replace(/\./g, '').trim(), fecha: fp.fecha.value,
     cuenta_id: fp.cuenta_id.value, sede_id: fp.sede_id.value, detalle: fp.detalle.value.trim(), jornadas: fp.jornadas.value.trim() };
   if (porMes && fp.mes.value) { b.desde = fp.mes.value + '-01'; b.hasta = finMes(fp.mes.value); }

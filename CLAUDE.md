@@ -1153,6 +1153,11 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   **rubro del concepto** (por clave: `sueldos`, `eventuales`, `sac_vacaciones`, `indemnizaciones`; un eventual va siempre a eventuales) y
   el **local del colaborador** (se puede cambiar en el pago). Decisiones de Fer: el **adelanto es costo el día que se paga**, en el rubro
   del sueldo (descontarlo del sueldo es de la liquidación); el costo va al local del colaborador.
+- **Registrar pago** (Fer, 28/11/2026): primero el colaborador y una tarjeta con lo que cobra (salario base por mes, semana o jornal), lo
+  pagado en el período (cada pago y su concepto) y, si es fijo, lo que resta contra el salario base, que se propone como importe del sueldo;
+  después concepto, importe y "Cómo se pagó" (efectivo de una caja, transferencia de un banco o lo pagaron los socios). A un fijo todo se le
+  imputa a un mes (también adelantos y horas extra), salvo la liquidación final; a un eventual, la semana o el día. Un pago cae en un período
+  por el período que paga, o por su fecha si no tiene.
 - Tres entradas: **Registrar pago** (crea el egreso en la cuenta elegida, casi siempre efectivo; `POST /fin/colaboradores/pagos`),
   **Sin asignar** (lo clasificado en esos rubros **desde el 01/11/2026** sin colaborador, octubre está cerrado: se propone el colaborador por
   el nombre del concepto, en Fudo sacando las palabras de relleno de la descripción, y "Nuevo: …" lo crea al asignar;
