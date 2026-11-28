@@ -10,8 +10,8 @@ const r = express.Router();
 
 const TIPOS = ['fijo', 'eventual'];
 const CONCEPTOS = {
-  fijo: ['sueldo', 'adelanto', 'extra', 'sac', 'vacaciones', 'liquidacion_final', 'otro'],
-  eventual: ['semana', 'jornal', 'extra', 'adelanto', 'otro'],
+  fijo: ['sueldo', 'presentismo', 'adelanto', 'extra', 'sac', 'vacaciones', 'liquidacion_final', 'otro'],
+  eventual: ['semana', 'jornal', 'presentismo', 'extra', 'adelanto', 'otro'],
 };
 // El rubro de cada concepto (por clave: el nombre se puede cambiar en Rubros y reglas). El adelanto es costo el día que se paga, en el
 // rubro del sueldo (decisión de Fer, 28/11/2026).
@@ -128,7 +128,7 @@ async function atar(c, movId, co, p, sede) {
      ON CONFLICT (movimiento_id) DO UPDATE SET rubro_id = EXCLUDED.rubro_id, sede_id = EXCLUDED.sede_id, comercio_id = NULL, regla_id = NULL,
        por = org.usuario_actual(), en = now()`, [movId, rubro, sede || co.sede_id]);
 }
-const NOMBRE_CONCEPTO = { sueldo: 'Sueldo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC', vacaciones: 'Vacaciones', semana: 'Semana',
+const NOMBRE_CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC', vacaciones: 'Vacaciones', semana: 'Semana',
   jornal: 'Jornal', liquidacion_final: 'Liquidación final', otro: 'Pago' };
 
 // Un pago nuevo (en efectivo, casi siempre): el egreso de la cuenta, clasificado, y atado al colaborador.

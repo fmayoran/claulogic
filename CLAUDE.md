@@ -1139,7 +1139,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   **eventual** (cobra por semana o por jornal), local donde trabaja (`sede_id`, CF CENTRAL si es del centro), puesto, ingreso y egreso,
   importe de referencia (sueldo mensual, o lo de una semana o un jornal), CBU y alias. No se borra: se desactiva.
 - `rrhh.pago` (clave = el movimiento): de quién y de qué es un **egreso de tesorería** (caja, banco o préstamos de socios): concepto (fijo:
-  sueldo, adelanto, horas extra, SAC, vacaciones, liquidación final, otro; eventual: semana, jornal, horas extra, adelanto, otro), período
+  sueldo, presentismo, adelanto, horas extra, SAC, vacaciones, liquidación final, otro; eventual: semana, jornal, presentismo, horas extra, adelanto, otro), período
   (mes, semana o día), jornadas y detalle. La plata y el rubro siguen en `fin.movimiento_tes` y `fin.clasificacion`: atar un pago pone el
   **rubro del concepto** (por clave: `sueldos`, `eventuales`, `sac_vacaciones`, `indemnizaciones`; un eventual va siempre a eventuales) y
   el **local del colaborador** (se puede cambiar en el pago). Decisiones de Fer: el **adelanto es costo el día que se paga**, en el rubro
@@ -1150,7 +1150,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   `GET /fin/colaboradores/sin-asignar`, `POST /fin/colaboradores/asignar`, una transacción por pago) y `POST /fin/colaboradores/vincular`
   para un egreso cualquiera. Un pago se **desasigna** (el egreso queda) o se **anula** si no está conciliado con el extracto
   (`DELETE /fin/colaboradores/pagos/:mov` con `anular`). Pestañas: Colaboradores (con su ficha y sus pagos), Pagos del mes por concepto y
-  Sin asignar. Al 28/11 había 33 pagos sin asignar desde el 01/11 ($12,7 M) y siguen sin cargar los 23 pagos de personal de Fudo
+  Sin asignar. Al 28/11 había 33 pagos sin asignar desde el 01/11 ($12,7 M; una primera asignación equivocada se deshizo con la migración 20261178, que volvió cada egreso a su rubro y local) y siguen sin cargar los 23 pagos de personal de Fudo
   del 10 al 24/11 ($5.197.000; ver la memoria del módulo).
 - Pendiente: que la grilla de Proceso de egresos ofrezca el colaborador al registrar una línea de sueldo (hoy se registra con el rubro y se
   asigna en Sin asignar); asistencia, liquidación (descontar adelantos), recibos.

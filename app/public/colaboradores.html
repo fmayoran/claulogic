@@ -152,7 +152,7 @@
       <label>Sale de *<select name="cuenta_id"></select></label>
       <label>Local (para el costo)<select name="sede_id"></select></label>
     </div>
-    <div class="fila"><label>Detalle<input name="detalle" placeholder="presentismo, horas del sábado…"></label></div>
+    <div class="fila"><label>Detalle<input name="detalle" placeholder="horas del sábado, a cuenta del sueldo…"></label></div>
     <div class="acciones">
       <button type="submit" class="prim">Registrar</button>
       <button type="button" id="pCancelar">Cancelar</button>
@@ -173,7 +173,7 @@
 <script src="comun.js"></script>
 <script>
 const TIPO = { fijo: 'Fijo', eventual: 'Eventual' };
-const CONCEPTO = { sueldo: 'Sueldo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC (aguinaldo)', vacaciones: 'Vacaciones', semana: 'Semana',
+const CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC (aguinaldo)', vacaciones: 'Vacaciones', semana: 'Semana',
   jornal: 'Jornal', liquidacion_final: 'Liquidación final', otro: 'Otro' };
 let cols = [], conceptos = {}, sedes = [], sociedades = [], cuentas = [], filtro = '', editando = null, central = null;
 const fc = $('#fc'), fp = $('#fp');
@@ -296,7 +296,7 @@ function lunesAnterior() {
 }
 function conceptoPago() {
   const c = cols.find(x => x.id === fp.colaborador_id.value), v = fp.concepto.value;
-  const porMes = ['sueldo', 'sac', 'vacaciones'].includes(v);
+  const porMes = ['sueldo', 'presentismo', 'sac', 'vacaciones'].includes(v);
   $('#pPerMes').hidden = !porMes; $('#pPerRango').hidden = porMes;
   $('#pDesdeL').firstChild.textContent = v === 'jornal' ? 'Día' : 'Desde';
   $('#pHastaL').hidden = v === 'jornal'; $('#pJorL').hidden = !['jornal', 'semana'].includes(v);
@@ -326,7 +326,7 @@ function abrirPago(c) {
 }
 fp.onsubmit = async e => {
   e.preventDefault();
-  const v = fp.concepto.value, porMes = ['sueldo', 'sac', 'vacaciones'].includes(v);
+  const v = fp.concepto.value, porMes = ['sueldo', 'presentismo', 'sac', 'vacaciones'].includes(v);
   const b = { colaborador_id: fp.colaborador_id.value, concepto: v, importe: fp.importe.value.replace(/\./g, '').trim(), fecha: fp.fecha.value,
     cuenta_id: fp.cuenta_id.value, sede_id: fp.sede_id.value, detalle: fp.detalle.value.trim(), jornadas: fp.jornadas.value.trim() };
   if (porMes && fp.mes.value) { b.desde = fp.mes.value + '-01'; b.hasta = finMes(fp.mes.value); }
