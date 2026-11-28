@@ -1,0 +1,283 @@
+// Colaboradores: padrón y pagos (pedido de Fer, 28/11/2026; migración 20261177). Primero la visión financiera: cada pago al personal es
+// un egreso de tesorería (caja, banco o préstamos de socios) clasificado con el rubro de su concepto y el local del colaborador, y
+// rrhh.pago dice de quién y de qué es. Asistencia y liquidación, más adelante.
+// Todo va bajo /fin/: lo ve y lo opera sólo quien tiene finanzas (auth.js), y la base vuelve a exigirlo al mover plata.
+const express = require('express');
+const { pool } = require('./db');
+const { ErrorUsuario, numero, monto, texto, fecha, h, enTransaccion } = require('./util');
+
+const r = express.Router();
+
+const TIPOS = ['fijo', 'eventual'];
+const CONCEPTOS = {
+  fijo: ['sueldo', 'adelanto', 'extra', 'sac', 'vacaciones', 'liquidacion_final', 'otro'],
+  eventual: ['semana', 'jornal', 'extra', 'adelanto', 'otro'],
+};
+// El rubro de cada concepto (por clave: el nombre se puede cambiar en Rubros y reglas). El adelanto es costo el día que se paga, en el
+// rubro del sueldo (decisión de Fer, 28/11/2026).
+const claveRubro = (tipo, concepto) =>
+  ['sac', 'vacaciones'].includes(concepto) ? 'sac_vacaciones'
+    : concepto === 'liquidacion_final' ? 'indemnizaciones'
+      : tipo === 'eventual' ? 'eventuales' : 'sueldos';
+async function rubroDe(c, tipo, concepto) {
+  const clave = claveRubro(tipo, concepto);
+  const { rows: [x] } = await c.query('SELECT id FROM fin.rubro WHERE clave = $1', [clave]);
+  if (!x) throw new ErrorUsuario(`Falta el rubro del sistema "${clave}".`);
+  return x.id;
+}
+// Las claves de los rubros de pagos al personal: lo clasificado así, sin colaborador, está "sin asignar".
+const RUBROS_PERSONAL = ['sueldos', 'eventuales', 'sac_vacaciones', 'indemnizaciones'];
+
+const sinAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+function leerColaborador(b) {
+  const tipo = texto(b.tipo, { campo: 'el tipo', requerido: true });
+  if (!TIPOS.includes(tipo)) throw new ErrorUsuario('El tipo es fijo o eventual.');
+  const modalidad = tipo === 'eventual' ? texto(b.modalidad) || 'jornal' : null;
+  if (modalidad && !['semana', 'jornal'].includes(modalidad)) throw new ErrorUsuario('Un eventual cobra por semana o por jornal.');
+  const cuil = texto(b.cuil) ? String(b.cuil).replace(/\D/g, '') : null;
+  const cbu = texto(b.cbu) ? String(b.cbu).replace(/\s/g, '') : null;
+  return {
+    nombre: texto(b.nombre, { campo: 'el nombre', requerido: true }), cuil, tipo, modalidad,
+    sede_id: texto(b.sede_id, { campo: 'el local donde trabaja', requerido: true }),
+    sociedad_id: tipo === 'fijo' ? texto(b.sociedad_id) : null, puesto: texto(b.puesto),
+    ingreso: fecha(b.ingreso, { campo: 'La fecha de ingreso' }), egreso: fecha(b.egreso, { campo: 'La fecha de egreso' }),
+    importe_ref: texto(b.importe_ref) ? monto(b.importe_ref, { campo: 'El importe de referencia', positivo: true }) : null,
+    cbu, alias: texto(b.alias), notas: texto(b.notas), activo: b.activo !== false,
+  };
+}
+const CAMPOS = ['nombre', 'cuil', 'tipo', 'modalidad', 'sede_id', 'sociedad_id', 'puesto', 'ingreso', 'egreso', 'importe_ref', 'cbu', 'alias', 'notas', 'activo'];
+
+// ── Padrón ──
+r.get('/fin/colaboradores', h(async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT co.*, co.importe_ref::text, s.nombre AS sede, so.nombre AS sociedad,
+            to_char(co.ingreso, 'YYYY-MM-DD') AS ingreso, to_char(co.egreso, 'YYYY-MM-DD') AS egreso,
+            p.ultimo, p.ultimo_importe, COALESCE(p.mes, 0)::text AS pagado_mes, COALESCE(p.pagos, 0)::int AS pagos
+       FROM rrhh.colaborador co JOIN org.sede s ON s.id = co.sede_id LEFT JOIN org.sociedad so ON so.id = co.sociedad_id
+       LEFT JOIN LATERAL (
+         SELECT to_char(max(m.fecha), 'YYYY-MM-DD') AS ultimo,
+                (array_agg((m.salida - m.entrada)::text ORDER BY m.fecha DESC, m.id DESC))[1] AS ultimo_importe,
+                SUM(m.salida - m.entrada) FILTER (WHERE m.fecha >= date_trunc('month', current_date)) AS mes, COUNT(*) AS pagos
+           FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id
+          WHERE pg.colaborador_id = co.id AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)) p ON true
+      ORDER BY co.activo DESC, co.nombre`);
+  res.json({ ok: true, colaboradores: rows, conceptos: CONCEPTOS });
+}));
+
+r.post('/fin/colaboradores', h(async (req, res) => {
+  const x = leerColaborador(req.body);
+  const { rows: [co] } = await pool.query(
+    `INSERT INTO rrhh.colaborador (${CAMPOS.join(', ')}) VALUES (${CAMPOS.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING id`,
+    CAMPOS.map(k => x[k]));
+  res.status(201).json({ ok: true, id: co.id });
+}));
+
+r.put('/fin/colaboradores/:id', h(async (req, res) => {
+  const x = leerColaborador(req.body);
+  const { rowCount } = await pool.query(
+    `UPDATE rrhh.colaborador SET ${CAMPOS.map((k, i) => `${k} = $${i + 2}`).join(', ')} WHERE id = $1::uuid`,
+    [req.params.id, ...CAMPOS.map(k => x[k])]);
+  if (!rowCount) throw new ErrorUsuario('No existe ese colaborador.', 404);
+  res.json({ ok: true });
+}));
+
+// ── Pagos ──
+const PAGOS_SQL = `
+  SELECT pg.movimiento_id, pg.colaborador_id, co.nombre AS colaborador, co.tipo, pg.concepto,
+         to_char(pg.desde, 'YYYY-MM-DD') AS desde, to_char(pg.hasta, 'YYYY-MM-DD') AS hasta, pg.jornadas::text, pg.detalle,
+         to_char(m.fecha, 'YYYY-MM-DD') AS fecha, (m.salida - m.entrada)::text AS importe, m.concepto AS movimiento, cu.nombre AS cuenta, cu.tipo AS cuenta_tipo,
+         s.nombre AS local, ru.nombre AS rubro,
+         EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id) AS conciliado,
+         EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id) AS anulado
+    FROM rrhh.pago pg JOIN rrhh.colaborador co ON co.id = pg.colaborador_id JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id
+    JOIN fin.cuenta cu ON cu.id = m.cuenta_id
+    LEFT JOIN fin.clasificacion cl ON cl.movimiento_id = m.id LEFT JOIN fin.rubro ru ON ru.id = cl.rubro_id LEFT JOIN org.sede s ON s.id = cl.sede_id`;
+
+r.get('/fin/colaboradores/pagos', h(async (req, res) => {
+  const desde = fecha(req.query.desde, { campo: 'Desde' }), hasta = fecha(req.query.hasta, { campo: 'Hasta' });
+  const col = texto(req.query.colaborador);
+  const { rows } = await pool.query(PAGOS_SQL + `
+     WHERE ($1::date IS NULL OR m.fecha >= $1) AND ($2::date IS NULL OR m.fecha <= $2) AND ($3::uuid IS NULL OR pg.colaborador_id = $3)
+       AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)
+     ORDER BY m.fecha DESC, m.id DESC LIMIT 1000`, [desde, hasta, col]);
+  res.json({ ok: true, pagos: rows });
+}));
+
+function leerPago(b, tipo) {
+  const concepto = texto(b.concepto, { campo: 'el concepto', requerido: true });
+  if (!CONCEPTOS[tipo].includes(concepto)) throw new ErrorUsuario(`Ese concepto no corresponde a un colaborador ${tipo}.`);
+  const desde = fecha(b.desde, { campo: 'El inicio del período' }), hasta = fecha(b.hasta, { campo: 'El fin del período' }) || desde;
+  if (desde && hasta < desde) throw new ErrorUsuario('El período termina antes de empezar.');
+  const jornadas = texto(b.jornadas) ? Number(String(b.jornadas).replace(',', '.')) : null;
+  if (jornadas !== null && !(jornadas > 0 && jornadas < 1000)) throw new ErrorUsuario('Las jornadas no son válidas.');
+  return { concepto, desde, hasta: desde ? hasta : null, jornadas, detalle: texto(b.detalle) };
+}
+async function colaborador(c, id) {
+  const { rows: [co] } = await c.query('SELECT * FROM rrhh.colaborador WHERE id = $1::uuid', [texto(id, { campo: 'el colaborador', requerido: true })]);
+  if (!co) throw new ErrorUsuario('No existe ese colaborador.', 404);
+  return co;
+}
+// Ata un egreso a su colaborador y lo clasifica con el rubro del concepto y el local (el del colaborador, o el elegido).
+async function atar(c, movId, co, p, sede) {
+  await c.query(`INSERT INTO rrhh.pago (movimiento_id, colaborador_id, concepto, desde, hasta, jornadas, detalle) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+    [movId, co.id, p.concepto, p.desde, p.hasta, p.jornadas, p.detalle]);
+  const rubro = await rubroDe(c, co.tipo, p.concepto);
+  await c.query(
+    `INSERT INTO fin.clasificacion (movimiento_id, rubro_id, sede_id) VALUES ($1, $2, $3)
+     ON CONFLICT (movimiento_id) DO UPDATE SET rubro_id = EXCLUDED.rubro_id, sede_id = EXCLUDED.sede_id, comercio_id = NULL, regla_id = NULL,
+       por = org.usuario_actual(), en = now()`, [movId, rubro, sede || co.sede_id]);
+}
+const NOMBRE_CONCEPTO = { sueldo: 'Sueldo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC', vacaciones: 'Vacaciones', semana: 'Semana',
+  jornal: 'Jornal', liquidacion_final: 'Liquidación final', otro: 'Pago' };
+
+// Un pago nuevo (en efectivo, casi siempre): el egreso de la cuenta, clasificado, y atado al colaborador.
+r.post('/fin/colaboradores/pagos', h(async (req, res) => {
+  const b = req.body;
+  const out = await enTransaccion(async c => {
+    const co = await colaborador(c, b.colaborador_id);
+    const p = leerPago(b, co.tipo);
+    const importe = monto(b.importe, { campo: 'El importe', requerido: true, positivo: true });
+    const dia = fecha(b.fecha, { campo: 'La fecha de pago', requerido: true });
+    const { rows: [cu] } = await c.query('SELECT tipo, activa FROM fin.cuenta WHERE id = $1::uuid', [texto(b.cuenta_id, { campo: 'la cuenta', requerido: true })]);
+    if (!cu || !cu.activa || !['caja', 'banco', 'socios'].includes(cu.tipo)) throw new ErrorUsuario('Elegí la caja, el banco o préstamos de socios.');
+    const concepto = `${NOMBRE_CONCEPTO[p.concepto]} · ${co.nombre}` + (p.detalle ? ` · ${p.detalle}` : '');
+    const { rows: [m] } = await c.query(
+      `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto) VALUES ($1, $2, 'egreso', 0, $3, $4) RETURNING id`,
+      [dia, b.cuenta_id, importe, concepto]);
+    await atar(c, m.id, co, p, texto(b.sede_id));
+    return m.id;
+  });
+  res.status(201).json({ ok: true, movimiento_id: out });
+}));
+
+// Atar a un colaborador un egreso que ya está registrado (desde el extracto, o un gasto de Fudo).
+async function vincular(c, b) {
+  const mov = numero(b.movimiento_id, { campo: 'el movimiento', requerido: true });
+  const { rows: [m] } = await c.query(
+    `SELECT m.*, EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id) AS anulado FROM fin.movimiento_tes m WHERE m.id = $1 FOR UPDATE`, [mov]);
+  if (!m || m.anulado || m.tipo !== 'egreso' || !(Number(m.salida) > 0)) throw new ErrorUsuario('Sólo se ata a un colaborador un egreso vigente.');
+  const co = await colaborador(c, b.colaborador_id);
+  await atar(c, mov, co, leerPago(b, co.tipo), texto(b.sede_id));
+}
+r.post('/fin/colaboradores/vincular', h(async (req, res) => {
+  await enTransaccion(c => vincular(c, req.body));
+  res.json({ ok: true });
+}));
+
+// Corregir de quién o de qué es un pago (no mueve plata).
+r.put('/fin/colaboradores/pagos/:mov', h(async (req, res) => {
+  const mov = numero(req.params.mov, { campo: 'el pago', requerido: true });
+  await enTransaccion(async c => {
+    const { rowCount } = await c.query('DELETE FROM rrhh.pago WHERE movimiento_id = $1', [mov]);
+    if (!rowCount) throw new ErrorUsuario('Ese pago no existe.', 404);
+    await vincular(c, { ...req.body, movimiento_id: mov });
+  });
+  res.json({ ok: true });
+}));
+
+// Desatar (el egreso queda como estaba, con su rubro) o anular (sólo un pago que no está conciliado con el extracto: el egreso se anula
+// y la plata vuelve a la cuenta).
+r.delete('/fin/colaboradores/pagos/:mov', h(async (req, res) => {
+  const mov = numero(req.params.mov, { campo: 'el pago', requerido: true });
+  const anular = req.body && req.body.anular === true;
+  await enTransaccion(async c => {
+    const { rows: [m] } = await c.query(
+      `SELECT m.*, EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id) AS conciliado
+         FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id WHERE pg.movimiento_id = $1 FOR UPDATE OF pg`, [mov]);
+    if (!m) throw new ErrorUsuario('Ese pago no existe.', 404);
+    if (anular) {
+      if (m.conciliado) throw new ErrorUsuario('El pago está conciliado con el extracto: no se anula desde acá (deshacelo en Proceso de egresos).');
+      await c.query(`INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto, anula_a)
+                     VALUES ($1, $2, 'anulacion', $3, $4, $5, $6)`,
+        [m.fecha, m.cuenta_id, m.salida, m.entrada, 'Anula: ' + (m.concepto || 'pago al personal'), m.id]);
+    }
+    await c.query('DELETE FROM rrhh.pago WHERE movimiento_id = $1', [mov]);
+  });
+  res.json({ ok: true });
+}));
+
+// ── Pagos sin asignar ──
+// Lo clasificado como pago al personal (sueldos, eventuales, SAC y vacaciones, indemnizaciones) desde el 01/11/2026 (octubre está
+// cerrado, decisión de Fer) que todavía no tiene colaborador. Se propone el nombre: en el banco, el destinatario ("Sueldo - Lautaro
+// Gabriel Velazquez"); en un gasto de Fudo, la descripción ("PAGO DE LA SEMANA A DANIEL PARRILLERO"), contra los colaboradores cargados.
+const DESDE_ASIGNAR = '2026-11-01';
+// En Fudo la descripción es libre ("PAGO DE LA SEMANA A DANIEL PARRILLERO", "horas extras de alcelmo dia de Halloween"): se le sacan
+// las palabras de relleno y queda el nombre ("Daniel"), que Fer revisa.
+const RELLENO = new Set(('pago pagos oago de del la las los el al a en su que le y mas con por para dia dias día días trabajado trabajados trabajada semana ' +
+  'semanal semanas hs horas hora extra extras sueldo presentismo cuenta moza mozo nueva nuevo bachero bachera bodegon parrillero parrillera cocinero ' +
+  'cocinera ayudante finde fin lunes martes miercoles jueves viernes sabado domingo franco mediodia medio debia pasada pasado halloween adelanto jornal ' +
+  'personal empleado empleada').split(' '));
+const titulo = t => t.toLowerCase().replace(/(^|\s)\p{L}/gu, x => x.toUpperCase());
+function nombreDelPago(concepto) {
+  const s = String(concepto || '');
+  if (/^Fudo (pago|gasto) #/i.test(s)) {
+    const ws = s.split(' · ').at(-1).replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter(w => w && !RELLENO.has(sinAc(w)));
+    return titulo(ws.join(' ')) || s.split(' · ').at(-1).trim();
+  }
+  return titulo(s.replace(/^sueldo\s*-\s*/i, '').split(' · ')[0].trim());
+}
+r.get('/fin/colaboradores/sin-asignar', h(async (req, res) => {
+  const desde = fecha(req.query.desde, { campo: 'Desde' }) || DESDE_ASIGNAR;
+  const [{ rows }, { rows: cols }] = await Promise.all([
+    pool.query(
+      `SELECT m.id AS movimiento_id, to_char(m.fecha, 'YYYY-MM-DD') AS fecha, m.salida::text AS importe, m.concepto, cu.nombre AS cuenta,
+              ru.clave AS rubro_clave, ru.nombre AS rubro, cl.sede_id, s.nombre AS local
+         FROM fin.movimiento_tes m JOIN fin.clasificacion cl ON cl.movimiento_id = m.id JOIN fin.rubro ru ON ru.id = cl.rubro_id
+         JOIN fin.cuenta cu ON cu.id = m.cuenta_id LEFT JOIN org.sede s ON s.id = cl.sede_id
+        WHERE ru.clave = ANY($2::text[]) AND m.fecha >= $1 AND m.tipo = 'egreso' AND m.salida > 0
+          AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)
+          AND NOT EXISTS (SELECT 1 FROM rrhh.pago pg WHERE pg.movimiento_id = m.id)
+        ORDER BY m.fecha, m.id`, [desde, RUBROS_PERSONAL]),
+    pool.query('SELECT id, nombre FROM rrhh.colaborador WHERE activo'),
+  ]);
+  // El colaborador que nombra el pago: su nombre completo, o una palabra de su nombre (de 4 letras o más) que sólo tiene él.
+  const palabras = cols.map(co => ({ id: co.id, full: sinAc(co.nombre), ws: sinAc(co.nombre).split(/\s+/).filter(w => w.length >= 4) }));
+  const out = rows.map(p => {
+    const nombre = nombreDelPago(p.concepto), n = ` ${sinAc(nombre).replace(/[^a-z0-9]+/g, ' ')} `;
+    let sug = palabras.find(x => n.includes(` ${x.full} `));
+    if (!sug) {
+      const cand = palabras.filter(x => x.ws.some(w => n.includes(` ${w} `)));
+      if (cand.length === 1) sug = cand[0];
+    }
+    return { ...p, nombre, colaborador_id: sug ? sug.id : null };
+  });
+  res.json({ ok: true, desde, pagos: out });
+}));
+
+// Asignar en bloque: cada pago a un colaborador existente o a uno nuevo (que se crea una sola vez por nombre). Uno por uno, en su
+// transacción: lo que falla se informa y lo demás queda.
+r.post('/fin/colaboradores/asignar', h(async (req, res) => {
+  const items = Array.isArray(req.body.items) ? req.body.items : [];
+  if (!items.length || items.length > 300) throw new ErrorUsuario('Elegí entre 1 y 300 pagos.');
+  const creados = new Map(), hechos = [], errores = [];
+  for (const it of items) {
+    try {
+      await enTransaccion(async c => {
+        let colId = texto(it.colaborador_id);
+        if (!colId && it.nuevo) {
+          const x = leerColaborador(it.nuevo), k = sinAc(x.nombre).trim();
+          colId = creados.get(k);
+          if (!colId) {
+            const { rows: [ya] } = await c.query('SELECT id FROM rrhh.colaborador WHERE activo AND lower(btrim(nombre)) = lower(btrim($1))', [x.nombre]);
+            colId = ya ? ya.id : (await c.query(
+              `INSERT INTO rrhh.colaborador (${CAMPOS.join(', ')}) VALUES (${CAMPOS.map((_, i) => '$' + (i + 1)).join(', ')}) RETURNING id`,
+              CAMPOS.map(kk => x[kk]))).rows[0].id;
+          }
+          it._nuevo = k;
+        }
+        if (!colId) throw new ErrorUsuario('Falta el colaborador.');
+        await vincular(c, { ...it, colaborador_id: colId });
+        it._col = colId;
+      });
+      // El colaborador creado queda para los siguientes del mismo nombre recién cuando su transacción confirmó.
+      if (it._nuevo) creados.set(it._nuevo, it._col);
+      hechos.push({ movimiento_id: it.movimiento_id, colaborador_id: it._col });
+    } catch (e) {
+      errores.push({ movimiento_id: it.movimiento_id, error: e instanceof ErrorUsuario ? e.message : require('./util').errorBase(e) });
+    }
+  }
+  res.json({ ok: true, hechos, errores, nuevos: creados.size });
+}));
+
+module.exports = r;

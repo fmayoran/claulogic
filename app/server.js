@@ -51,6 +51,7 @@ app.use('/api', require('./liquidaciones'));
 app.use('/api', require('./pos'));
 app.use('/api', require('./tablero'));
 app.use('/api', require('./abastecimiento'));
+app.use('/api', require('./colaboradores'));
 
 // GS1 Digital Link: el QR de una etiqueta es una URL /01/<GTIN>[/10/<lote>]. Al escanearla con un
 // celular, se abre la ficha de trazabilidad.

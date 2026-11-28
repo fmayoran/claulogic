@@ -1131,6 +1131,30 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   `GET /v1/account/release_report/{file_name}`; también `POST|DELETE …/schedule` para que lo genere solo.
 - Pendiente: modificadores de Fudo (subitems), propinas. **Importe por artículo de PedidosYa** (en CORTAFUEGO, desde el 17/11/2026, lo da Fudo): el `orderDetails.csv` trae los artículos de cada pedido con cantidad pero sin precio, así que PedidosYa entra en "lo más pedido" de su sección por unidades, no en "lo más vendido" por importe ni en el reparto por artículos; falta ver de dónde sacar el precio (otro reporte del portal o algún acceso por API).
 
+### Colaboradores (pedido de Fer, 28/11/2026; migración 20261177)
+- Primero la **visión financiera**: qué se le pagó a cada uno, para cerrar tesorería y saber el disponible. Asistencia, liquidación y lo
+  demás vienen después. Esquema `rrhh`; `app/colaboradores.js` (todo bajo `/fin/colaboradores`, sólo finanzas); `colaboradores.html`,
+  área **Colaboradores** del menú.
+- `rrhh.colaborador`: nombre (único entre los activos), CUIL validado, **tipo fijo** (con recibo de sueldo; la sociedad que lo emplea) o
+  **eventual** (cobra por semana o por jornal), local donde trabaja (`sede_id`, CF CENTRAL si es del centro), puesto, ingreso y egreso,
+  importe de referencia (sueldo mensual, o lo de una semana o un jornal), CBU y alias. No se borra: se desactiva.
+- `rrhh.pago` (clave = el movimiento): de quién y de qué es un **egreso de tesorería** (caja, banco o préstamos de socios): concepto (fijo:
+  sueldo, adelanto, horas extra, SAC, vacaciones, liquidación final, otro; eventual: semana, jornal, horas extra, adelanto, otro), período
+  (mes, semana o día), jornadas y detalle. La plata y el rubro siguen en `fin.movimiento_tes` y `fin.clasificacion`: atar un pago pone el
+  **rubro del concepto** (por clave: `sueldos`, `eventuales`, `sac_vacaciones`, `indemnizaciones`; un eventual va siempre a eventuales) y
+  el **local del colaborador** (se puede cambiar en el pago). Decisiones de Fer: el **adelanto es costo el día que se paga**, en el rubro
+  del sueldo (descontarlo del sueldo es de la liquidación); el costo va al local del colaborador.
+- Tres entradas: **Registrar pago** (crea el egreso en la cuenta elegida, casi siempre efectivo; `POST /fin/colaboradores/pagos`),
+  **Sin asignar** (lo clasificado en esos rubros **desde el 01/11/2026** sin colaborador, octubre está cerrado: se propone el colaborador por
+  el nombre del concepto, en Fudo sacando las palabras de relleno de la descripción, y "Nuevo: …" lo crea al asignar;
+  `GET /fin/colaboradores/sin-asignar`, `POST /fin/colaboradores/asignar`, una transacción por pago) y `POST /fin/colaboradores/vincular`
+  para un egreso cualquiera. Un pago se **desasigna** (el egreso queda) o se **anula** si no está conciliado con el extracto
+  (`DELETE /fin/colaboradores/pagos/:mov` con `anular`). Pestañas: Colaboradores (con su ficha y sus pagos), Pagos del mes por concepto y
+  Sin asignar. Al 28/11 había 33 pagos sin asignar desde el 01/11 ($12,7 M) y siguen sin cargar los 23 pagos de personal de Fudo
+  del 10 al 24/11 ($5.197.000; ver la memoria del módulo).
+- Pendiente: que la grilla de Proceso de egresos ofrezca el colaborador al registrar una línea de sueldo (hoy se registra con el rubro y se
+  asigna en Sin asignar); asistencia, liquidación (descontar adelantos), recibos.
+
 ### Estado de resultados por filial (pedido de Fer, 28/10/2026; migración 20261113)
 - `resultados.html` (Inicio, sólo finanzas) y `app/resultados.js`. **No se guarda: se deriva** de la vista `fin.resultado` (una
   fila por hecho: sede, día devengado, rubro, importe con signo). A futuro se consolida en la central; **por ahora todo es de la

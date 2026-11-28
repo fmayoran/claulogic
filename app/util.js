@@ -89,6 +89,9 @@ const UNICOS = {
   gtin_pkey: 'Ese GTIN ya está asignado a otro producto o presentación.',
   usuario_usuario_key: 'Ya existe un usuario con ese nombre de ingreso.',
   sede_nombre_ux: 'Ya existe una sede con ese nombre.',
+  colaborador_cuil_key: 'Ya existe un colaborador con ese CUIL.',
+  colaborador_nombre_ux: 'Ya existe un colaborador activo con ese nombre.',
+  pago_pkey: 'Ese movimiento ya es el pago de un colaborador.',
 };
 
 // Mensajes por restricción para los CHECK que el usuario puede violar con lo que tipea.
@@ -97,6 +100,9 @@ const CHECKS = {
   cheque_cuit_librador_check: 'El CUIT del librador no es válido (revisá los dígitos).',
   cuenta_cbu_check: 'El CBU tiene 22 dígitos.',
   categoria_prefijo_formato: 'El prefijo va de 2 a 6 letras o números, sin espacios ni acentos.',
+  colaborador_cuil_check: 'El CUIL no es válido (revisá los 11 dígitos).',
+  colaborador_cbu_check: 'El CBU o CVU no es válido: revisá los 22 dígitos.',
+  colaborador_alias_check: 'El alias va de 6 a 20 caracteres: letras, números, punto o guion.',
 };
 
 // Los errores de la base se traducen a algo que el encargado entienda. Los RAISE de nuestros

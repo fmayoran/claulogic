@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Colaboradores · ClauLogic</title>
+<script src="tema.js"></script>
+<link rel="stylesheet" href="comun.css">
+<link rel="stylesheet" href="graficos.css">
+<style>
+  /* Colaboradores y pagos (pedido de Fer, 28/11/2026): primero la visión financiera, qué se le pagó a cada uno. */
+  .cab-c{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:0 0 16px;}
+  .cab-c h1{margin:0 auto 0 0;}
+  .franja .k.ir{cursor:pointer;} .franja .k.ir:hover{background:var(--sel);}
+  .tabs-c{margin:0 0 14px;}
+  .barra-c{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px;}
+  .barra-c input[type=search]{flex:1 1 240px;width:auto;}
+  td.nom b{display:block;font-weight:600;} td.nom small{display:block;color:var(--mut);font-size:.84rem;}
+  tr.inactivo td.nom b{text-decoration:line-through;color:var(--mut);}
+  tr.ir{cursor:pointer;} tr.ir:hover td{background:var(--sel);}
+  td.acc{white-space:nowrap;text-align:right;} td.acc button + button{margin-left:6px;}
+  .tag-t{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut);}
+  .resumen-p{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 12px;font-size:.92rem;color:var(--mut);}
+  .resumen-p b{color:var(--fg);font-variant-numeric:tabular-nums;font-weight:600;}
+  /* Sin asignar: una fila por pago, con colaborador, concepto y local. */
+  .sa{display:grid;grid-template-columns:86px minmax(180px,1.4fr) 110px minmax(170px,1fr) 140px minmax(140px,.8fr) auto;gap:8px 10px;align-items:center;
+    padding:10px 12px;border-top:1px solid var(--line);}
+  .sa.cab{color:var(--mut);font-size:.8rem;font-weight:600;border-top:0;padding-bottom:6px;}
+  .sa .f{color:var(--mut);font-size:.9rem;white-space:nowrap;} .sa .c{min-width:0;overflow-wrap:anywhere;font-size:.92rem;}
+  .sa .c small{display:block;color:var(--mut);font-size:.8rem;} .sa .i{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;}
+  .sa select{padding:6px 8px;} .sa .tipo-n{margin-top:6px;}
+  .sa.hecha{opacity:.55;} .sa .ok-t{color:var(--ok);font-size:.86rem;font-weight:600;}
+  .grilla-sa{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;}
+  .pie-sa{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0 0;}
+  @media (max-width:1100px){
+    .sa{grid-template-columns:minmax(0,1fr) auto;} .sa.cab{display:none;}
+    .sa .f{grid-column:1;} .sa .i{grid-column:2;grid-row:1;} .sa .c{grid-column:1 / -1;}
+    .sa > div,.sa > select,.sa > .acc{grid-column:1 / -1;}
+  }
+  .datos-c{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0 0 16px;font-size:.92rem;}
+  .datos-c dt{color:var(--mut);} .datos-c dd{margin:0;overflow-wrap:anywhere;}
+  .pagos-f{width:100%;border-collapse:collapse;font-size:.9rem;}
+  .pagos-f td{padding:7px 4px;border-top:1px solid var(--line);vertical-align:top;} .pagos-f td.f{color:var(--mut);white-space:nowrap;}
+  .pagos-f td small{display:block;color:var(--mut);font-size:.8rem;}
+  .ref-p{color:var(--mut);font-size:.86rem;margin:4px 0 0;}
+</style>
+</head>
+<body>
+<main class="ancho">
+  <div class="cab-c">
+    <h1>Colaboradores</h1>
+    <button type="button" id="nuevoCol">Nuevo colaborador</button>
+    <button type="button" class="prim" id="nuevoPago">Registrar pago</button>
+  </div>
+  <p class="sub">El personal del grupo, fijo (con recibo de sueldo) o eventual (por semana o jornal), y lo que se le pagó. Cada pago es un egreso de la
+    caja, el banco o préstamos de socios, con el rubro de su concepto y el local donde trabaja el colaborador.</p>
+  <div class="franja" id="cifras"></div>
+  <div class="segm tabs-c" id="tabs" role="group" aria-label="Vista">
+    <button type="button" data-t="col" class="act">Colaboradores</button><button type="button" data-t="pagos">Pagos</button><button type="button" data-t="sin">Sin asignar</button>
+  </div>
+  <p class="msg" id="msg"></p>
+
+  <section id="tCol">
+    <div class="barra-c">
+      <input type="search" id="q" placeholder="Buscar por nombre, CUIL o puesto" aria-label="Buscar colaborador">
+      <div class="segm" id="filtro" role="group" aria-label="Filtro">
+        <button type="button" data-f="" class="act">Activos</button><button type="button" data-f="fijo">Fijos</button>
+        <button type="button" data-f="eventual">Eventuales</button><button type="button" data-f="inactivos">Inactivos</button>
+      </div>
+    </div>
+    <div class="tabla-wrap"><table class="datos movil" id="tabla">
+      <thead><tr><th>Colaborador</th><th>Tipo</th><th>Local</th><th>Último pago</th><th class="num">Pagado este mes</th><th></th></tr></thead>
+      <tbody id="lista"><tr><td class="vacio">Consultando…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <section id="tPagos" hidden>
+    <div class="barra-c">
+      <label>Mes<input type="month" id="mes"></label>
+      <select id="pCol" aria-label="Colaborador" style="max-width:280px"></select>
+    </div>
+    <div class="resumen-p" id="pRes"></div>
+    <div class="tabla-wrap"><table class="datos movil" id="tPag">
+      <thead><tr><th>Fecha</th><th>Colaborador</th><th>Concepto</th><th>Cuenta</th><th>Local</th><th class="num">Importe</th><th></th></tr></thead>
+      <tbody id="pLista"></tbody>
+    </table></div>
+  </section>
+
+  <section id="tSin" hidden>
+    <p class="ayuda" style="max-width:820px">Los pagos que ya están registrados como sueldos, eventuales, SAC o indemnizaciones desde el 01/11 (octubre está cerrado) y todavía
+      no tienen colaborador. Se propone el colaborador por el nombre del concepto; si no existe, "Nuevo: …" lo crea al asignar. Asignar no mueve
+      plata: pone el rubro del concepto y el local del colaborador.</p>
+    <div class="grilla-sa" id="sGrilla"><p class="vacio">Consultando…</p></div>
+    <div class="pie-sa"><button type="button" class="prim" id="sTodos" disabled>Asignar los completos</button><span class="msg" id="msgS"></span></div>
+  </section>
+</main>
+
+<dialog id="dlgCol" style="width:min(720px,calc(100vw - 32px))">
+  <form id="fc" novalidate>
+    <h2 id="cTitulo">Nuevo colaborador</h2>
+    <div class="fila">
+      <label>Nombre y apellido *<input name="nombre" maxlength="120"></label>
+      <label>CUIL<input name="cuil" inputmode="numeric" placeholder="20-12345678-9"></label>
+    </div>
+    <div class="fila">
+      <label>Tipo *<select name="tipo" data-nativo><option value="fijo">Fijo, con recibo de sueldo</option><option value="eventual">Eventual</option></select></label>
+      <label id="cModal">Cobra por<select name="modalidad" data-nativo><option value="jornal">Jornal</option><option value="semana">Semana</option></select></label>
+      <label id="cSoc">Lo emplea<select name="sociedad_id"></select></label>
+    </div>
+    <div class="fila">
+      <label>Trabaja en *<select name="sede_id"></select></label>
+      <label>Puesto<input name="puesto" maxlength="80" placeholder="parrillero, moza, bachero…"></label>
+    </div>
+    <div class="fila">
+      <label id="cRef">Sueldo mensual de referencia<input name="importe_ref" inputmode="numeric" placeholder="opcional"></label>
+      <label>Ingreso<input name="ingreso" type="date"></label>
+      <label>Egreso<input name="egreso" type="date"></label>
+    </div>
+    <div class="fila">
+      <label>CBU o CVU<input name="cbu" inputmode="numeric" maxlength="26" placeholder="22 dígitos"></label>
+      <label>Alias<input name="alias" maxlength="20"></label>
+    </div>
+    <div class="fila"><label>Notas<input name="notas"></label></div>
+    <label class="check" id="cActivo" hidden style="margin-top:12px"><input type="checkbox" name="activo" checked> Activo</label>
+    <div class="acciones">
+      <button type="submit" class="prim">Guardar</button>
+      <button type="button" id="cCancelar">Cancelar</button>
+      <span class="msg" id="msgC"></span>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgPago" style="width:min(640px,calc(100vw - 32px))">
+  <form id="fp" novalidate>
+    <h2 id="pTitulo">Registrar pago</h2>
+    <div class="fila">
+      <label>Colaborador *<select name="colaborador_id"></select></label>
+      <label>Concepto *<select name="concepto" data-nativo></select></label>
+    </div>
+    <p class="ref-p" id="pRef"></p>
+    <div class="fila" id="pPerMes"><label>Mes que paga<input type="month" name="mes"></label></div>
+    <div class="fila" id="pPerRango">
+      <label id="pDesdeL">Desde<input type="date" name="desde"></label>
+      <label id="pHastaL">Hasta<input type="date" name="hasta"></label>
+      <label id="pJorL">Jornadas<input name="jornadas" inputmode="decimal" placeholder="opcional"></label>
+    </div>
+    <div class="fila">
+      <label>Importe *<input name="importe" inputmode="numeric"></label>
+      <label>Fecha de pago *<input type="date" name="fecha"></label>
+    </div>
+    <div class="fila">
+      <label>Sale de *<select name="cuenta_id"></select></label>
+      <label>Local (para el costo)<select name="sede_id"></select></label>
+    </div>
+    <div class="fila"><label>Detalle<input name="detalle" placeholder="presentismo, horas del sábado…"></label></div>
+    <div class="acciones">
+      <button type="submit" class="prim">Registrar</button>
+      <button type="button" id="pCancelar">Cancelar</button>
+      <span class="msg" id="msgP"></span>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="dlgFicha" class="panel-lado">
+  <div class="cab-c" style="margin-bottom:6px"><h2 id="fNombre" style="margin:0 auto 0 0"></h2><button type="button" id="fCerrar">Cerrar</button></div>
+  <p class="mut" id="fSub" style="margin:0 0 12px"></p>
+  <dl class="datos-c" id="fDatos"></dl>
+  <div class="acciones" style="margin:0 0 14px"><button type="button" class="prim" id="fPagar">Registrar pago</button><button type="button" id="fEditar">Editar</button></div>
+  <h3 style="margin:0 0 6px">Pagos</h3>
+  <div id="fPagos"><p class="vacio">Consultando…</p></div>
+</dialog>
+
+<script src="comun.js"></script>
+<script>
+const TIPO = { fijo: 'Fijo', eventual: 'Eventual' };
+const CONCEPTO = { sueldo: 'Sueldo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC (aguinaldo)', vacaciones: 'Vacaciones', semana: 'Semana',
+  jornal: 'Jornal', liquidacion_final: 'Liquidación final', otro: 'Otro' };
+let cols = [], conceptos = {}, sedes = [], sociedades = [], cuentas = [], filtro = '', editando = null, central = null;
+const fc = $('#fc'), fp = $('#fp');
+const cuilFmt = c => c && c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c || '';
+const mesDe = d => d.slice(0, 7);
+const finMes = m => { const [a, b] = m.split('-').map(Number); return new Date(Date.UTC(a, b, 0)).toISOString().slice(0, 10); };
+const periodo = p => !p.desde ? '' : p.desde === p.hasta ? fecha(p.desde)
+  : p.desde.slice(8) === '01' && p.hasta === finMes(mesDe(p.desde)) ? new Date(p.desde + 'T12:00:00Z').toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  : `${fecha(p.desde)} al ${fecha(p.hasta)}`;
+const k = (t, v, pie, ir) => el('div', { className: 'k' + (ir ? ' ir' : ''), onclick: ir || null }, el('span', { className: 'et', textContent: t }),
+  el('span', { className: 'va', textContent: v }), pie ? el('span', { className: 'pie', textContent: pie }) : '');
+
+async function cargar() {
+  const d = await api('fin/colaboradores');
+  cols = d.colaboradores; conceptos = d.conceptos;
+  pintarLista();
+  return d;
+}
+async function cifras() {
+  const act = cols.filter(c => c.activo), mes = act.reduce((t, c) => t + centavos(c.pagado_mes), 0n);
+  const fijos = act.filter(c => c.tipo === 'fijo').length;
+  let sin = null;
+  try { sin = (await api('fin/colaboradores/sin-asignar')).pagos; } catch {}
+  const sTot = sin ? sin.reduce((t, p) => t + centavos(p.importe), 0n) : 0n;
+  $('#cifras').replaceChildren(
+    k('Colaboradores activos', String(act.length), `${fijos} fijo(s) · ${act.length - fijos} eventual(es)`),
+    k('Pagado este mes', pesos(deCentavos(mes))),
+    k('Pagos sin asignar', sin ? String(sin.length) : '–', sin && sin.length ? `${pesos(deCentavos(sTot))} desde el 01/11` : 'al día', sin && sin.length ? () => elegirTab('sin') : null));
+  $('[data-t="sin"]').textContent = sin && sin.length ? `Sin asignar · ${sin.length}` : 'Sin asignar';
+}
+
+// ── Lista ──
+function pintarLista() {
+  const q = sinAc($('#q').value.trim());
+  const vis = cols.filter(c => (filtro === 'inactivos' ? !c.activo : c.activo) && (!['fijo', 'eventual'].includes(filtro) || c.tipo === filtro)
+    && (!q || sinAc([c.nombre, c.cuil, c.puesto].join(' ')).includes(q)));
+  if (!vis.length) return $('#lista').replaceChildren(el('tr', {}, el('td', { colSpan: 6, className: 'vacio', textContent: cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".' })));
+  $('#lista').replaceChildren(...vis.map(c => {
+    const tr = el('tr', { className: 'ir' + (c.activo ? '' : ' inactivo') },
+      el('td', { className: 'nom' }, el('b', { textContent: c.nombre }), el('small', { textContent: [c.puesto, c.cuil && 'CUIL ' + cuilFmt(c.cuil)].filter(Boolean).join(' · ') })),
+      td(el('span', { className: 'tag-t', textContent: TIPO[c.tipo] + (c.modalidad ? ` · ${c.modalidad}` : '') })),
+      td(c.sede), td(c.ultimo ? `${fecha(c.ultimo)} · ${pesos(c.ultimo_importe)}` : '–'),
+      td(centavos(c.pagado_mes) ? pesos(c.pagado_mes) : '–', 'num'),
+      el('td', { className: 'acc' }, el('button', { type: 'button', className: 'chico', textContent: 'Pagar', onclick: e => { e.stopPropagation(); abrirPago(c); } })));
+    tr.onclick = () => abrirFicha(c);
+    return tr;
+  }));
+  etiquetarTabla($('#tabla'));
+}
+const sinAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+$('#q').oninput = pintarLista;
+$$('#filtro button').forEach(b => b.onclick = () => { filtro = b.dataset.f; $$('#filtro button').forEach(x => x.classList.toggle('act', x === b)); pintarLista(); });
+
+// ── Ficha ──
+async function abrirFicha(c) {
+  $('#fNombre').textContent = c.nombre;
+  $('#fSub').textContent = `${TIPO[c.tipo]}${c.modalidad ? ' · cobra por ' + c.modalidad : ''} · ${c.sede}` + (c.activo ? '' : ' · inactivo');
+  const dd = (t, v) => v ? [el('dt', { textContent: t }), el('dd', { textContent: v })] : [];
+  $('#fDatos').replaceChildren(...dd('Puesto', c.puesto), ...dd('CUIL', cuilFmt(c.cuil)), ...dd('Lo emplea', c.sociedad), ...dd('Ingreso', fecha(c.ingreso)),
+    ...dd('Egreso', fecha(c.egreso)), ...dd(c.tipo === 'fijo' ? 'Sueldo de referencia' : `Por ${c.modalidad || 'jornal'}`, c.importe_ref && pesos(c.importe_ref)),
+    ...dd('CBU', c.cbu), ...dd('Alias', c.alias), ...dd('Notas', c.notas));
+  $('#fPagar').onclick = () => { $('#dlgFicha').close(); abrirPago(c); };
+  $('#fEditar').onclick = () => { $('#dlgFicha').close(); abrirCol(c); };
+  $('#dlgFicha').showModal();
+  $('#fPagos').replaceChildren(el('p', { className: 'vacio', textContent: 'Consultando…' }));
+  const { pagos } = await api(`fin/colaboradores/pagos?colaborador=${c.id}`);
+  $('#fPagos').replaceChildren(pagos.length ? el('table', { className: 'pagos-f' }, el('tbody', {}, ...pagos.map(p => el('tr', {},
+    el('td', { className: 'f', textContent: fecha(p.fecha) }),
+    el('td', {}, CONCEPTO[p.concepto] + (periodo(p) ? ' · ' + periodo(p) : ''), el('small', { textContent: [p.cuenta, p.detalle].filter(Boolean).join(' · ') })),
+    el('td', { className: 'num', textContent: pesos(p.importe) })))))
+    : el('p', { className: 'vacio', textContent: 'Sin pagos registrados.' }));
+}
+$('#fCerrar').onclick = () => $('#dlgFicha').close();
+
+// ── Alta y edición ──
+function tipoCol() {
+  const ev = fc.tipo.value === 'eventual';
+  $('#cModal').hidden = !ev; $('#cSoc').hidden = ev;
+  $('#cRef').firstChild.textContent = ev ? `Valor de referencia (${fc.modalidad.value === 'semana' ? 'por semana' : 'por jornal'})` : 'Sueldo mensual de referencia';
+}
+fc.tipo.onchange = tipoCol; fc.modalidad.onchange = tipoCol;
+function abrirCol(c, nombre) {
+  editando = c || null; fc.reset(); msg('', '', '#msgC');
+  $('#cTitulo').textContent = c ? `Editar · ${c.nombre}` : 'Nuevo colaborador';
+  opciones(fc.sede_id, sedes.map(s => [s.id, s.nombre]), c ? c.sede_id : (central || {}).id);
+  opciones(fc.sociedad_id, sociedades.map(s => [s.id, s.nombre]), c ? c.sociedad_id : null, 'Sin indicar');
+  if (c) for (const n of ['nombre', 'cuil', 'tipo', 'modalidad', 'puesto', 'ingreso', 'egreso', 'cbu', 'alias', 'notas']) if (c[n] != null && fc[n]) fc[n].value = n === 'cuil' ? cuilFmt(c[n]) : c[n];
+  if (c && c.importe_ref) fc.importe_ref.value = miles(c.importe_ref);
+  if (!c && nombre) fc.nombre.value = nombre;
+  fc.activo.checked = c ? c.activo : true; $('#cActivo').hidden = !c;
+  tipoCol(); sinCambios(fc);
+  $('#dlgCol').showModal(); fc.nombre.focus();
+  return new Promise(res => { abrirCol.listo = res; });
+}
+fc.onsubmit = async e => {
+  e.preventDefault();
+  const b = Object.fromEntries(['nombre', 'cuil', 'tipo', 'modalidad', 'sede_id', 'sociedad_id', 'puesto', 'ingreso', 'egreso', 'cbu', 'alias', 'notas'].map(n => [n, fc[n].value.trim()]));
+  b.importe_ref = fc.importe_ref.value.replace(/\./g, '').trim(); b.activo = fc.activo.checked;
+  if (!b.nombre) return msg('Cargá el nombre.', 'mal', '#msgC');
+  try {
+    const r = editando ? await api(`fin/colaboradores/${editando.id}`, { method: 'PUT', body: b }) : await api('fin/colaboradores', { method: 'POST', body: b });
+    $('#dlgCol').close(); msg(editando ? 'Colaborador guardado.' : `${b.nombre} cargado.`, 'ok');
+    await cargar(); cifras();
+    if (abrirCol.listo) { abrirCol.listo(editando ? editando.id : r.id); abrirCol.listo = null; }
+  } catch (err) { msg(err.message, 'mal', '#msgC'); }
+};
+$('#cCancelar').onclick = () => { $('#dlgCol').close(); if (abrirCol.listo) { abrirCol.listo(null); abrirCol.listo = null; } };
+$('#nuevoCol').onclick = () => abrirCol();
+
+// ── Registrar un pago ──
+function opcionesCol(sel, valor) {
+  opcionesConAlta(sel, cols.filter(c => c.activo).map(c => [c.id, c.nombre]), valor, 'Elegí el colaborador',
+    { texto: '+ Nuevo colaborador…', alta: async () => { const id = await abrirCol(); if (id) { opcionesCol(sel, id); sel.dispatchEvent(new Event('change')); } } });
+}
+function lunesAnterior() {
+  const d = new Date(hoy() + 'T12:00:00Z'), dia = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - dia - 7);
+  const l = d.toISOString().slice(0, 10); d.setUTCDate(d.getUTCDate() + 6);
+  return [l, d.toISOString().slice(0, 10)];
+}
+function conceptoPago() {
+  const c = cols.find(x => x.id === fp.colaborador_id.value), v = fp.concepto.value;
+  const porMes = ['sueldo', 'sac', 'vacaciones'].includes(v);
+  $('#pPerMes').hidden = !porMes; $('#pPerRango').hidden = porMes;
+  $('#pDesdeL').firstChild.textContent = v === 'jornal' ? 'Día' : 'Desde';
+  $('#pHastaL').hidden = v === 'jornal'; $('#pJorL').hidden = !['jornal', 'semana'].includes(v);
+  if (v === 'semana' && !fp.desde.value) [fp.desde.value, fp.hasta.value] = lunesAnterior();
+  if (v === 'jornal' && !fp.desde.value) fp.desde.value = hoy();
+  if (c && c.importe_ref && !fp.importe.value && ((c.tipo === 'fijo' && v === 'sueldo') || (c.tipo === 'eventual' && v === c.modalidad))) fp.importe.value = miles(c.importe_ref);
+}
+function colPago() {
+  const c = cols.find(x => x.id === fp.colaborador_id.value);
+  const lista = c ? conceptos[c.tipo] : [];
+  opciones(fp.concepto, lista.map(x => [x, CONCEPTO[x]]), c ? (c.tipo === 'fijo' ? 'sueldo' : c.modalidad || 'jornal') : null);
+  if (c) fp.sede_id.value = c.sede_id;
+  $('#pRef').textContent = c ? `${TIPO[c.tipo]}${c.modalidad ? ' por ' + c.modalidad : ''} · ${c.sede}` + (c.importe_ref ? ` · referencia ${pesos(c.importe_ref)}` : '') : '';
+  fp.desde.value = fp.hasta.value = ''; conceptoPago();
+}
+fp.colaborador_id.onchange = colPago; fp.concepto.onchange = () => { fp.desde.value = fp.hasta.value = ''; conceptoPago(); };
+function abrirPago(c) {
+  fp.reset(); msg('', '', '#msgP');
+  opcionesCol(fp.colaborador_id, c ? c.id : null);
+  const cs = cuentas.filter(x => x.activa && ['caja', 'banco', 'socios'].includes(x.tipo));
+  opciones(fp.cuenta_id, cs.map(x => [x.id, x.nombre]), (cs.find(x => x.tipo === 'caja' && /mayor/i.test(x.nombre)) || cs.find(x => x.tipo === 'caja') || cs[0] || {}).id);
+  opciones(fp.sede_id, sedes.map(s => [s.id, s.nombre]), c ? c.sede_id : (central || {}).id);
+  fp.fecha.value = hoy();
+  const m = new Date(); m.setDate(0); fp.mes.value = m.toISOString().slice(0, 7);   // el sueldo que se paga a principio de mes es el del mes anterior
+  colPago();
+  $('#dlgPago').showModal();
+}
+fp.onsubmit = async e => {
+  e.preventDefault();
+  const v = fp.concepto.value, porMes = ['sueldo', 'sac', 'vacaciones'].includes(v);
+  const b = { colaborador_id: fp.colaborador_id.value, concepto: v, importe: fp.importe.value.replace(/\./g, '').trim(), fecha: fp.fecha.value,
+    cuenta_id: fp.cuenta_id.value, sede_id: fp.sede_id.value, detalle: fp.detalle.value.trim(), jornadas: fp.jornadas.value.trim() };
+  if (porMes && fp.mes.value) { b.desde = fp.mes.value + '-01'; b.hasta = finMes(fp.mes.value); }
+  else if (!porMes) { b.desde = fp.desde.value; b.hasta = v === 'jornal' ? fp.desde.value : fp.hasta.value; }
+  if (!b.colaborador_id) return msg('Elegí el colaborador.', 'mal', '#msgP');
+  if (!b.importe) return msg('Cargá el importe.', 'mal', '#msgP');
+  try {
+    await api('fin/colaboradores/pagos', { method: 'POST', body: b });
+    $('#dlgPago').close(); msg('Pago registrado.', 'ok');
+    await cargar(); cifras(); if (!$('#tPagos').hidden) pintarPagos();
+  } catch (err) { msg(err.message, 'mal', '#msgP'); }
+};
+$('#pCancelar').onclick = () => $('#dlgPago').close();
+$('#nuevoPago').onclick = () => abrirPago();
+
+// ── Pagos del mes ──
+async function pintarPagos() {
+  const m = $('#mes').value; if (!m) return;
+  const { pagos } = await api(`fin/colaboradores/pagos?desde=${m}-01&hasta=${finMes(m)}` + ($('#pCol').value ? `&colaborador=${$('#pCol').value}` : ''));
+  const tot = pagos.reduce((t, p) => t + centavos(p.importe), 0n), por = new Map();
+  for (const p of pagos) por.set(p.concepto, (por.get(p.concepto) || 0n) + centavos(p.importe));
+  $('#pRes').replaceChildren(el('span', {}, 'Total ', el('b', { textContent: pesos(deCentavos(tot)) }), ` en ${pagos.length} pago(s)`),
+    ...[...por].map(([c, v]) => el('span', {}, `${CONCEPTO[c]} `, el('b', { textContent: pesos(deCentavos(v)) }))));
+  if (!pagos.length) return $('#pLista').replaceChildren(el('tr', {}, el('td', { colSpan: 7, className: 'vacio', textContent: 'No hay pagos en el mes.' })));
+  $('#pLista').replaceChildren(...pagos.map(p => {
+    const acc = el('td', { className: 'acc' });
+    if (!p.conciliado) acc.append(el('button', { type: 'button', className: 'chico', textContent: 'Anular', onclick: () => quitarPago(p, true) }));
+    acc.append(el('button', { type: 'button', className: 'chico', textContent: 'Desasignar', title: 'El egreso queda, sin colaborador', onclick: () => quitarPago(p, false) }));
+    return el('tr', {}, td(fecha(p.fecha)), td(p.colaborador),
+      el('td', {}, CONCEPTO[p.concepto] + (periodo(p) ? ' · ' + periodo(p) : ''), p.detalle ? el('small', { className: 'mut', style: 'display:block', textContent: p.detalle }) : ''),
+      td(p.cuenta), td(p.local), td(pesos(p.importe), 'num'), acc);
+  }));
+  etiquetarTabla($('#tPag'));
+}
+async function quitarPago(p, anular) {
+  if (!confirm(anular ? `Se anula el egreso de ${pesos(p.importe)} de ${p.cuenta} (la plata vuelve a la cuenta). ¿Anular el pago a ${p.colaborador}?`
+    : `El egreso de ${pesos(p.importe)} queda registrado con su rubro, sin colaborador (vuelve a "Sin asignar"). ¿Seguir?`)) return;
+  try {
+    await api(`fin/colaboradores/pagos/${p.movimiento_id}`, { method: 'DELETE', body: { anular } });
+    msg(anular ? 'Pago anulado.' : 'Pago desasignado.', 'ok'); await cargar(); cifras(); pintarPagos();
+  } catch (e) { msg(e.message, 'mal'); }
+}
+$('#mes').onchange = pintarPagos; $('#pCol').onchange = pintarPagos;
+
+// ── Sin asignar ──
+let filasS = [];
+function conceptoDefecto(tipo, clave, modalidad) {
+  if (clave === 'sac_vacaciones') return tipo === 'fijo' ? 'sac' : 'otro';
+  if (clave === 'indemnizaciones') return tipo === 'fijo' ? 'liquidacion_final' : 'otro';
+  if (tipo === 'eventual') return clave === 'sueldos' ? 'semana' : modalidad || 'jornal';
+  return clave === 'eventuales' ? 'extra' : 'sueldo';
+}
+async function pintarSin() {
+  const { pagos } = await api('fin/colaboradores/sin-asignar');
+  if (!pagos.length) { $('#sGrilla').replaceChildren(el('p', { className: 'vacio', textContent: 'No hay pagos sin asignar desde el 01/11.' })); $('#sTodos').disabled = true; return; }
+  const activos = cols.filter(c => c.activo);
+  filasS = pagos.map(p => {
+    const sel = el('select', { ariaLabel: 'Colaborador' }), conc = el('select', { ariaLabel: 'Concepto' });
+    const tipoN = el('select', { className: 'tipo-n', ariaLabel: 'Tipo del colaborador nuevo' });
+    conc.dataset.nativo = ''; tipoN.dataset.nativo = '';
+    opciones(tipoN, [['eventual', 'Nuevo eventual'], ['fijo', 'Nuevo fijo']], p.rubro_clave === 'sueldos' ? 'fijo' : 'eventual');
+    const sede = el('select', { ariaLabel: 'Local' }); opciones(sede, sedes.map(s => [s.id, s.nombre]), p.sede_id || (central || {}).id);
+    const items = activos.map(c => [c.id, c.nombre]);
+    const nuevo = p.nombre && !p.colaborador_id && p.nombre.length <= 60 ? 'nuevo' : null;
+    opcionesConAlta(sel, nuevo ? [['nuevo', `Nuevo: ${p.nombre}`], ...items] : items, p.colaborador_id || nuevo, 'Elegí el colaborador',
+      { texto: '+ Nuevo colaborador…', alta: async () => { const id = await abrirCol(null, p.nombre); if (id) { await recolocar(); sel.value = id; sel.dispatchEvent(new Event('change')); } } });
+    const ok = el('button', { type: 'button', className: 'chico', textContent: 'Asignar' });
+    const acc = el('span', { className: 'acc' }, ok);
+    const f = { p, sel, conc, tipoN, sede, ok, acc, hecha: false };
+    const tipoActual = () => sel.value === 'nuevo' ? tipoN.value : (cols.find(c => c.id === sel.value) || {}).tipo;
+    const alCambiar = () => {
+      const t = tipoActual(), c = cols.find(x => x.id === sel.value);
+      tipoN.hidden = sel.value !== 'nuevo';
+      opciones(conc, t ? conceptos[t].map(x => [x, CONCEPTO[x]]) : [], t ? conceptoDefecto(t, p.rubro_clave, c && c.modalidad) : null);
+      if (c) sede.value = c.sede_id;
+      contarS();
+    };
+    sel.onchange = alCambiar; tipoN.onchange = alCambiar;
+    ok.onclick = () => asignar([f]);
+    f.fila = el('div', { className: 'sa' }, el('span', { className: 'f', textContent: fecha(p.fecha) }),
+      el('span', { className: 'c' }, el('b', { textContent: p.nombre || p.concepto }), el('small', { textContent: `${p.cuenta} · ${p.rubro}` + (p.nombre !== p.concepto ? ` · ${p.concepto}` : '') })),
+      el('span', { className: 'i', textContent: pesos(p.importe) }), el('div', {}, comboBuscable(sel), tipoN), conc, sede, acc);
+    alCambiar();
+    return f;
+  });
+  $('#sGrilla').replaceChildren(el('div', { className: 'sa cab' }, ...['Fecha', 'Pago', 'Importe', 'Colaborador', 'Concepto', 'Local', ''].map(t => el('span', { textContent: t }))),
+    ...filasS.map(f => f.fila));
+  contarS();
+}
+// Un colaborador recién creado pasa a los combos de las demás filas.
+async function recolocar() {
+  await cargar();
+  for (const f of filasS.filter(x => !x.hecha)) {
+    const v = f.sel.value, act = cols.filter(c => c.activo).map(c => [c.id, c.nombre]);
+    const nuevo = [...f.sel.options].find(o => o.value === 'nuevo');
+    const lista = nuevo ? [['nuevo', nuevo.textContent], ...act] : act;
+    const altaOpt = [...f.sel.options].at(-1);
+    f.sel.replaceChildren(el('option', { value: '', textContent: 'Elegí el colaborador' }), ...lista.map(([id, n]) => el('option', { value: id, textContent: n })), altaOpt);
+    f.sel.value = v;
+    // Un "Nuevo: <nombre>" que ahora existe se elige solo.
+    if (v === 'nuevo') { const ya = cols.find(c => c.activo && sinAc(c.nombre) === sinAc(f.p.nombre)); if (ya) { f.sel.value = ya.id; f.sel.dispatchEvent(new Event('change')); } }
+  }
+}
+const completaS = f => !f.hecha && f.sel.value && f.conc.value;
+function contarS() {
+  const n = filasS.filter(completaS).length;
+  $('#sTodos').disabled = !n; $('#sTodos').textContent = n ? `Asignar los ${n} completos` : 'Asignar los completos';
+}
+async function asignar(fs) {
+  fs = fs.filter(completaS); if (!fs.length) return msg('Elegí el colaborador y el concepto.', 'mal', '#msgS');
+  const items = fs.map(f => ({ movimiento_id: f.p.movimiento_id, concepto: f.conc.value, sede_id: f.sede.value,
+    ...(f.sel.value === 'nuevo' ? { nuevo: { nombre: f.p.nombre, tipo: f.tipoN.value, sede_id: f.sede.value } } : { colaborador_id: f.sel.value }),
+    ...(f.conc.value === 'jornal' ? { desde: f.p.fecha, hasta: f.p.fecha } : {}) }));
+  fs.forEach(f => f.ok.disabled = true);
+  try {
+    const r = await api('fin/colaboradores/asignar', { method: 'POST', body: { items } });
+    const mal = new Map(r.errores.map(e => [String(e.movimiento_id), e.error]));
+    for (const f of fs) {
+      const e = mal.get(String(f.p.movimiento_id));
+      if (e) { f.ok.disabled = false; continue; }
+      f.hecha = true; f.fila.classList.add('hecha'); f.acc.replaceChildren(el('span', { className: 'ok-t', textContent: 'Asignado' }));
+      [f.sel, f.conc, f.sede, f.tipoN].forEach(x => x.disabled = true); if (f.sel._sync) f.sel._sync();
+    }
+    msg(`${r.hechos.length} asignado(s)` + (r.nuevos ? `, ${r.nuevos} colaborador(es) nuevo(s)` : '') + '.' + (r.errores.length ? ' No se pudo: ' + r.errores.map(e => e.error).join('; ') : ''),
+      r.errores.length ? 'aviso' : 'ok', '#msgS');
+    if (r.nuevos) await recolocar(); else await cargar();
+    cifras(); contarS();
+  } catch (e) { fs.forEach(f => f.ok.disabled = false); msg(e.message, 'mal', '#msgS'); }
+}
+$('#sTodos').onclick = () => asignar(filasS);
+
+// ── Pestañas ──
+function elegirTab(t) {
+  $$('#tabs button').forEach(b => b.classList.toggle('act', b.dataset.t === t));
+  $('#tCol').hidden = t !== 'col'; $('#tPagos').hidden = t !== 'pagos'; $('#tSin').hidden = t !== 'sin';
+  try { localStorage.setItem('colab-tab', t); } catch {}
+  if (t === 'pagos') { opciones($('#pCol'), cols.map(c => [c.id, c.nombre]), $('#pCol').value || null, 'Todos los colaboradores'); pintarPagos().catch(e => msg(e.message, 'mal')); }
+  if (t === 'sin') pintarSin().catch(e => msg(e.message, 'mal', '#msgS'));
+}
+$$('#tabs button').forEach(b => b.onclick = () => elegirTab(b.dataset.t));
+
+(async () => {
+  try {
+    const [s, so, cu] = await Promise.all([api('sedes'), api('sociedades').catch(() => ({ sociedades: [] })), api('fin/cuentas')]);
+    sedes = s.sedes.filter(x => x.activa); central = sedes.find(x => x.es_central);
+    sociedades = so.sociedades.filter(x => x.activa); cuentas = cu.cuentas;
+    $('#mes').value = hoy().slice(0, 7);
+    await cargar(); cifras();
+    let t = 'col'; try { t = localStorage.getItem('colab-tab') || 'col'; } catch {}
+    elegirTab(t);
+  } catch (e) { msg(e.message, 'mal'); }
+})();
+</script>
+</body>
+</html>
