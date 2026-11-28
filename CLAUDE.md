@@ -1140,8 +1140,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   (Fer: con el local alcanza, sin empresa); `GET /fin/colaboradores/tablero`; "Registrar pago" acá, `#pagar/<id>` lo abre con el colaborador) y después **Colaboradores**
   (`legajos.html`, los datos maestros: arriba cifras que filtran, colaboradores, fijos, eventuales y **masa salarial** (la suma del salario base de
   los fijos, avisando cuántos no lo tienen); filtros por local, rol, con o sin recibo, "ficha incompleta" e inactivos; columnas nombre, rol, tipo,
-  local, salario base y **lo pagado en el mes** que se elige ("Pagado en"; `GET /fin/colaboradores?desde=&hasta=`, cada pago por el período que
-  paga o por su fecha), con "Pagar" en cada fila; y la **ficha** `#c/<id>`, `#nuevo`). La ficha (migración
+  local, salario base y **lo pagado en el mes** que se elige ("Pagado en"; `GET /fin/colaboradores?desde=&hasta=`, por la fecha de pago), con "Pagar" en cada fila; y la **ficha** `#c/<id>`, `#nuevo`). La ficha (migración
   20261180): rol (`puesto`, de una lista fija controlada en la base, migración 20261181: Supervisor, Cajero, Camarero, Jefe de Cocina, Cocinero,
   Ayudante de Cocina, Ayudante de Salón y, desde la 20261182, Bachero), tipo y modalidad, **con recibo de sueldo** (`con_recibo`), salario base (`importe_ref`), categoría del convenio,
   empresa (`sociedad_id`, para fijos y eventuales; sin elegir, la del local) y local, ingreso y egreso; DNI, CUIL, nacimiento, teléfono,
@@ -1160,8 +1159,9 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   lista arranca en el mes elegido): primero el colaborador y una tarjeta con lo que cobra (salario base por mes, semana o jornal), lo
   pagado en el período (cada pago y su concepto) y, si es fijo, lo que resta contra el salario base, que se propone como importe del sueldo;
   después concepto, importe y "Cómo se pagó" (efectivo de una caja, transferencia de un banco o lo pagaron los socios). A un fijo todo se le
-  imputa a un mes (también adelantos y horas extra), salvo la liquidación final; a un eventual, la semana o el día. Un pago cae en un período
-  por el período que paga, o por su fecha si no tiene.
+  imputa a un mes (también adelantos y horas extra), salvo la liquidación final; a un eventual, la semana o el día. **Lo pagado se cuenta por la fecha de pago**
+  (decisión de Fer, 28/11/2026: por ahora el criterio del gasto es la fecha de pago; el período que paga se guarda en cada pago por si cambia):
+  la tarjeta muestra lo pagado en el mes de la fecha de pago, la lista "Pagado en" igual, y el tablero ya iba por fecha.
 - Tres entradas: **Registrar pago** (crea el egreso en la cuenta elegida, casi siempre efectivo; `POST /fin/colaboradores/pagos`),
   **Sin asignar** (lo clasificado en esos rubros **desde el 01/11/2026** sin colaborador, octubre está cerrado: se propone el colaborador por
   el nombre del concepto, en Fudo sacando las palabras de relleno de la descripción, y "Nuevo: …" lo crea al asignar;

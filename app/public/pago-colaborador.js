@@ -1,7 +1,7 @@
 // Registrar el pago a un colaborador (pedido de Fer, 28/11/2026), compartido por el Tablero de colaboradores y la lista de Colaboradores.
 // Primero el colaborador y una tarjeta con lo que cobra, lo pagado en el período y lo que resta (si es fijo); después concepto, importe y
 // cómo se pagó. A un fijo todo se le imputa a un mes (también adelantos y horas extra), salvo la liquidación final; a un eventual, la
-// semana o el día. Un pago cae en un período por el período que paga, o por su fecha si no tiene.
+// semana o el día. Lo pagado se cuenta por la fecha de pago (Fer, 28/11/2026; el período que paga se guarda igual).
 // Uso: PagoColab.iniciar({ colaboradores: () => [...], conceptos: () => ({...}), sedes: () => [...], cuentas: () => [...], central: () => sede,
 //        alta: async () => id | null (opcional: "+ Nuevo colaborador…"), alListo: () => {} }); PagoColab.abrir(idColaborador?, { mes: 'AAAA-MM' }?)
 const PagoColab = (() => {
@@ -95,11 +95,10 @@ const PagoColab = (() => {
     if (c && c.importe_ref && !fp.importe.value && c.tipo === 'eventual' && v === c.modalidad) fp.importe.value = miles(c.importe_ref);
     info();
   }
-  function periodoInfo(c) {
-    const v = fp.concepto.value;
-    if (esPorMes(c, v) || !(fp.desde.value || fp.fecha.value)) { const m = fp.mes.value || hoy().slice(0, 7); return { d: m + '-01', h: finMes(m), nombre: NOMBRE_MES(m) }; }
-    if (v === 'semana' && fp.desde.value && fp.hasta.value) return { d: fp.desde.value, h: fp.hasta.value, nombre: `la semana del ${fecha(fp.desde.value)} al ${fecha(fp.hasta.value)}` };
-    const m = (fp.desde.value || fp.fecha.value).slice(0, 7);
+  // Por ahora el gasto va por la fecha de pago (Fer, 28/11/2026): la tarjeta muestra lo pagado en el mes de la fecha de pago. El período que
+  // paga (mes, semana o día) se guarda igual en cada pago, por si cambia el criterio.
+  function periodoInfo() {
+    const m = (fp.fecha.value || hoy()).slice(0, 7);
     return { d: m + '-01', h: finMes(m), nombre: NOMBRE_MES(m) };
   }
   async function info() {
@@ -110,8 +109,8 @@ const PagoColab = (() => {
       try { pagosDe.set(c.id, (await api(`fin/colaboradores/pagos?colaborador=${c.id}`)).pagos); } catch (e) { box.replaceChildren(el('p', { className: 'ip-sub', textContent: e.message })); return; }
       if (fp.colaborador_id.value !== c.id) return;
     }
-    const per = periodoInfo(c);
-    const P = pagosDe.get(c.id).filter(p => p.desde ? p.desde <= per.h && (p.hasta || p.desde) >= per.d : p.fecha >= per.d && p.fecha <= per.h);
+    const per = periodoInfo();
+    const P = pagosDe.get(c.id).filter(p => p.fecha >= per.d && p.fecha <= per.h);
     const pagado = P.reduce((t, p) => t + centavos(p.importe), 0n);
     const ref = c.importe_ref ? centavos(c.importe_ref) : null;
     const mensual = c.tipo === 'fijo' && ref !== null, resta = mensual ? ref - pagado : null;

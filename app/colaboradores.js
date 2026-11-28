@@ -64,7 +64,8 @@ const CAMPOS = ['nombre', 'cuil', 'tipo', 'modalidad', 'sede_id', 'sociedad_id',
 
 // ── Padrón ──
 r.get('/fin/colaboradores', h(async (req, res) => {
-  // Lo pagado en un período (la lista de Colaboradores, Fer 28/11/2026): un pago cuenta por el período que paga y, si no tiene, por su fecha.
+  // Lo pagado en un período (la lista de Colaboradores): por la fecha de pago (Fer, 28/11/2026: por ahora el gasto va por la fecha de pago; el
+  // período que paga queda guardado en cada pago por si cambia el criterio).
   const pd = fecha(req.query.desde, { campo: 'Desde' }), ph = fecha(req.query.hasta, { campo: 'Hasta' });
   const { rows } = await pool.query(
     `SELECT co.*, co.importe_ref::text, s.nombre AS sede, so.nombre AS sociedad, COALESCE(co.sociedad_id, s.sociedad_id) AS empresa_id,
@@ -78,10 +79,8 @@ r.get('/fin/colaboradores', h(async (req, res) => {
          SELECT to_char(max(m.fecha), 'YYYY-MM-DD') AS ultimo,
                 (array_agg((m.salida - m.entrada)::text ORDER BY m.fecha DESC, m.id DESC))[1] AS ultimo_importe,
                 SUM(m.salida - m.entrada) FILTER (WHERE m.fecha >= date_trunc('month', current_date)) AS mes, COUNT(*) AS pagos,
-                SUM(m.salida - m.entrada) FILTER (WHERE $1::date IS NOT NULL AND CASE WHEN pg.desde IS NOT NULL THEN pg.desde <= $2 AND COALESCE(pg.hasta, pg.desde) >= $1
-                                                                                    ELSE m.fecha BETWEEN $1 AND $2 END) AS periodo,
-                COUNT(*) FILTER (WHERE $1::date IS NOT NULL AND CASE WHEN pg.desde IS NOT NULL THEN pg.desde <= $2 AND COALESCE(pg.hasta, pg.desde) >= $1
-                                                                  ELSE m.fecha BETWEEN $1 AND $2 END) AS pagos_periodo
+                SUM(m.salida - m.entrada) FILTER (WHERE m.fecha BETWEEN $1 AND $2) AS periodo,
+                COUNT(*) FILTER (WHERE m.fecha BETWEEN $1 AND $2) AS pagos_periodo
            FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id
           WHERE pg.colaborador_id = co.id AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)) p ON true
       ORDER BY co.activo DESC, co.nombre`, [pd, ph || pd]);

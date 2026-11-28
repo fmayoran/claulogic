@@ -151,7 +151,7 @@ function falta(c) {
   return x;
 }
 
-// Lo pagado en el mes elegido: cada pago por el mes que paga (o por su fecha, si no tiene período).
+// Lo pagado en el mes elegido, por la fecha de pago (Fer, 28/11/2026).
 const NOMBRE_MES = m => new Date(m + '-15T12:00:00Z').toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 async function cargar() {
   const m = $('#fMes').value || hoy().slice(0, 7);
