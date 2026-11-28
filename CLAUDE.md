@@ -1138,8 +1138,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   eventuales contra el período anterior, activos con y sin recibo y pagos sin asignar; pagado por mes apilado fijos/eventuales, donas por
   concepto y por local del costo, ranking por colaborador a su ficha; abajo los pagos del período y "Sin asignar"; filtros de período y local
   (Fer: con el local alcanza, sin empresa); `GET /fin/colaboradores/tablero`; "Registrar pago" acá, `#pagar/<id>` lo abre con el colaborador) y después **Colaboradores**
-  (`legajos.html`, los datos maestros: arriba cifras que filtran, colaboradores, fijos, eventuales y **masa salarial** (la suma del salario base de
-  los fijos, avisando cuántos no lo tienen); filtros por local, rol, con o sin recibo, "ficha incompleta" e inactivos; columnas nombre, rol, tipo,
+  (`legajos.html`, los datos maestros: arriba cifras que filtran, colaboradores, fijos, eventuales, **masa salarial** (la suma del salario base de
+  los fijos, avisando cuántos no lo tienen) y lo **pagado a fijos** y **a eventuales** en el mes elegido (por fecha de pago); filtros por local, rol, con o sin recibo, "ficha incompleta" e inactivos; columnas nombre, rol, tipo,
   local, salario base y **lo pagado en el mes** que se elige ("Pagado en"; `GET /fin/colaboradores?desde=&hasta=`, por la fecha de pago), con "Pagar" en cada fila; y la **ficha** `#c/<id>`, `#nuevo`). La ficha (migración
   20261180): rol (`puesto`, de una lista fija controlada en la base, migración 20261181: Supervisor, Cajero, Camarero, Jefe de Cocina, Cocinero,
   Ayudante de Cocina, Ayudante de Salón y, desde la 20261182, Bachero), tipo y modalidad, **con recibo de sueldo** (`con_recibo`), salario base (`importe_ref`), categoría del convenio,

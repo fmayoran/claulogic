@@ -22,6 +22,7 @@
   .mes-l{display:flex;align-items:center;gap:6px;color:var(--mut);font-size:.9rem;margin:0;} .mes-l input{width:auto;}
   td.acc{white-space:nowrap;text-align:right;}
   /* Cifras que filtran (Fer, 28/11/2026): tocar una muestra esos; tocarla de nuevo, todos. */
+  #cifras .k{padding:14px 16px;} #cifras .k .va{font-size:1.6rem;}
   .franja .k.ir{cursor:pointer;} .franja .k.ir:hover{background:var(--sel);} .franja .k.act{background:var(--sel);box-shadow:inset 0 -3px var(--acento);}
   /* Ficha */
   .volver-c{display:inline-block;margin:0 0 10px;}
@@ -152,6 +153,7 @@ function falta(c) {
 }
 
 // Lo pagado en el mes elegido, por la fecha de pago (Fer, 28/11/2026).
+const mesSel = () => NOMBRE_MES($('#fMes').value || hoy().slice(0, 7)).replace(' de ', ' ');
 const NOMBRE_MES = m => new Date(m + '-15T12:00:00Z').toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 async function cargar() {
   const m = $('#fMes').value || hoy().slice(0, 7);
@@ -192,6 +194,7 @@ function pintarCifras(base) {
   const fijos = base.filter(c => c.tipo === 'fijo'), ev = base.length - fijos.length;
   const masa = fijos.reduce((t, c) => t + (c.importe_ref ? centavos(c.importe_ref) : 0n), 0n), sinBase = fijos.filter(c => !c.importe_ref).length;
   const rec = base.filter(c => c.con_recibo).length;
+  const pag = tp => base.filter(c => c.tipo === tp).reduce((t, c) => t + centavos(c.pagado_periodo || '0'), 0n), pagF = pag('fijo'), pagE = pag('eventual');
   const k = (t, v, pie, tipo, marcar) => el('div', { className: 'k ir' + (marcar ? ' act' : ''), title: marcar && tipo ? 'Tocá de nuevo para ver todos' : '',
     onclick: () => { tipoSel = tipoSel === tipo ? '' : tipo; pintarLista(); } },
     el('span', { className: 'et', textContent: t }), el('span', { className: 'va', textContent: v }), pie ? el('span', { className: 'pie', textContent: pie }) : '');
@@ -199,7 +202,10 @@ function pintarCifras(base) {
     k('Colaboradores', String(base.length), `${rec} con recibo · ${base.length - rec} sin recibo`, '', !tipoSel),
     k('Fijos', String(fijos.length), base.length ? `${Math.round(fijos.length * 100 / base.length)}% del personal` : '', 'fijo', tipoSel === 'fijo'),
     k('Eventuales', String(ev), base.length ? `${Math.round(ev * 100 / base.length)}% del personal` : '', 'eventual', tipoSel === 'eventual'),
-    k('Masa salarial', pesos(deCentavos(masa)), sinBase ? `por mes · ${sinBase} fijo${sinBase === 1 ? '' : 's'} sin salario base` : 'por mes, salario base de los fijos', 'fijo', false));
+    k('Masa salarial', pesos(deCentavos(masa)), sinBase ? `por mes · ${sinBase} fijo${sinBase === 1 ? '' : 's'} sin salario base` : 'por mes, salario base de los fijos', 'fijo', false),
+    // Lo pagado en el mes elegido ("Pagado en"), por la fecha de pago.
+    k('Pagado a fijos', pesos(deCentavos(pagF)), `en ${mesSel()}` + (masa ? ` · ${Math.round(Number(pagF * 100n / masa))}% de la masa salarial` : ''), 'fijo', false),
+    k('Pagado a eventuales', pesos(deCentavos(pagE)), `en ${mesSel()} · ${ev ? base.filter(c => c.tipo === 'eventual' && c.pagos_periodo).length : 0} de ${ev} cobraron`, 'eventual', false));
 }
 $$('#filtro button').forEach(b => b.onclick = () => { filtro = b.dataset.f; $$('#filtro button').forEach(x => x.classList.toggle('act', x === b)); pintarLista(); });
 $('#nuevo').onclick = () => { location.hash = 'nuevo'; };
