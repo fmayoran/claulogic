@@ -40,21 +40,30 @@ function leerColaborador(b) {
   return {
     nombre: texto(b.nombre, { campo: 'el nombre', requerido: true }), cuil, tipo, modalidad,
     sede_id: texto(b.sede_id, { campo: 'el local donde trabaja', requerido: true }),
-    sociedad_id: tipo === 'fijo' ? texto(b.sociedad_id) : null, puesto: texto(b.puesto),
+    // La empresa que le paga (la de la ficha); sin elegir, la del local donde trabaja.
+    sociedad_id: texto(b.sociedad_id), puesto: texto(b.puesto),
     ingreso: fecha(b.ingreso, { campo: 'La fecha de ingreso' }), egreso: fecha(b.egreso, { campo: 'La fecha de egreso' }),
-    importe_ref: texto(b.importe_ref) ? monto(b.importe_ref, { campo: 'El importe de referencia', positivo: true }) : null,
+    importe_ref: texto(b.importe_ref) ? monto(b.importe_ref, { campo: 'El salario base', positivo: true }) : null,
     cbu, alias: texto(b.alias), notas: texto(b.notas), activo: b.activo !== false,
+    // La ficha (Fer, 28/11/2026): recibo de sueldo, documento, domicilio, contacto, categoría y cuenta para transferir.
+    con_recibo: b.con_recibo === undefined ? tipo === 'fijo' : b.con_recibo === true,
+    dni: texto(b.dni) ? String(b.dni).replace(/\D/g, '') : null, nacimiento: fecha(b.nacimiento, { campo: 'La fecha de nacimiento' }),
+    domicilio: texto(b.domicilio), localidad: texto(b.localidad), telefono: texto(b.telefono), email: texto(b.email),
+    emergencia: texto(b.emergencia), categoria: texto(b.categoria), banco: texto(b.banco), titular: texto(b.titular),
   };
 }
-const CAMPOS = ['nombre', 'cuil', 'tipo', 'modalidad', 'sede_id', 'sociedad_id', 'puesto', 'ingreso', 'egreso', 'importe_ref', 'cbu', 'alias', 'notas', 'activo'];
+const CAMPOS = ['nombre', 'cuil', 'tipo', 'modalidad', 'sede_id', 'sociedad_id', 'puesto', 'ingreso', 'egreso', 'importe_ref', 'cbu', 'alias', 'notas', 'activo',
+  'con_recibo', 'dni', 'nacimiento', 'domicilio', 'localidad', 'telefono', 'email', 'emergencia', 'categoria', 'banco', 'titular'];
 
 // ── Padrón ──
 r.get('/fin/colaboradores', h(async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT co.*, co.importe_ref::text, s.nombre AS sede, so.nombre AS sociedad,
+    `SELECT co.*, co.importe_ref::text, s.nombre AS sede, so.nombre AS sociedad, COALESCE(co.sociedad_id, s.sociedad_id) AS empresa_id,
+            COALESCE(so.nombre, se.nombre) AS empresa, to_char(co.nacimiento, 'YYYY-MM-DD') AS nacimiento,
             to_char(co.ingreso, 'YYYY-MM-DD') AS ingreso, to_char(co.egreso, 'YYYY-MM-DD') AS egreso,
             p.ultimo, p.ultimo_importe, COALESCE(p.mes, 0)::text AS pagado_mes, COALESCE(p.pagos, 0)::int AS pagos
        FROM rrhh.colaborador co JOIN org.sede s ON s.id = co.sede_id LEFT JOIN org.sociedad so ON so.id = co.sociedad_id
+       LEFT JOIN org.sociedad se ON se.id = s.sociedad_id
        LEFT JOIN LATERAL (
          SELECT to_char(max(m.fecha), 'YYYY-MM-DD') AS ultimo,
                 (array_agg((m.salida - m.entrada)::text ORDER BY m.fecha DESC, m.id DESC))[1] AS ultimo_importe,
@@ -82,6 +91,53 @@ r.put('/fin/colaboradores/:id', h(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ── Tablero (pedido de Fer, 28/11/2026) ──
+// Lo pagado en el período, por tipo, concepto, local (el del costo) y colaborador, contra el anterior; los doce meses que terminan en el
+// del período, fijos y eventuales; y los colaboradores activos. Filtra por empresa (la de la ficha o la del local donde trabaja; "grupo" =
+// sin empresa, los del centro) y por local del costo.
+const BASE_TABLERO = `
+  WITH p AS (
+    SELECT m.id, m.fecha, (m.salida - m.entrada) AS importe, pg.concepto, co.id AS colaborador_id, co.nombre, co.tipo, cl.sede_id, s.nombre AS local
+      FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id JOIN rrhh.colaborador co ON co.id = pg.colaborador_id
+      JOIN org.sede sc ON sc.id = co.sede_id LEFT JOIN fin.clasificacion cl ON cl.movimiento_id = m.id LEFT JOIN org.sede s ON s.id = cl.sede_id
+     WHERE NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)
+       AND ($1::text IS NULL OR ($1 = 'grupo' AND COALESCE(co.sociedad_id, sc.sociedad_id) IS NULL) OR COALESCE(co.sociedad_id, sc.sociedad_id)::text = $1)
+       AND ($2::uuid IS NULL OR cl.sede_id = $2))`;
+r.get('/fin/colaboradores/tablero', h(async (req, res) => {
+  const desde = fecha(req.query.desde, { campo: 'Desde', requerido: true }), hasta = fecha(req.query.hasta, { campo: 'Hasta', requerido: true });
+  const ad = fecha(req.query.ant_desde, { campo: 'Desde (anterior)' }), ah = fecha(req.query.ant_hasta, { campo: 'Hasta (anterior)' });
+  const soc = texto(req.query.sociedad), sede = texto(req.query.sede), f = [soc, sede];
+  const [tot, conc, loc, cols, meses, act] = await Promise.all([
+    pool.query(BASE_TABLERO + `
+      SELECT COALESCE(SUM(importe) FILTER (WHERE fecha BETWEEN $3 AND $4), 0)::text AS total,
+             COALESCE(SUM(importe) FILTER (WHERE fecha BETWEEN $3 AND $4 AND tipo = 'fijo'), 0)::text AS fijos,
+             COALESCE(SUM(importe) FILTER (WHERE fecha BETWEEN $3 AND $4 AND tipo = 'eventual'), 0)::text AS eventuales,
+             COALESCE(SUM(importe) FILTER (WHERE fecha BETWEEN $5 AND $6), 0)::text AS total_ant,
+             COALESCE(SUM(importe) FILTER (WHERE fecha BETWEEN $5 AND $6 AND tipo = 'fijo'), 0)::text AS fijos_ant,
+             COALESCE(SUM(importe) FILTER (WHERE fecha BETWEEN $5 AND $6 AND tipo = 'eventual'), 0)::text AS eventuales_ant,
+             COUNT(*) FILTER (WHERE fecha BETWEEN $3 AND $4)::int AS pagos,
+             COUNT(DISTINCT colaborador_id) FILTER (WHERE fecha BETWEEN $3 AND $4)::int AS cobraron
+        FROM p`, [...f, desde, hasta, ad || desde, ah || desde]),
+    pool.query(BASE_TABLERO + ` SELECT concepto, SUM(importe)::text AS total FROM p WHERE fecha BETWEEN $3 AND $4 GROUP BY 1 ORDER BY SUM(importe) DESC`, [...f, desde, hasta]),
+    pool.query(BASE_TABLERO + ` SELECT sede_id, COALESCE(local, 'Sin local') AS local, SUM(importe)::text AS total FROM p WHERE fecha BETWEEN $3 AND $4
+        GROUP BY 1, 2 ORDER BY SUM(importe) DESC`, [...f, desde, hasta]),
+    pool.query(BASE_TABLERO + `
+      SELECT colaborador_id, nombre, tipo, COALESCE(SUM(importe) FILTER (WHERE fecha BETWEEN $3 AND $4), 0)::text AS total,
+             COALESCE(SUM(importe) FILTER (WHERE fecha BETWEEN $5 AND $6), 0)::text AS anterior, COUNT(*) FILTER (WHERE fecha BETWEEN $3 AND $4)::int AS pagos
+        FROM p GROUP BY 1, 2, 3 HAVING SUM(importe) FILTER (WHERE fecha BETWEEN $3 AND $4) > 0 ORDER BY SUM(importe) FILTER (WHERE fecha BETWEEN $3 AND $4) DESC`,
+      [...f, desde, hasta, ad || desde, ah || desde]),
+    pool.query(BASE_TABLERO + `, m AS (SELECT generate_series(date_trunc('month', $3::date) - interval '11 months', date_trunc('month', $3::date), '1 month')::date AS mes)
+      SELECT to_char(m.mes, 'YYYY-MM') AS mes, COALESCE(SUM(p.importe) FILTER (WHERE p.tipo = 'fijo'), 0)::text AS fijos,
+             COALESCE(SUM(p.importe) FILTER (WHERE p.tipo = 'eventual'), 0)::text AS eventuales
+        FROM m LEFT JOIN p ON date_trunc('month', p.fecha) = m.mes GROUP BY m.mes ORDER BY m.mes`, [...f, hasta]),
+    pool.query(`SELECT co.tipo, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE co.con_recibo)::int AS con_recibo
+        FROM rrhh.colaborador co JOIN org.sede sc ON sc.id = co.sede_id
+       WHERE co.activo AND ($1::text IS NULL OR ($1 = 'grupo' AND COALESCE(co.sociedad_id, sc.sociedad_id) IS NULL) OR COALESCE(co.sociedad_id, sc.sociedad_id)::text = $1)
+         AND ($2::uuid IS NULL OR co.sede_id = $2) GROUP BY 1`, f),
+  ]);
+  res.json({ ok: true, ...tot.rows[0], conceptos: conc.rows, locales: loc.rows, colaboradores: cols.rows, meses: meses.rows, activos: act.rows });
+}));
+
 // ── Pagos ──
 const PAGOS_SQL = `
   SELECT pg.movimiento_id, pg.colaborador_id, co.nombre AS colaborador, co.tipo, pg.concepto,
@@ -96,11 +152,14 @@ const PAGOS_SQL = `
 
 r.get('/fin/colaboradores/pagos', h(async (req, res) => {
   const desde = fecha(req.query.desde, { campo: 'Desde' }), hasta = fecha(req.query.hasta, { campo: 'Hasta' });
-  const col = texto(req.query.colaborador);
+  const col = texto(req.query.colaborador), soc = texto(req.query.sociedad), sede = texto(req.query.sede);
   const { rows } = await pool.query(PAGOS_SQL + `
+     JOIN org.sede sc ON sc.id = co.sede_id
      WHERE ($1::date IS NULL OR m.fecha >= $1) AND ($2::date IS NULL OR m.fecha <= $2) AND ($3::uuid IS NULL OR pg.colaborador_id = $3)
+       AND ($4::text IS NULL OR ($4 = 'grupo' AND COALESCE(co.sociedad_id, sc.sociedad_id) IS NULL) OR COALESCE(co.sociedad_id, sc.sociedad_id)::text = $4)
+       AND ($5::uuid IS NULL OR cl.sede_id = $5)
        AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)
-     ORDER BY m.fecha DESC, m.id DESC LIMIT 1000`, [desde, hasta, col]);
+     ORDER BY m.fecha DESC, m.id DESC LIMIT 1000`, [desde, hasta, col, soc, sede]);
   res.json({ ok: true, pagos: rows });
 }));
 

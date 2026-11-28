@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Colaboradores · ClauLogic</title>
+<script src="tema.js"></script>
+<link rel="stylesheet" href="comun.css">
+<link rel="stylesheet" href="graficos.css">
+<style>
+  /* Colaboradores: el padrón y la ficha de cada uno (pedido de Fer, 28/11/2026: los datos maestros; lo estadístico está en el tablero). */
+  .cab-c{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:0 0 16px;}
+  .cab-c h1{margin:0 auto 0 0;}
+  .barra-c{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px;}
+  .barra-c input[type=search]{flex:1 1 240px;width:auto;}
+  td.nom b{display:block;font-weight:600;} td.nom small{display:block;color:var(--mut);font-size:.84rem;}
+  tr.inactivo td.nom b{text-decoration:line-through;color:var(--mut);}
+  tr.ir{cursor:pointer;} tr.ir:hover td{background:var(--sel);}
+  .tag-t{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut);white-space:nowrap;}
+  .tag-t.rec{border-color:var(--ok);color:var(--ok);}
+  .falta-t{color:var(--aviso);}
+  /* Ficha */
+  .volver-c{display:inline-block;margin:0 0 10px;}
+  .cab-f{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 16px;margin:0 0 4px;}
+  .cab-f h1{margin:0 auto 0 0;} .cab-f .acc{display:flex;flex-wrap:wrap;gap:8px;}
+  .sub-f{color:var(--mut);margin:0 0 14px;}
+  .tabs-f{margin:4px 0 14px;}
+  .secs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;}
+  @media (max-width:899px){ .secs{grid-template-columns:minmax(0,1fr);} }
+  .secs .card h3{margin:0 0 6px;font-size:1rem;}
+  .secs .card.ancha{grid-column:1 / -1;}
+  .falta-f{color:var(--aviso);font-size:.88rem;margin:0 0 12px;}
+</style>
+</head>
+<body>
+<main class="ancho">
+ <div id="vLista">
+  <div class="cab-c">
+    <h1>Colaboradores</h1>
+    <button type="button" class="prim" id="nuevo">Nuevo colaborador</button>
+  </div>
+  <p class="sub">El padrón del personal: rol, tipo, si tiene recibo de sueldo, salario base, empresa y local, cuenta para transferir y sus datos personales.
+    Lo que se le pagó está en su ficha y en el <a href="colaboradores.html">tablero</a>.</p>
+  <div class="barra-c">
+    <input type="search" id="q" placeholder="Buscar por nombre, DNI, CUIL o rol" aria-label="Buscar colaborador">
+    <select id="fEmp" aria-label="Empresa" style="max-width:240px"></select>
+    <div class="segm" id="filtro" role="group" aria-label="Filtro">
+      <button type="button" data-f="" class="act">Activos</button><button type="button" data-f="fijo">Fijos</button>
+      <button type="button" data-f="eventual">Eventuales</button><button type="button" data-f="incompletos">Ficha incompleta</button><button type="button" data-f="inactivos">Inactivos</button>
+    </div>
+  </div>
+  <p class="msg" id="msg"></p>
+  <div class="tabla-wrap"><table class="datos movil" id="tabla">
+    <thead><tr><th>Colaborador</th><th>Tipo</th><th>Empresa · local</th><th class="num">Salario base</th><th>Último pago</th></tr></thead>
+    <tbody id="lista"><tr><td class="vacio">Consultando…</td></tr></tbody>
+  </table></div>
+ </div>
+
+ <div id="vFicha" hidden>
+  <a href="#" class="volver-c" id="fVolver">‹ Colaboradores</a>
+  <div class="cab-f"><h1 id="fNombre"></h1><div class="acc" id="fAcc"></div></div>
+  <p class="sub-f" id="fSub"></p>
+  <div class="segm tabs-f" id="fTabs" role="group" aria-label="Ficha">
+    <button type="button" data-t="datos" class="act">Datos</button><button type="button" data-t="pagos">Pagos</button>
+  </div>
+  <form id="f" novalidate>
+    <p class="falta-f" id="fFalta" hidden></p>
+    <div class="secs">
+      <section class="card">
+        <h3>Trabajo</h3>
+        <div class="fila"><label>Nombre y apellido *<input name="nombre" maxlength="120"></label><label>Rol<input name="puesto" maxlength="80" placeholder="parrillero, moza, bachero…"></label></div>
+        <div class="fila">
+          <label>Tipo *<select name="tipo" data-nativo><option value="fijo">Fijo</option><option value="eventual">Eventual</option></select></label>
+          <label id="cModal">Cobra por<select name="modalidad" data-nativo><option value="jornal">Jornal</option><option value="semana">Semana</option></select></label>
+          <label class="check" style="align-self:end"><input type="checkbox" name="con_recibo"> Con recibo de sueldo</label>
+        </div>
+        <div class="fila">
+          <label id="cRef">Salario base (mensual)<input name="importe_ref" inputmode="numeric"></label>
+          <label>Categoría del convenio<input name="categoria" maxlength="60"></label>
+        </div>
+        <div class="fila"><label>Empresa<select name="sociedad_id"></select></label><label>Trabaja en *<select name="sede_id"></select></label></div>
+        <div class="fila"><label>Ingreso<input name="ingreso" type="date"></label><label>Egreso<input name="egreso" type="date"></label></div>
+      </section>
+      <section class="card">
+        <h3>Datos personales</h3>
+        <div class="fila"><label>DNI<input name="dni" inputmode="numeric" maxlength="12"></label><label>CUIL<input name="cuil" inputmode="numeric" placeholder="20-12345678-9"></label></div>
+        <div class="fila"><label>Fecha de nacimiento<input name="nacimiento" type="date"></label><label>Teléfono<input name="telefono" type="tel"></label></div>
+        <div class="fila"><label>Domicilio<input name="domicilio" maxlength="160"></label><label>Localidad<input name="localidad" maxlength="80"></label></div>
+        <div class="fila"><label>Email<input name="email" type="email"></label></div>
+        <div class="fila"><label>Contacto de emergencia<input name="emergencia" maxlength="160" placeholder="nombre, vínculo y teléfono"></label></div>
+      </section>
+      <section class="card">
+        <h3>Para transferir</h3>
+        <div class="fila"><label>CBU o CVU<input name="cbu" inputmode="numeric" maxlength="26" placeholder="22 dígitos"></label><label>Alias<input name="alias" maxlength="20"></label></div>
+        <div class="fila"><label>Banco<input name="banco" maxlength="80"></label><label>Titular de la cuenta<input name="titular" maxlength="120" placeholder="si no es el colaborador"></label></div>
+      </section>
+      <section class="card">
+        <h3>Notas</h3>
+        <div class="fila"><label>Notas<input name="notas"></label></div>
+        <label class="check" id="cActivo" style="margin-top:8px"><input type="checkbox" name="activo" checked> Activo (desactivarlo lo saca de las listas; sus pagos quedan)</label>
+      </section>
+    </div>
+    <div class="acciones">
+      <button type="submit" class="prim" id="guardar">Guardar</button>
+      <span class="msg" id="msgF"></span>
+    </div>
+  </form>
+  <div id="tPagos" hidden>
+    <div class="resumen-p" id="pRes" style="margin:0 0 12px;color:var(--mut)"></div>
+    <div class="tabla-wrap"><table class="datos movil" id="tPag">
+      <thead><tr><th>Fecha</th><th>Concepto</th><th>Cuenta</th><th>Local</th><th class="num">Importe</th></tr></thead>
+      <tbody id="pLista"></tbody>
+    </table></div>
+  </div>
+ </div>
+</main>
+
+<script src="comun.js"></script>
+<script>
+const TIPO = { fijo: 'Fijo', eventual: 'Eventual' };
+const CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC (aguinaldo)', vacaciones: 'Vacaciones', semana: 'Semana',
+  jornal: 'Jornal', liquidacion_final: 'Liquidación final', otro: 'Otro' };
+const CAMPOS = ['nombre', 'puesto', 'tipo', 'modalidad', 'categoria', 'sociedad_id', 'sede_id', 'ingreso', 'egreso', 'dni', 'cuil', 'nacimiento', 'telefono',
+  'domicilio', 'localidad', 'email', 'emergencia', 'cbu', 'alias', 'banco', 'titular', 'notas'];
+let cols = [], sedes = [], sociedades = [], central = null, filtro = '', actual = null;
+const f = $('#f');
+const cuilFmt = c => c && c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c || '';
+const sinAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const finMes = m => { const [a, b] = m.split('-').map(Number); return new Date(Date.UTC(a, b, 0)).toISOString().slice(0, 10); };
+const periodo = p => !p.desde ? '' : p.desde === p.hasta ? fecha(p.desde)
+  : p.desde.slice(8) === '01' && p.hasta === finMes(p.desde.slice(0, 7)) ? new Date(p.desde + 'T12:00:00Z').toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  : `${fecha(p.desde)} al ${fecha(p.hasta)}`;
+// Lo que conviene tener en la ficha: para pagar (cuenta), para el recibo (DNI o CUIL) y para ubicarlo.
+function falta(c) {
+  const x = [];
+  if (!c.puesto) x.push('rol');
+  if (!c.dni && !c.cuil) x.push('DNI o CUIL');
+  if (!c.importe_ref) x.push('salario base');
+  if (!c.cbu && !c.alias) x.push('cuenta para transferir');
+  if (!c.telefono) x.push('teléfono');
+  if (!c.domicilio) x.push('domicilio');
+  return x;
+}
+
+async function cargar() { cols = (await api('fin/colaboradores')).colaboradores; }
+function pintarLista() {
+  const q = sinAc($('#q').value.trim()), emp = $('#fEmp').value;
+  const vis = cols.filter(c => (filtro === 'inactivos' ? !c.activo : c.activo) && (!['fijo', 'eventual'].includes(filtro) || c.tipo === filtro)
+    && (filtro !== 'incompletos' || falta(c).length) && (!emp || (emp === 'grupo' ? !c.empresa_id : c.empresa_id === emp))
+    && (!q || sinAc([c.nombre, c.dni, c.cuil, c.puesto].join(' ')).includes(q)));
+  filas($('#lista'), vis, c => {
+    const fl = falta(c);
+    const tr = el('tr', { className: 'ir' + (c.activo ? '' : ' inactivo') },
+      el('td', { className: 'nom' }, el('b', { textContent: c.nombre }), el('small', { textContent: [c.puesto, c.categoria].filter(Boolean).join(' · ') || 'sin rol' },
+        fl.length ? el('span', { className: 'falta-t', title: 'Falta: ' + fl.join(', '), textContent: ` · ficha incompleta (${fl.length})` }) : '')),
+      el('td', {}, el('span', { className: 'tag-t', textContent: TIPO[c.tipo] + (c.modalidad ? ` · ${c.modalidad}` : '') }), ' ',
+        c.con_recibo ? el('span', { className: 'tag-t rec', textContent: 'con recibo' }) : el('span', { className: 'tag-t', textContent: 'sin recibo' })),
+      td([c.empresa || 'Grupo', c.sede].join(' · ')), td(c.importe_ref ? pesos(c.importe_ref) : '–', 'num'),
+      td(c.ultimo ? `${fecha(c.ultimo)} · ${pesos(c.ultimo_importe)}` : '–'));
+    tr.onclick = () => { location.hash = 'c/' + c.id; };
+    return tr;
+  }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 5);
+  etiquetarTabla($('#tabla'));
+}
+$('#q').oninput = pintarLista; $('#fEmp').onchange = pintarLista;
+$$('#filtro button').forEach(b => b.onclick = () => { filtro = b.dataset.f; $$('#filtro button').forEach(x => x.classList.toggle('act', x === b)); pintarLista(); });
+$('#nuevo').onclick = () => { location.hash = 'nuevo'; };
+
+// ── Ficha ──
+function tipoF() {
+  const ev = f.tipo.value === 'eventual';
+  $('#cModal').hidden = !ev;
+  $('#cRef').firstChild.textContent = ev ? `Salario base (${f.modalidad.value === 'semana' ? 'por semana' : 'por jornal'})` : 'Salario base (mensual)';
+}
+f.tipo.onchange = () => { tipoF(); if (!actual) f.con_recibo.checked = f.tipo.value === 'fijo'; };
+f.modalidad.onchange = tipoF;
+function verFicha(c) {
+  actual = c || null;
+  $('#vLista').hidden = true; $('#vFicha').hidden = false; window.scrollTo(0, 0);
+  $('#fNombre').textContent = c ? c.nombre : 'Nuevo colaborador';
+  $('#fSub').textContent = c ? [TIPO[c.tipo] + (c.modalidad ? ' por ' + c.modalidad : ''), c.con_recibo ? 'con recibo' : 'sin recibo', c.empresa || 'Grupo', c.sede,
+    c.activo ? '' : 'inactivo'].filter(Boolean).join(' · ') : 'Cargá lo que tengas; el resto se completa después.';
+  $('#fAcc').replaceChildren(...(c ? [el('button', { type: 'button', className: 'prim', textContent: 'Registrar pago', onclick: () => { location.href = 'colaboradores.html#pagar/' + c.id; } })] : []));
+  $('#fTabs').hidden = !c;
+  f.reset(); msg('', '', '#msgF');
+  opciones(f.sede_id, sedes.map(s => [s.id, s.nombre]), c ? c.sede_id : (central || {}).id);
+  opciones(f.sociedad_id, sociedades.map(s => [s.id, s.nombre]), c ? c.sociedad_id : null, 'La del local');
+  if (c) for (const n of CAMPOS) if (c[n] != null && f[n]) f[n].value = n === 'cuil' ? cuilFmt(c[n]) : c[n];
+  f.importe_ref.value = c && c.importe_ref ? miles(c.importe_ref) : '';
+  f.con_recibo.checked = c ? c.con_recibo : true; f.activo.checked = c ? c.activo : true; $('#cActivo').hidden = !c;
+  const fl = c ? falta(c) : [];
+  $('#fFalta').hidden = !fl.length; $('#fFalta').textContent = fl.length ? `Falta en la ficha: ${fl.join(', ')}.` : '';
+  tipoF(); sinCambios(f); elegirTabF('datos');
+  if (!c) f.nombre.focus();
+}
+function elegirTabF(t) {
+  $$('#fTabs button').forEach(b => b.classList.toggle('act', b.dataset.t === t));
+  f.hidden = t !== 'datos'; $('#tPagos').hidden = t !== 'pagos';
+  if (t === 'pagos') pintarPagosF().catch(e => msg(e.message, 'mal'));
+}
+$$('#fTabs button').forEach(b => b.onclick = () => elegirTabF(b.dataset.t));
+async function pintarPagosF() {
+  const { pagos } = await api(`fin/colaboradores/pagos?colaborador=${actual.id}`);
+  const tot = pagos.reduce((t, p) => t + centavos(p.importe), 0n), por = new Map();
+  for (const p of pagos) por.set(p.concepto, (por.get(p.concepto) || 0n) + centavos(p.importe));
+  $('#pRes').replaceChildren(el('span', {}, 'Total ', el('b', { textContent: pesos(deCentavos(tot)) }), ` en ${pagos.length} pago(s)`),
+    ...[...por].map(([c, v]) => el('span', { style: 'margin-left:16px' }, `${CONCEPTO[c]} `, el('b', { textContent: pesos(deCentavos(v)) }))));
+  filas($('#pLista'), pagos, p => el('tr', {}, td(fecha(p.fecha)),
+    el('td', {}, CONCEPTO[p.concepto] + (periodo(p) ? ' · ' + periodo(p) : ''), p.detalle ? el('small', { className: 'mut', style: 'display:block', textContent: p.detalle }) : ''),
+    td(p.cuenta), td(p.local), td(pesos(p.importe), 'num')), 'Sin pagos registrados.', 5);
+  etiquetarTabla($('#tPag'));
+}
+f.onsubmit = async e => {
+  e.preventDefault();
+  const b = Object.fromEntries(CAMPOS.map(n => [n, f[n].value.trim()]));
+  b.importe_ref = f.importe_ref.value.replace(/\./g, '').trim(); b.con_recibo = f.con_recibo.checked; b.activo = f.activo.checked;
+  if (!b.nombre) return msg('Cargá el nombre.', 'mal', '#msgF');
+  try {
+    const r = actual ? await api(`fin/colaboradores/${actual.id}`, { method: 'PUT', body: b }) : await api('fin/colaboradores', { method: 'POST', body: b });
+    await cargar();
+    const id = actual ? actual.id : r.id;
+    msg(actual ? 'Guardado.' : `${b.nombre} cargado.`, 'ok', '#msgF');
+    if (!actual) location.hash = 'c/' + id; else { verFicha(cols.find(c => c.id === id)); msg('Guardado.', 'ok', '#msgF'); }
+  } catch (err) { msg(err.message, 'mal', '#msgF'); }
+};
+$('#fVolver').onclick = e => { e.preventDefault(); location.hash = ''; };
+
+function ruta() {
+  const m = location.hash.match(/^#c\/(.+)$/);
+  if (m) { const c = cols.find(x => x.id === m[1]); if (c) return verFicha(c); }
+  if (location.hash === '#nuevo') return verFicha(null);
+  actual = null; $('#vFicha').hidden = true; $('#vLista').hidden = false; pintarLista();
+}
+window.addEventListener('hashchange', ruta);
+(async () => {
+  try {
+    const [s, so] = await Promise.all([api('sedes'), api('sociedades').catch(() => ({ sociedades: [] }))]);
+    sedes = s.sedes.filter(x => x.activa); central = sedes.find(x => x.es_central);
+    sociedades = so.sociedades.filter(x => x.activa);
+    opciones($('#fEmp'), [...sociedades.map(x => [x.id, x.nombre]), ['grupo', 'Grupo (centro)']], null, 'Todas las empresas');
+    await cargar(); ruta();
+  } catch (e) { msg(e.message, 'mal'); }
+})();
+</script>
+</body>
+</html>
