@@ -33,8 +33,8 @@ const PagoColab = (() => {
     dlg.style.width = 'min(640px,calc(100vw - 32px))';
     dlg.innerHTML = `
       <form novalidate>
-        <h2>Registrar pago</h2>
-        <div class="fila"><label>Colaborador *<select name="colaborador_id"></select></label></div>
+        <h2 data-titulo>Registrar pago</h2>
+        <div class="fila" data-elegir><label>Colaborador *<select name="colaborador_id"></select></label></div>
         <div class="info-pago" data-info hidden></div>
         <div class="fila">
           <label>Concepto *<select name="concepto" data-nativo></select></label>
@@ -64,6 +64,7 @@ const PagoColab = (() => {
     fp = dlg.querySelector('form');
     const q = s => dlg.querySelector(s);
     fp._info = q('[data-info]'); fp._permes = q('[data-permes]'); fp._perrango = q('[data-perrango]');
+    fp._titulo = q('[data-titulo]'); fp._elegir = q('[data-elegir]');
     fp._desde = q('[data-desde]'); fp._hasta = q('[data-hasta]'); fp._jor = q('[data-jor]'); fp._msg = q('[data-msg]');
     q('[data-cancelar]').onclick = () => dlg.close();
     fp.colaborador_id.onchange = colPago;
@@ -137,6 +138,10 @@ const PagoColab = (() => {
     if (!dlg) armar();
     fp.reset(); aviso(''); pagosDe.clear(); delete fp.importe.dataset.tocado;
     opcionesCol(id || null);
+    // Abierto desde un colaborador (su fila o su ficha), va directo al pago: el colaborador queda en el título, sin la lista para elegir.
+    const fijo = id && o.colaboradores().find(c => c.id === id);
+    fp._elegir.hidden = !!fijo;
+    fp._titulo.textContent = fijo ? `Registrar pago · ${fijo.nombre}` : 'Registrar pago';
     // Cómo se pagó: efectivo de una caja, transferencia de un banco o pagado por los socios.
     const orden = ['caja', 'banco', 'socios'];
     const cs = o.cuentas().filter(x => x.activa && orden.includes(x.tipo)).sort((a, b) => orden.indexOf(a.tipo) - orden.indexOf(b.tipo));
