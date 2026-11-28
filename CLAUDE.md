@@ -790,7 +790,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   cobros no entran en el pareo uno a uno ni en las sugerencias. Una importación con cobros acreditados (conciliados
   o en lotes) no se anula. Verificado con la API de Fer: débito 3,38% al día hábil siguiente, crédito 4,83% a ~15 días.
   **Contra el extracto de Brubank de octubre** coincidieron 12 de 15 depósitos; los otros tres son casos que se
-  resuelven así: un depósito puede juntar **varios lotes del mismo día** (un crédito de una venta anterior, de
+  resuelven así: un depósito puede juntar **varios lotes del mismo día**; hasta **99 centavos** de diferencia entre el depósito y sus lotes es redondeo y la
+  automática lo confirma asentando la diferencia (28/11/2026: dos pagos de PedidosYa a BRUBANK, con 5 y 6 centavos, quedaron $2,9 M en "a acreditar"); (un crédito de una venta anterior, de
   septiembre, se liquida con los débitos del día: si esa venta está importada, forma su propio lote y el depósito se
   confirma solo contra la suma); un cobro con el medio "FudoPagos" a secas **no trae neto** (Fudo no lo informa):
   la sugerencia "lote + cobro" arma su lote con el neto que explica el depósito; y si no hay explicación, "lote con

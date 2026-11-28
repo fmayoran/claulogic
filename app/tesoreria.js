@@ -1588,14 +1588,20 @@ const GASTOS = [
 ];
 // Lotes abiertos que explican un depósito: uno, o 2 o 3 que suman exacto su importe, todos del día del depósito a 5
 // días antes (o el día siguiente); entre los que cumplen, el más cercano en fecha.
+// Hasta 99 centavos de diferencia entre el depósito y sus lotes es redondeo (28/11/2026: los pagos de PedidosYa a BRUBANK del 20/11 y el
+// 27/11 llegaron con 5 y 6 centavos de diferencia y quedaron sin confirmar, con $2,9 M en "a acreditar" que ya estaban en el banco). Primero
+// lo exacto; si no hay, lo más chico. Devuelve los lotes con la diferencia (depósito − lotes) en `dif`.
+const REDONDEO_LOTE = 99n;
 function grupoDeLotes(lotes, l) {
   const dias = x => (Date.parse(l.fecha) - Date.parse(x.fecha)) / 864e5, L = centavos(l.importe);
-  const cand = lotes.filter(x => dias(x) >= -1 && dias(x) <= 5 && centavos(x.neto) <= L);
+  const cand = lotes.filter(x => dias(x) >= -1 && dias(x) <= 5 && centavos(x.neto) <= L + REDONDEO_LOTE);
   let mejor = null;
   const probar = g => {
-    if (g.reduce((s, x) => s + centavos(x.neto), 0n) !== L) return;
+    const D = L - g.reduce((s, x) => s + centavos(x.neto), 0n), absD = D < 0n ? -D : D;
+    if (absD > REDONDEO_LOTE) return;
     const lejos = Math.max(...g.map(x => Math.abs(dias(x))));
-    if (!mejor || lejos < mejor.lejos || (lejos === mejor.lejos && g.length < mejor.g.length)) mejor = { lejos, g };
+    if (!mejor || absD < mejor.absD || (absD === mejor.absD && (lejos < mejor.lejos || (lejos === mejor.lejos && g.length < mejor.g.length))))
+      mejor = { lejos, g, D, absD };
   };
   for (let i = 0; i < cand.length; i++) {
     probar([cand[i]]);
@@ -1604,7 +1610,7 @@ function grupoDeLotes(lotes, l) {
       if (cand.length <= 30) for (let k = j + 1; k < cand.length; k++) probar([cand[i], cand[j], cand[k]]);
     }
   }
-  return mejor && mejor.g;
+  return mejor && Object.assign(mejor.g, { dif: mejor.D });
 }
 const clasificar = l => (GASTOS.find(([, re]) => re.test(`${l.concepto} ${l.referencia}`)) || [])[0] || null;
 // De qué proceso es una línea pendiente (decisión de Fer, 03/11/2026): los cobros, lo que entra y los costos de la venta
@@ -1723,6 +1729,14 @@ async function conciliarAutomatica(req, cuenta) {
       if (!grupo) continue;
       usadas.add(l.id); lotesConfirmados += grupo.length;
       for (const x of grupo) { x.usado = true; await conciliar(l.id, await asentarLote(c, x.id, l.fecha)); }
+      // El redondeo, como una diferencia confirmada a mano (Diferencias de acreditación).
+      if (grupo.dif !== 0n) {
+        const neg = grupo.dif < 0n, abs = neg ? -grupo.dif : grupo.dif;
+        const { rows: [dm] } = await c.query(
+          `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto, gasto) VALUES ($1,$2,$3,$4,$5,$6,'otro') RETURNING id`,
+          [l.fecha, cuenta, neg ? 'egreso' : 'ingreso', neg ? 0 : deCentavos(abs), neg ? deCentavos(abs) : 0, `Diferencia con el lote del ${grupo[0].fecha}: redondeo`]);
+        await conciliar(l.id, dm.id);
+      }
     }
 
     // 3. Cargos, IVA, impuestos y retenciones. El IVA de un cargo viene en su propia línea (que nombra al cargo) o
