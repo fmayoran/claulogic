@@ -19,6 +19,8 @@
   .tag-t{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut);white-space:nowrap;}
   .tag-t.rec{border-color:var(--ok);color:var(--ok);}
   .falta-t{color:var(--aviso);}
+  /* Cifras que filtran (Fer, 28/11/2026): tocar una muestra esos; tocarla de nuevo, todos. */
+  .franja .k.ir{cursor:pointer;} .franja .k.ir:hover{background:var(--sel);} .franja .k.act{background:var(--sel);box-shadow:inset 0 -3px var(--acento);}
   /* Ficha */
   .volver-c{display:inline-block;margin:0 0 10px;}
   .cab-f{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 16px;margin:0 0 4px;}
@@ -41,13 +43,14 @@
   </div>
   <p class="sub">El padrón del personal: rol, tipo, si tiene recibo de sueldo, salario base, empresa y local, cuenta para transferir y sus datos personales.
     Lo que se le pagó está en su ficha y en el <a href="colaboradores.html">tablero</a>.</p>
+  <div class="franja" id="cifras"></div>
   <div class="barra-c">
     <input type="search" id="q" placeholder="Buscar por nombre, DNI, CUIL o rol" aria-label="Buscar colaborador">
     <select id="fLocal" aria-label="Local" style="max-width:260px"></select>
     <select id="fRol" aria-label="Rol" style="max-width:220px" data-nativo></select>
+    <select id="fRec" aria-label="Recibo de sueldo" style="max-width:200px" data-nativo><option value="">Con y sin recibo</option><option value="si">Con recibo</option><option value="no">Sin recibo</option></select>
     <div class="segm" id="filtro" role="group" aria-label="Filtro">
-      <button type="button" data-f="" class="act">Activos</button><button type="button" data-f="fijo">Fijos</button>
-      <button type="button" data-f="eventual">Eventuales</button><button type="button" data-f="incompletos">Ficha incompleta</button><button type="button" data-f="inactivos">Inactivos</button>
+      <button type="button" data-f="" class="act">Activos</button><button type="button" data-f="incompletos">Ficha incompleta</button><button type="button" data-f="inactivos">Inactivos</button>
     </div>
   </div>
   <p class="msg" id="msg"></p>
@@ -124,7 +127,7 @@ const CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto: 'Adel
 const ROLES = ['Supervisor', 'Cajero', 'Camarero', 'Jefe de Cocina', 'Cocinero', 'Ayudante de Cocina', 'Ayudante de Salón', 'Bachero'];
 const CAMPOS = ['nombre', 'puesto', 'tipo', 'modalidad', 'categoria', 'sociedad_id', 'sede_id', 'ingreso', 'egreso', 'dni', 'cuil', 'nacimiento', 'telefono',
   'domicilio', 'localidad', 'email', 'emergencia', 'cbu', 'alias', 'banco', 'titular', 'notas'];
-let cols = [], sedes = [], sociedades = [], central = null, filtro = '', actual = null;
+let cols = [], sedes = [], sociedades = [], central = null, filtro = '', tipoSel = '', actual = null;
 const f = $('#f');
 const cuilFmt = c => c && c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c || '';
 const sinAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -146,10 +149,13 @@ function falta(c) {
 
 async function cargar() { cols = (await api('fin/colaboradores')).colaboradores; }
 function pintarLista() {
-  const q = sinAc($('#q').value.trim()), loc = $('#fLocal').value, rl = $('#fRol').value;
-  const vis = cols.filter(c => (filtro === 'inactivos' ? !c.activo : c.activo) && (!['fijo', 'eventual'].includes(filtro) || c.tipo === filtro)
-    && (filtro !== 'incompletos' || falta(c).length) && (!loc || c.sede_id === loc) && (!rl || (rl === '-' ? !c.puesto : c.puesto === rl))
+  const q = sinAc($('#q').value.trim()), loc = $('#fLocal').value, rl = $('#fRol').value, rec = $('#fRec').value;
+  // Lo que filtran el local, el rol, el recibo, el estado y la búsqueda; las cifras se calculan sobre eso, y el tipo (las cifras) filtra la lista.
+  const base = cols.filter(c => (filtro === 'inactivos' ? !c.activo : c.activo) && (filtro !== 'incompletos' || falta(c).length)
+    && (!loc || c.sede_id === loc) && (!rl || (rl === '-' ? !c.puesto : c.puesto === rl)) && (!rec || c.con_recibo === (rec === 'si'))
     && (!q || sinAc([c.nombre, c.dni, c.cuil, c.puesto].join(' ')).includes(q)));
+  pintarCifras(base);
+  const vis = base.filter(c => !tipoSel || c.tipo === tipoSel);
   filas($('#lista'), vis, c => {
     const fl = falta(c);
     const tr = el('tr', { className: 'ir' + (c.activo ? '' : ' inactivo') },
@@ -164,7 +170,21 @@ function pintarLista() {
   }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 5);
   etiquetarTabla($('#tabla'));
 }
-$('#q').oninput = pintarLista; $('#fLocal').onchange = pintarLista; $('#fRol').onchange = pintarLista;
+$('#q').oninput = pintarLista; $('#fLocal').onchange = pintarLista; $('#fRol').onchange = pintarLista; $('#fRec').onchange = pintarLista;
+// Cantidad, fijos, eventuales y masa salarial (la suma del salario base de los fijos); cada una filtra la lista ("Masa salarial", los fijos).
+function pintarCifras(base) {
+  const fijos = base.filter(c => c.tipo === 'fijo'), ev = base.length - fijos.length;
+  const masa = fijos.reduce((t, c) => t + (c.importe_ref ? centavos(c.importe_ref) : 0n), 0n), sinBase = fijos.filter(c => !c.importe_ref).length;
+  const rec = base.filter(c => c.con_recibo).length;
+  const k = (t, v, pie, tipo, marcar) => el('div', { className: 'k ir' + (marcar ? ' act' : ''), title: marcar && tipo ? 'Tocá de nuevo para ver todos' : '',
+    onclick: () => { tipoSel = tipoSel === tipo ? '' : tipo; pintarLista(); } },
+    el('span', { className: 'et', textContent: t }), el('span', { className: 'va', textContent: v }), pie ? el('span', { className: 'pie', textContent: pie }) : '');
+  $('#cifras').replaceChildren(
+    k('Colaboradores', String(base.length), `${rec} con recibo · ${base.length - rec} sin recibo`, '', !tipoSel),
+    k('Fijos', String(fijos.length), base.length ? `${Math.round(fijos.length * 100 / base.length)}% del personal` : '', 'fijo', tipoSel === 'fijo'),
+    k('Eventuales', String(ev), base.length ? `${Math.round(ev * 100 / base.length)}% del personal` : '', 'eventual', tipoSel === 'eventual'),
+    k('Masa salarial', pesos(deCentavos(masa)), sinBase ? `por mes · ${sinBase} fijo${sinBase === 1 ? '' : 's'} sin salario base` : 'por mes, salario base de los fijos', 'fijo', false));
+}
 $$('#filtro button').forEach(b => b.onclick = () => { filtro = b.dataset.f; $$('#filtro button').forEach(x => x.classList.toggle('act', x === b)); pintarLista(); });
 $('#nuevo').onclick = () => { location.hash = 'nuevo'; };
 
