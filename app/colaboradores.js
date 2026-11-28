@@ -31,7 +31,7 @@ const RUBROS_PERSONAL = ['sueldos', 'eventuales', 'sac_vacaciones', 'indemnizaci
 const sinAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 // El rol, de una lista fija (Fer, 28/11/2026; la base lo vuelve a controlar).
-const ROLES = ['Supervisor', 'Cajero', 'Camarero', 'Jefe de Cocina', 'Cocinero', 'Ayudante de Cocina', 'Ayudante de Salón'];
+const ROLES = ['Supervisor', 'Cajero', 'Camarero', 'Jefe de Cocina', 'Cocinero', 'Ayudante de Cocina', 'Ayudante de Salón', 'Bachero'];
 function rol(v) {
   const x = texto(v);
   if (x && !ROLES.includes(x)) throw new ErrorUsuario(`El rol es uno de: ${ROLES.join(', ')}.`);

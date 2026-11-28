@@ -103,7 +103,7 @@ const CHECKS = {
   colaborador_cuil_check: 'El CUIL no es válido (revisá los 11 dígitos).',
   colaborador_cbu_check: 'El CBU o CVU no es válido: revisá los 22 dígitos.',
   colaborador_alias_check: 'El alias va de 6 a 20 caracteres: letras, números, punto o guion.',
-  colaborador_rol_check: 'El rol es uno de la lista: Supervisor, Cajero, Camarero, Jefe de Cocina, Cocinero, Ayudante de Cocina o Ayudante de Salón.',
+  colaborador_rol_check: 'El rol es uno de la lista: Supervisor, Cajero, Camarero, Jefe de Cocina, Cocinero, Ayudante de Cocina, Ayudante de Salón o Bachero.',
 };
 
 // Los errores de la base se traducen a algo que el encargado entienda. Los RAISE de nuestros

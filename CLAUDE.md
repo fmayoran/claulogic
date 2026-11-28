@@ -1140,7 +1140,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   (Fer: con el local alcanza, sin empresa); `GET /fin/colaboradores/tablero`; "Registrar pago" acá, `#pagar/<id>` lo abre con el colaborador) y después **Colaboradores**
   (`legajos.html`, los datos maestros: padrón con filtros, "ficha incompleta" y la **ficha** `#c/<id>`, `#nuevo`). La ficha (migración
   20261180): rol (`puesto`, de una lista fija controlada en la base, migración 20261181: Supervisor, Cajero, Camarero, Jefe de Cocina, Cocinero,
-  Ayudante de Cocina, Ayudante de Salón), tipo y modalidad, **con recibo de sueldo** (`con_recibo`), salario base (`importe_ref`), categoría del convenio,
+  Ayudante de Cocina, Ayudante de Salón y, desde la 20261182, Bachero), tipo y modalidad, **con recibo de sueldo** (`con_recibo`), salario base (`importe_ref`), categoría del convenio,
   empresa (`sociedad_id`, para fijos y eventuales; sin elegir, la del local) y local, ingreso y egreso; DNI, CUIL, nacimiento, teléfono,
   domicilio, localidad, email y contacto de emergencia; banco, titular, CBU y alias; notas y activo; y la pestaña Pagos. La **empresa** de un
   colaborador es la de su ficha o la de su local (los del centro: "Grupo").
