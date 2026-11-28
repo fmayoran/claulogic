@@ -19,6 +19,8 @@
   .tag-t{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut);white-space:nowrap;}
   .tag-t.rec{border-color:var(--ok);color:var(--ok);}
   .falta-t{color:var(--aviso);}
+  .mes-l{display:flex;align-items:center;gap:6px;color:var(--mut);font-size:.9rem;margin:0;} .mes-l input{width:auto;}
+  td.acc{white-space:nowrap;text-align:right;}
   /* Cifras que filtran (Fer, 28/11/2026): tocar una muestra esos; tocarla de nuevo, todos. */
   .franja .k.ir{cursor:pointer;} .franja .k.ir:hover{background:var(--sel);} .franja .k.act{background:var(--sel);box-shadow:inset 0 -3px var(--acento);}
   /* Ficha */
@@ -48,6 +50,7 @@
     <input type="search" id="q" placeholder="Buscar por nombre, DNI, CUIL o rol" aria-label="Buscar colaborador">
     <select id="fLocal" aria-label="Local" style="max-width:260px"></select>
     <select id="fRol" aria-label="Rol" style="max-width:220px" data-nativo></select>
+    <label class="mes-l">Pagado en<input type="month" id="fMes" aria-label="Mes de lo pagado"></label>
     <select id="fRec" aria-label="Recibo de sueldo" style="max-width:200px" data-nativo><option value="">Con y sin recibo</option><option value="si">Con recibo</option><option value="no">Sin recibo</option></select>
     <div class="segm" id="filtro" role="group" aria-label="Filtro">
       <button type="button" data-f="" class="act">Activos</button><button type="button" data-f="incompletos">Ficha incompleta</button><button type="button" data-f="inactivos">Inactivos</button>
@@ -55,7 +58,7 @@
   </div>
   <p class="msg" id="msg"></p>
   <div class="tabla-wrap"><table class="datos movil" id="tabla">
-    <thead><tr><th>Colaborador</th><th>Rol</th><th>Tipo</th><th>Local</th><th class="num">Salario base</th></tr></thead>
+    <thead><tr><th>Colaborador</th><th>Rol</th><th>Tipo</th><th>Local</th><th class="num">Salario base</th><th class="num" id="thPagado">Pagado</th><th></th></tr></thead>
     <tbody id="lista"><tr><td class="vacio">Consultando…</td></tr></tbody>
   </table></div>
  </div>
@@ -120,6 +123,7 @@
 </main>
 
 <script src="comun.js"></script>
+<script src="pago-colaborador.js"></script>
 <script>
 const TIPO = { fijo: 'Fijo', eventual: 'Eventual' };
 const CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC (aguinaldo)', vacaciones: 'Vacaciones', semana: 'Semana',
@@ -127,7 +131,7 @@ const CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto: 'Adel
 const ROLES = ['Supervisor', 'Cajero', 'Camarero', 'Jefe de Cocina', 'Cocinero', 'Ayudante de Cocina', 'Ayudante de Salón', 'Bachero'];
 const CAMPOS = ['nombre', 'puesto', 'tipo', 'modalidad', 'categoria', 'sociedad_id', 'sede_id', 'ingreso', 'egreso', 'dni', 'cuil', 'nacimiento', 'telefono',
   'domicilio', 'localidad', 'email', 'emergencia', 'cbu', 'alias', 'banco', 'titular', 'notas'];
-let cols = [], sedes = [], sociedades = [], central = null, filtro = '', tipoSel = '', actual = null;
+let cols = [], conceptos = {}, cuentas = [], sedes = [], sociedades = [], central = null, filtro = '', tipoSel = '', actual = null;
 const f = $('#f');
 const cuilFmt = c => c && c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c || '';
 const sinAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -147,7 +151,14 @@ function falta(c) {
   return x;
 }
 
-async function cargar() { cols = (await api('fin/colaboradores')).colaboradores; }
+// Lo pagado en el mes elegido: cada pago por el mes que paga (o por su fecha, si no tiene período).
+const NOMBRE_MES = m => new Date(m + '-15T12:00:00Z').toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+async function cargar() {
+  const m = $('#fMes').value || hoy().slice(0, 7);
+  const d = await api(`fin/colaboradores?desde=${m}-01&hasta=${finMes(m)}`);
+  cols = d.colaboradores; conceptos = d.conceptos;
+  $('#thPagado').textContent = 'Pagado';
+}
 function pintarLista() {
   const q = sinAc($('#q').value.trim()), loc = $('#fLocal').value, rl = $('#fRol').value, rec = $('#fRec').value;
   // Lo que filtran el local, el rol, el recibo, el estado y la búsqueda; las cifras se calculan sobre eso, y el tipo (las cifras) filtra la lista.
@@ -164,12 +175,17 @@ function pintarLista() {
       td(c.puesto || el('span', { className: 'mut', textContent: 'sin rol' })),
       el('td', {}, el('span', { className: 'tag-t', textContent: TIPO[c.tipo] + (c.modalidad ? ` · ${c.modalidad}` : '') }), ' ',
         c.con_recibo ? el('span', { className: 'tag-t rec', textContent: 'con recibo' }) : el('span', { className: 'tag-t', textContent: 'sin recibo' })),
-      td(c.sede), td(c.importe_ref ? pesos(c.importe_ref) : '–', 'num'));
+      td(c.sede), td(c.importe_ref ? pesos(c.importe_ref) : '–', 'num'),
+      el('td', { className: 'num' }, centavos(c.pagado_periodo) ? pesos(c.pagado_periodo) : '–',
+        c.pagos_periodo ? el('small', { className: 'mut', style: 'display:block', textContent: `${c.pagos_periodo} pago${c.pagos_periodo === 1 ? '' : 's'}` }) : ''),
+      el('td', { className: 'acc' }, c.activo ? el('button', { type: 'button', className: 'chico', textContent: 'Pagar', title: 'Registrar un pago',
+        onclick: e => { e.stopPropagation(); PagoColab.abrir(c.id, { mes: $('#fMes').value }); } }) : ''));
     tr.onclick = () => { location.hash = 'c/' + c.id; };
     return tr;
-  }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 5);
+  }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 7);
   etiquetarTabla($('#tabla'));
 }
+$('#fMes').onchange = async () => { try { await cargar(); pintarLista(); } catch (e) { msg(e.message, 'mal'); } };
 $('#q').oninput = pintarLista; $('#fLocal').onchange = pintarLista; $('#fRol').onchange = pintarLista; $('#fRec').onchange = pintarLista;
 // Cantidad, fijos, eventuales y masa salarial (la suma del salario base de los fijos); cada una filtra la lista ("Masa salarial", los fijos).
 function pintarCifras(base) {
@@ -202,7 +218,7 @@ function verFicha(c) {
   $('#fNombre').textContent = c ? c.nombre : 'Nuevo colaborador';
   $('#fSub').textContent = c ? [TIPO[c.tipo] + (c.modalidad ? ' por ' + c.modalidad : ''), c.con_recibo ? 'con recibo' : 'sin recibo', c.empresa || 'Grupo', c.sede,
     c.activo ? '' : 'inactivo'].filter(Boolean).join(' · ') : 'Cargá lo que tengas; el resto se completa después.';
-  $('#fAcc').replaceChildren(...(c ? [el('button', { type: 'button', className: 'prim', textContent: 'Registrar pago', onclick: () => { location.href = 'colaboradores.html#pagar/' + c.id; } })] : []));
+  $('#fAcc').replaceChildren(...(c ? [el('button', { type: 'button', className: 'prim', textContent: 'Registrar pago', onclick: () => PagoColab.abrir(c.id, { mes: $('#fMes').value }) })] : []));
   $('#fTabs').hidden = !c;
   f.reset(); msg('', '', '#msgF');
   opciones(f.sede_id, sedes.map(s => [s.id, s.nombre]), c ? c.sede_id : (central || {}).id);
@@ -255,9 +271,18 @@ function ruta() {
   actual = null; $('#vFicha').hidden = true; $('#vLista').hidden = false; pintarLista();
 }
 window.addEventListener('hashchange', ruta);
+// Registrar pago desde la lista o la ficha, sin salir de acá (pago-colaborador.js, el mismo diálogo del tablero).
+PagoColab.iniciar({ colaboradores: () => cols, conceptos: () => conceptos, sedes: () => sedes, cuentas: () => cuentas, central: () => central,
+  alListo: async () => {
+    await cargar();
+    if (actual) { verFicha(cols.find(c => c.id === actual.id)); elegirTabF('pagos'); msg('Pago registrado.', 'ok', '#msgF'); }
+    else { pintarLista(); msg('Pago registrado.', 'ok'); }
+  } });
 (async () => {
   try {
-    const [s, so] = await Promise.all([api('sedes'), api('sociedades').catch(() => ({ sociedades: [] }))]);
+    const [s, so, cu] = await Promise.all([api('sedes'), api('sociedades').catch(() => ({ sociedades: [] })), api('fin/cuentas')]);
+    cuentas = cu.cuentas;
+    $('#fMes').value = hoy().slice(0, 7);
     sedes = s.sedes.filter(x => x.activa); central = sedes.find(x => x.es_central);
     sociedades = so.sociedades.filter(x => x.activa);
     opciones($('#fLocal'), sedes.map(x => [x.id, x.nombre]), null, 'Todos los locales');

@@ -1140,7 +1140,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   (Fer: con el local alcanza, sin empresa); `GET /fin/colaboradores/tablero`; "Registrar pago" acá, `#pagar/<id>` lo abre con el colaborador) y después **Colaboradores**
   (`legajos.html`, los datos maestros: arriba cifras que filtran, colaboradores, fijos, eventuales y **masa salarial** (la suma del salario base de
   los fijos, avisando cuántos no lo tienen); filtros por local, rol, con o sin recibo, "ficha incompleta" e inactivos; columnas nombre, rol, tipo,
-  local y salario base; y la **ficha** `#c/<id>`, `#nuevo`). La ficha (migración
+  local, salario base y **lo pagado en el mes** que se elige ("Pagado en"; `GET /fin/colaboradores?desde=&hasta=`, cada pago por el período que
+  paga o por su fecha), con "Pagar" en cada fila; y la **ficha** `#c/<id>`, `#nuevo`). La ficha (migración
   20261180): rol (`puesto`, de una lista fija controlada en la base, migración 20261181: Supervisor, Cajero, Camarero, Jefe de Cocina, Cocinero,
   Ayudante de Cocina, Ayudante de Salón y, desde la 20261182, Bachero), tipo y modalidad, **con recibo de sueldo** (`con_recibo`), salario base (`importe_ref`), categoría del convenio,
   empresa (`sociedad_id`, para fijos y eventuales; sin elegir, la del local) y local, ingreso y egreso; DNI, CUIL, nacimiento, teléfono,
@@ -1155,7 +1156,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   **rubro del concepto** (por clave: `sueldos`, `eventuales`, `sac_vacaciones`, `indemnizaciones`; un eventual va siempre a eventuales) y
   el **local del colaborador** (se puede cambiar en el pago). Decisiones de Fer: el **adelanto es costo el día que se paga**, en el rubro
   del sueldo (descontarlo del sueldo es de la liquidación); el costo va al local del colaborador.
-- **Registrar pago** (Fer, 28/11/2026): primero el colaborador y una tarjeta con lo que cobra (salario base por mes, semana o jornal), lo
+- **Registrar pago** (Fer, 28/11/2026; el diálogo es `pago-colaborador.js`, `PagoColab`, compartido por el tablero, la lista y la ficha; desde la
+  lista arranca en el mes elegido): primero el colaborador y una tarjeta con lo que cobra (salario base por mes, semana o jornal), lo
   pagado en el período (cada pago y su concepto) y, si es fijo, lo que resta contra el salario base, que se propone como importe del sueldo;
   después concepto, importe y "Cómo se pagó" (efectivo de una caja, transferencia de un banco o lo pagaron los socios). A un fijo todo se le
   imputa a un mes (también adelantos y horas extra), salvo la liquidación final; a un eventual, la semana o el día. Un pago cae en un período

@@ -64,20 +64,27 @@ const CAMPOS = ['nombre', 'cuil', 'tipo', 'modalidad', 'sede_id', 'sociedad_id',
 
 // ── Padrón ──
 r.get('/fin/colaboradores', h(async (req, res) => {
+  // Lo pagado en un período (la lista de Colaboradores, Fer 28/11/2026): un pago cuenta por el período que paga y, si no tiene, por su fecha.
+  const pd = fecha(req.query.desde, { campo: 'Desde' }), ph = fecha(req.query.hasta, { campo: 'Hasta' });
   const { rows } = await pool.query(
     `SELECT co.*, co.importe_ref::text, s.nombre AS sede, so.nombre AS sociedad, COALESCE(co.sociedad_id, s.sociedad_id) AS empresa_id,
             COALESCE(so.nombre, se.nombre) AS empresa, to_char(co.nacimiento, 'YYYY-MM-DD') AS nacimiento,
             to_char(co.ingreso, 'YYYY-MM-DD') AS ingreso, to_char(co.egreso, 'YYYY-MM-DD') AS egreso,
-            p.ultimo, p.ultimo_importe, COALESCE(p.mes, 0)::text AS pagado_mes, COALESCE(p.pagos, 0)::int AS pagos
+            p.ultimo, p.ultimo_importe, COALESCE(p.mes, 0)::text AS pagado_mes, COALESCE(p.pagos, 0)::int AS pagos,
+            COALESCE(p.periodo, 0)::text AS pagado_periodo, COALESCE(p.pagos_periodo, 0)::int AS pagos_periodo
        FROM rrhh.colaborador co JOIN org.sede s ON s.id = co.sede_id LEFT JOIN org.sociedad so ON so.id = co.sociedad_id
        LEFT JOIN org.sociedad se ON se.id = s.sociedad_id
        LEFT JOIN LATERAL (
          SELECT to_char(max(m.fecha), 'YYYY-MM-DD') AS ultimo,
                 (array_agg((m.salida - m.entrada)::text ORDER BY m.fecha DESC, m.id DESC))[1] AS ultimo_importe,
-                SUM(m.salida - m.entrada) FILTER (WHERE m.fecha >= date_trunc('month', current_date)) AS mes, COUNT(*) AS pagos
+                SUM(m.salida - m.entrada) FILTER (WHERE m.fecha >= date_trunc('month', current_date)) AS mes, COUNT(*) AS pagos,
+                SUM(m.salida - m.entrada) FILTER (WHERE $1::date IS NOT NULL AND CASE WHEN pg.desde IS NOT NULL THEN pg.desde <= $2 AND COALESCE(pg.hasta, pg.desde) >= $1
+                                                                                    ELSE m.fecha BETWEEN $1 AND $2 END) AS periodo,
+                COUNT(*) FILTER (WHERE $1::date IS NOT NULL AND CASE WHEN pg.desde IS NOT NULL THEN pg.desde <= $2 AND COALESCE(pg.hasta, pg.desde) >= $1
+                                                                  ELSE m.fecha BETWEEN $1 AND $2 END) AS pagos_periodo
            FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id
           WHERE pg.colaborador_id = co.id AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)) p ON true
-      ORDER BY co.activo DESC, co.nombre`);
+      ORDER BY co.activo DESC, co.nombre`, [pd, ph || pd]);
   res.json({ ok: true, colaboradores: rows, conceptos: CONCEPTOS });
 }));
 
