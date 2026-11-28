@@ -30,6 +30,13 @@ const RUBROS_PERSONAL = ['sueldos', 'eventuales', 'sac_vacaciones', 'indemnizaci
 
 const sinAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+// El rol, de una lista fija (Fer, 28/11/2026; la base lo vuelve a controlar).
+const ROLES = ['Supervisor', 'Cajero', 'Camarero', 'Jefe de Cocina', 'Cocinero', 'Ayudante de Cocina', 'Ayudante de Salón'];
+function rol(v) {
+  const x = texto(v);
+  if (x && !ROLES.includes(x)) throw new ErrorUsuario(`El rol es uno de: ${ROLES.join(', ')}.`);
+  return x;
+}
 function leerColaborador(b) {
   const tipo = texto(b.tipo, { campo: 'el tipo', requerido: true });
   if (!TIPOS.includes(tipo)) throw new ErrorUsuario('El tipo es fijo o eventual.');
@@ -41,7 +48,7 @@ function leerColaborador(b) {
     nombre: texto(b.nombre, { campo: 'el nombre', requerido: true }), cuil, tipo, modalidad,
     sede_id: texto(b.sede_id, { campo: 'el local donde trabaja', requerido: true }),
     // La empresa que le paga (la de la ficha); sin elegir, la del local donde trabaja.
-    sociedad_id: texto(b.sociedad_id), puesto: texto(b.puesto),
+    sociedad_id: texto(b.sociedad_id), puesto: rol(b.puesto),
     ingreso: fecha(b.ingreso, { campo: 'La fecha de ingreso' }), egreso: fecha(b.egreso, { campo: 'La fecha de egreso' }),
     importe_ref: texto(b.importe_ref) ? monto(b.importe_ref, { campo: 'El salario base', positivo: true }) : null,
     cbu, alias: texto(b.alias), notas: texto(b.notas), activo: b.activo !== false,

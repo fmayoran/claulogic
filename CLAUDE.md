@@ -1136,10 +1136,11 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   demás vienen después. Esquema `rrhh`; `app/colaboradores.js` (todo bajo `/fin/colaboradores`, sólo finanzas). Área **Colaboradores** del
   menú (Fer, 28/11/2026): primero el **Tablero de colaboradores** (`colaboradores.html`, también en Tableros: cifras de pagado, fijos y
   eventuales contra el período anterior, activos con y sin recibo y pagos sin asignar; pagado por mes apilado fijos/eventuales, donas por
-  concepto y por local del costo, ranking por colaborador a su ficha; abajo los pagos del período y "Sin asignar"; filtros de período, empresa
-  y local; `GET /fin/colaboradores/tablero`; "Registrar pago" acá, `#pagar/<id>` lo abre con el colaborador) y después **Colaboradores**
+  concepto y por local del costo, ranking por colaborador a su ficha; abajo los pagos del período y "Sin asignar"; filtros de período y local
+  (Fer: con el local alcanza, sin empresa); `GET /fin/colaboradores/tablero`; "Registrar pago" acá, `#pagar/<id>` lo abre con el colaborador) y después **Colaboradores**
   (`legajos.html`, los datos maestros: padrón con filtros, "ficha incompleta" y la **ficha** `#c/<id>`, `#nuevo`). La ficha (migración
-  20261180): rol (`puesto`), tipo y modalidad, **con recibo de sueldo** (`con_recibo`), salario base (`importe_ref`), categoría del convenio,
+  20261180): rol (`puesto`, de una lista fija controlada en la base, migración 20261181: Supervisor, Cajero, Camarero, Jefe de Cocina, Cocinero,
+  Ayudante de Cocina, Ayudante de Salón), tipo y modalidad, **con recibo de sueldo** (`con_recibo`), salario base (`importe_ref`), categoría del convenio,
   empresa (`sociedad_id`, para fijos y eventuales; sin elegir, la del local) y local, ingreso y egreso; DNI, CUIL, nacimiento, teléfono,
   domicilio, localidad, email y contacto de emergencia; banco, titular, CBU y alias; notas y activo; y la pestaña Pagos. La **empresa** de un
   colaborador es la de su ficha o la de su local (los del centro: "Grupo").

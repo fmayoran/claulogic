@@ -43,7 +43,7 @@
     Lo que se le pagó está en su ficha y en el <a href="colaboradores.html">tablero</a>.</p>
   <div class="barra-c">
     <input type="search" id="q" placeholder="Buscar por nombre, DNI, CUIL o rol" aria-label="Buscar colaborador">
-    <select id="fEmp" aria-label="Empresa" style="max-width:240px"></select>
+    <select id="fLocal" aria-label="Local" style="max-width:260px"></select>
     <div class="segm" id="filtro" role="group" aria-label="Filtro">
       <button type="button" data-f="" class="act">Activos</button><button type="button" data-f="fijo">Fijos</button>
       <button type="button" data-f="eventual">Eventuales</button><button type="button" data-f="incompletos">Ficha incompleta</button><button type="button" data-f="inactivos">Inactivos</button>
@@ -51,7 +51,7 @@
   </div>
   <p class="msg" id="msg"></p>
   <div class="tabla-wrap"><table class="datos movil" id="tabla">
-    <thead><tr><th>Colaborador</th><th>Tipo</th><th>Empresa · local</th><th class="num">Salario base</th><th>Último pago</th></tr></thead>
+    <thead><tr><th>Colaborador</th><th>Tipo</th><th>Local</th><th class="num">Salario base</th><th>Último pago</th></tr></thead>
     <tbody id="lista"><tr><td class="vacio">Consultando…</td></tr></tbody>
   </table></div>
  </div>
@@ -68,7 +68,7 @@
     <div class="secs">
       <section class="card">
         <h3>Trabajo</h3>
-        <div class="fila"><label>Nombre y apellido *<input name="nombre" maxlength="120"></label><label>Rol<input name="puesto" maxlength="80" placeholder="parrillero, moza, bachero…"></label></div>
+        <div class="fila"><label>Nombre y apellido *<input name="nombre" maxlength="120"></label><label>Rol<select name="puesto" data-nativo></select></label></div>
         <div class="fila">
           <label>Tipo *<select name="tipo" data-nativo><option value="fijo">Fijo</option><option value="eventual">Eventual</option></select></label>
           <label id="cModal">Cobra por<select name="modalidad" data-nativo><option value="jornal">Jornal</option><option value="semana">Semana</option></select></label>
@@ -120,6 +120,7 @@
 const TIPO = { fijo: 'Fijo', eventual: 'Eventual' };
 const CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC (aguinaldo)', vacaciones: 'Vacaciones', semana: 'Semana',
   jornal: 'Jornal', liquidacion_final: 'Liquidación final', otro: 'Otro' };
+const ROLES = ['Supervisor', 'Cajero', 'Camarero', 'Jefe de Cocina', 'Cocinero', 'Ayudante de Cocina', 'Ayudante de Salón'];
 const CAMPOS = ['nombre', 'puesto', 'tipo', 'modalidad', 'categoria', 'sociedad_id', 'sede_id', 'ingreso', 'egreso', 'dni', 'cuil', 'nacimiento', 'telefono',
   'domicilio', 'localidad', 'email', 'emergencia', 'cbu', 'alias', 'banco', 'titular', 'notas'];
 let cols = [], sedes = [], sociedades = [], central = null, filtro = '', actual = null;
@@ -144,9 +145,9 @@ function falta(c) {
 
 async function cargar() { cols = (await api('fin/colaboradores')).colaboradores; }
 function pintarLista() {
-  const q = sinAc($('#q').value.trim()), emp = $('#fEmp').value;
+  const q = sinAc($('#q').value.trim()), loc = $('#fLocal').value;
   const vis = cols.filter(c => (filtro === 'inactivos' ? !c.activo : c.activo) && (!['fijo', 'eventual'].includes(filtro) || c.tipo === filtro)
-    && (filtro !== 'incompletos' || falta(c).length) && (!emp || (emp === 'grupo' ? !c.empresa_id : c.empresa_id === emp))
+    && (filtro !== 'incompletos' || falta(c).length) && (!loc || c.sede_id === loc)
     && (!q || sinAc([c.nombre, c.dni, c.cuil, c.puesto].join(' ')).includes(q)));
   filas($('#lista'), vis, c => {
     const fl = falta(c);
@@ -155,14 +156,14 @@ function pintarLista() {
         fl.length ? el('span', { className: 'falta-t', title: 'Falta: ' + fl.join(', '), textContent: ` · ficha incompleta (${fl.length})` }) : '')),
       el('td', {}, el('span', { className: 'tag-t', textContent: TIPO[c.tipo] + (c.modalidad ? ` · ${c.modalidad}` : '') }), ' ',
         c.con_recibo ? el('span', { className: 'tag-t rec', textContent: 'con recibo' }) : el('span', { className: 'tag-t', textContent: 'sin recibo' })),
-      td([c.empresa || 'Grupo', c.sede].join(' · ')), td(c.importe_ref ? pesos(c.importe_ref) : '–', 'num'),
+      td(c.sede), td(c.importe_ref ? pesos(c.importe_ref) : '–', 'num'),
       td(c.ultimo ? `${fecha(c.ultimo)} · ${pesos(c.ultimo_importe)}` : '–'));
     tr.onclick = () => { location.hash = 'c/' + c.id; };
     return tr;
   }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 5);
   etiquetarTabla($('#tabla'));
 }
-$('#q').oninput = pintarLista; $('#fEmp').onchange = pintarLista;
+$('#q').oninput = pintarLista; $('#fLocal').onchange = pintarLista;
 $$('#filtro button').forEach(b => b.onclick = () => { filtro = b.dataset.f; $$('#filtro button').forEach(x => x.classList.toggle('act', x === b)); pintarLista(); });
 $('#nuevo').onclick = () => { location.hash = 'nuevo'; };
 
@@ -184,6 +185,7 @@ function verFicha(c) {
   $('#fTabs').hidden = !c;
   f.reset(); msg('', '', '#msgF');
   opciones(f.sede_id, sedes.map(s => [s.id, s.nombre]), c ? c.sede_id : (central || {}).id);
+  opciones(f.puesto, ROLES.map(r => [r, r]), null, 'Sin indicar');
   opciones(f.sociedad_id, sociedades.map(s => [s.id, s.nombre]), c ? c.sociedad_id : null, 'La del local');
   if (c) for (const n of CAMPOS) if (c[n] != null && f[n]) f[n].value = n === 'cuil' ? cuilFmt(c[n]) : c[n];
   f.importe_ref.value = c && c.importe_ref ? miles(c.importe_ref) : '';
@@ -237,7 +239,7 @@ window.addEventListener('hashchange', ruta);
     const [s, so] = await Promise.all([api('sedes'), api('sociedades').catch(() => ({ sociedades: [] }))]);
     sedes = s.sedes.filter(x => x.activa); central = sedes.find(x => x.es_central);
     sociedades = so.sociedades.filter(x => x.activa);
-    opciones($('#fEmp'), [...sociedades.map(x => [x.id, x.nombre]), ['grupo', 'Grupo (centro)']], null, 'Todas las empresas');
+    opciones($('#fLocal'), sedes.map(x => [x.id, x.nombre]), null, 'Todos los locales');
     await cargar(); ruta();
   } catch (e) { msg(e.message, 'mal'); }
 })();

@@ -45,7 +45,7 @@
     <p class="sub">Lo que se le paga al personal, fijo y eventual, por concepto, local y colaborador, contra el período anterior. Cada pago es un egreso
       de la caja, el banco o préstamos de socios. El padrón y la ficha de cada uno están en <a href="legajos.html">Colaboradores</a>.</p>
     <div class="t-filtros">
-      <select id="soc" aria-label="Empresa"></select><select id="sede" aria-label="Local"></select>
+      <select id="sede" aria-label="Local"></select>
       <button type="button" class="prim" id="nuevoPago">Registrar pago</button>
     </div>
   </div>
@@ -97,7 +97,7 @@
   <form id="fc" novalidate>
     <h2>Nuevo colaborador</h2>
     <p class="ayuda" style="margin:0 0 8px">Lo mínimo para registrarle el pago; el resto de la ficha se completa en Colaboradores.</p>
-    <div class="fila"><label>Nombre y apellido *<input name="nombre" maxlength="120"></label><label>Rol<input name="puesto" maxlength="80" placeholder="parrillero, moza…"></label></div>
+    <div class="fila"><label>Nombre y apellido *<input name="nombre" maxlength="120"></label><label>Rol<select name="puesto" data-nativo></select></label></div>
     <div class="fila">
       <label>Tipo *<select name="tipo" data-nativo><option value="fijo">Fijo</option><option value="eventual">Eventual</option></select></label>
       <label id="cModal">Cobra por<select name="modalidad" data-nativo><option value="jornal">Jornal</option><option value="semana">Semana</option></select></label>
@@ -146,6 +146,7 @@ const TIPO = { fijo: 'Fijo', eventual: 'Eventual' };
 const CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC (aguinaldo)', vacaciones: 'Vacaciones', semana: 'Semana',
   jornal: 'Jornal', liquidacion_final: 'Liquidación final', otro: 'Otro' };
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const ROLES = ['Supervisor', 'Cajero', 'Camarero', 'Jefe de Cocina', 'Cocinero', 'Ayudante de Cocina', 'Ayudante de Salón'];
 const POR_MES = ['sueldo', 'presentismo', 'sac', 'vacaciones'];
 let per = 'mes', cols = [], conceptos = {}, sedes = [], sociedades = [], cuentas = [], central = null, tab = null, pagos = [], verCol = 10, verPag = 20;
 const fc = $('#fc'), fp = $('#fp');
@@ -156,7 +157,7 @@ const periodo = p => !p.desde ? '' : p.desde === p.hasta ? fecha(p.desde)
 const kpi = (et, valor, variacion, nota, ir) => el('div', { className: 'card kpi' + (ir ? ' ir' : ''), onclick: ir || null }, el('span', { className: 'et', textContent: et }),
   el('span', { className: 'va', textContent: valor }), el('span', { className: 'pie' }, variacion || '', nota ? el('span', { textContent: nota }) : ''));
 const rango = () => per === 'otro' ? [$('#desde').value, $('#hasta').value] : rangoPeriodo(per);
-const filtrosQ = () => ($('#soc').value ? '&sociedad=' + $('#soc').value : '') + ($('#sede').value ? '&sede=' + $('#sede').value : '');
+const filtrosQ = () => $('#sede').value ? '&sede=' + $('#sede').value : '';
 const sinAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 async function cargarCols() { const d = await api('fin/colaboradores'); cols = d.colaboradores; conceptos = d.conceptos; }
@@ -241,6 +242,7 @@ function abrirCol(nombre, tipo, sede) {
   fc.reset(); msg('', '', '#msgC');
   opciones(fc.sede_id, sedes.map(s => [s.id, s.nombre]), sede || (central || {}).id);
   opciones(fc.sociedad_id, sociedades.map(s => [s.id, s.nombre]), null, 'La del local');
+  opciones(fc.puesto, ROLES.map(r => [r, r]), null, 'Sin indicar');
   if (nombre) fc.nombre.value = nombre;
   fc.tipo.value = tipo || 'fijo'; fc.tipo.onchange();
   $('#dlgCol').showModal(); fc.nombre.focus();
@@ -412,16 +414,15 @@ function elegirPer(p) {
 }
 $$('#periodo button').forEach(b => b.onclick = () => elegirPer(b.dataset.p));
 $('#desde').onchange = $('#hasta').onchange = () => cargar();
-$('#soc').onchange = $('#sede').onchange = () => { try { localStorage.setItem('tcolab-f', JSON.stringify([$('#soc').value, $('#sede').value])); } catch {} cargar(); };
+$('#sede').onchange = () => { try { localStorage.setItem('tcolab-sede', $('#sede').value); } catch {} cargar(); };
 (async () => {
   try {
     const [s, so, cu] = await Promise.all([api('sedes'), api('sociedades').catch(() => ({ sociedades: [] })), api('fin/cuentas')]);
     sedes = s.sedes.filter(x => x.activa); central = sedes.find(x => x.es_central);
     sociedades = so.sociedades.filter(x => x.activa); cuentas = cu.cuentas;
-    opciones($('#soc'), [...sociedades.map(x => [x.id, x.nombre]), ['grupo', 'Grupo (centro)']], null, 'Todas las empresas');
     opciones($('#sede'), sedes.map(x => [x.id, x.nombre]), null, 'Todos los locales');
     try {
-      const [a, b] = JSON.parse(localStorage.getItem('tcolab-f') || '[]'); if (a) $('#soc').value = a; if (b) $('#sede').value = b;
+      const sd = localStorage.getItem('tcolab-sede'); if (sd && sedes.some(x => x.id === sd)) $('#sede').value = sd;
       const p = localStorage.getItem('tcolab-per'); if (p && p !== 'otro') per = p;
     } catch {}
     await cargarCols();
