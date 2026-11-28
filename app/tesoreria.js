@@ -543,6 +543,45 @@ r.get('/fin/cuentas/:id/sin-conciliar', h(async (req, res) => {
   res.json({ ok: true, lineas: lineas.rows, movimientos: movs.rows });
 }));
 
+// El saldo de la cuenta contra el del último extracto (pedido de Fer, 28/11/2026: "no me cierra el saldo"), a la fecha hasta la
+// que llega el extracto, y qué explica la diferencia: las líneas del extracto sin movimiento y los movimientos que el extracto no
+// trae, hasta esa fecha. Lo que no explican (una anulación con otra fecha, un extracto que no empalma con el anterior) va en `sin_explicar`.
+r.get('/fin/cuentas/:id/cuadre', h(async (req, res) => {
+  const { rows: [e] } = await pool.query(
+    `SELECT hasta, saldo_final FROM fin.extracto WHERE cuenta_id = $1::uuid AND hasta IS NOT NULL AND saldo_final IS NOT NULL
+      ORDER BY hasta DESC, importado_en DESC LIMIT 1`, [req.params.id]);
+  if (!e) return res.json({ ok: true, cuadre: null });
+  const { rows: [x] } = await pool.query(
+    `SELECT (SELECT COALESCE(SUM(entrada - salida), 0) FROM fin.movimiento_tes WHERE cuenta_id = $1::uuid AND fecha <= $2) AS sistema,
+            (SELECT COALESCE(SUM(l.importe) FILTER (WHERE l.importe > 0), 0) FROM fin.extracto_linea l
+              WHERE l.cuenta_id = $1::uuid AND l.fecha <= $2 AND l.compensa_a IS NULL AND l.descartada IS NULL
+                AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)) AS lin_entra,
+            (SELECT COALESCE(-SUM(l.importe) FILTER (WHERE l.importe < 0), 0) FROM fin.extracto_linea l
+              WHERE l.cuenta_id = $1::uuid AND l.fecha <= $2 AND l.compensa_a IS NULL AND l.descartada IS NULL
+                AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)) AS lin_sale,
+            (SELECT COUNT(*) FROM fin.extracto_linea l
+              WHERE l.cuenta_id = $1::uuid AND l.fecha <= $2 AND l.compensa_a IS NULL AND l.descartada IS NULL
+                AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)) AS lineas,
+            (SELECT COALESCE(SUM(m.entrada - m.salida), 0) FROM fin.movimiento_tes m
+              WHERE m.cuenta_id = $1::uuid AND m.fecha <= $2 AND m.tipo <> 'anulacion'
+                AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id)
+                AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)
+                AND m.fecha >= (SELECT MIN(desde) FROM fin.extracto WHERE cuenta_id = m.cuenta_id)
+                AND m.concepto IS DISTINCT FROM 'Saldo de apertura según extracto') AS mov_neto,
+            (SELECT COUNT(*) FROM fin.movimiento_tes m
+              WHERE m.cuenta_id = $1::uuid AND m.fecha <= $2 AND m.tipo <> 'anulacion'
+                AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id)
+                AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)
+                AND m.fecha >= (SELECT MIN(desde) FROM fin.extracto WHERE cuenta_id = m.cuenta_id)
+                AND m.concepto IS DISTINCT FROM 'Saldo de apertura según extracto') AS movimientos`, [req.params.id, e.hasta]);
+  const sis = centavos(x.sistema), ext = centavos(e.saldo_final), dif = sis - ext;
+  const explicada = centavos(x.mov_neto) - (centavos(x.lin_entra) - centavos(x.lin_sale));
+  res.json({ ok: true, cuadre: {
+    al: e.hasta, sistema: deCentavos(sis), extracto: e.saldo_final, diferencia: deCentavos(dif),
+    lineas: Number(x.lineas), lineas_entra: x.lin_entra, lineas_sale: x.lin_sale,
+    movimientos: Number(x.movimientos), movimientos_neto: x.mov_neto, sin_explicar: deCentavos(dif - explicada) } });
+}));
+
 // ── Movimientos manuales, transferencias y arqueos ───────────────────────────────────────────
 r.post('/fin/transferencias', h(async (req, res) => {
   const b = req.body;

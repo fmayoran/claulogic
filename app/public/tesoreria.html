@@ -273,6 +273,7 @@
       <a id="editarCuenta" href="#">Editar cuenta</a>
       <a id="irConciliar" href="#" hidden>Conciliar con el extracto</a>
     </div>
+    <div id="cCuadre" hidden></div>
     <div class="tabla-wrap"><table class="datos">
       <thead><tr><th>Fecha</th><th>Movimiento</th><th class="num">Entrada</th><th class="num">Salida</th><th class="num">Saldo</th><th>Por</th><th></th></tr></thead>
       <tbody id="cMovs"></tbody></table></div>
@@ -1130,19 +1131,47 @@ async function verCuenta(id, ver) {
     'saldo ' + pesos(c.saldo)].filter(Boolean).join(' · ');
   $('#irConciliar').hidden = c.tipo !== 'banco'; $('#irConciliar').href = 'conciliacion.html#' + c.id;
   $('#editarCuenta').hidden = c.tipo === 'cartera'; $('#editarCuenta').href = 'cuentas.html#editar=' + c.id; $('#notaCartera').hidden = c.tipo !== 'cartera';
+  pintarCuadre(c);
   if (sin) return verSinConciliar(c);
   const p = new URLSearchParams(); if ($('#desde').value) p.set('desde', $('#desde').value); if ($('#hasta').value) p.set('hasta', $('#hasta').value);
   const { movimientos } = await api(`fin/cuentas/${id}/movimientos?` + p);
   // Un movimiento anulado y su anulación suman cero: los dos van en gris, tachados y sin saldo (pedido de Fer, 23/11/2026).
   filas($('#cMovs'), movimientos, m => { const par = m.anulado || m.anula_a; return el('tr', { className: par ? 'anulado' : '' },
-    td(fecha(m.fecha)), el('td', { className: 'wrap' }, `${MOV[m.tipo]}${m.concepto ? ': ' + m.concepto : ''} `,
+    td(fecha(m.fecha)), el('td', { className: 'wrap' }, `${MOV[m.tipo]}${m.concepto ? ': ' + sinCuenta(m.concepto) : ''} `,
       m.anulado ? el('span', { className: 'tag', textContent: 'anulado' }) : m.anula_a ? el('span', { className: 'tag', textContent: 'anulación' }) : '',
       m.conciliado ? el('span', { className: 'tag ok', textContent: 'conciliado' }) : '',
       m.orden_pago_id ? el('a', { href: 'ordenes-pago.html#' + m.orden_pago_id, textContent: ' ver orden' }) : ''),
     td(cero(m.entrada) ? '' : pesos(m.entrada), 'num'), td(cero(m.salida) ? '' : pesos(m.salida), 'num'),
     td(par ? '' : pesos(m.saldo), 'num'), td(m.registrado_por),
-    el('td', {}, ['ingreso', 'egreso', 'transferencia'].includes(m.tipo) && !m.anulado ?
+    el('td', {}, ['ingreso', 'egreso', 'transferencia'].includes(m.tipo) && !m.anulado && !m.conciliado ?
       el('button', { className: 'chico', textContent: 'Anular', onclick: () => anular(m) }) : '')); }, 'Sin movimientos en el período.', 7);
+}
+// El concepto de los cargos asentados por la conciliación empieza con el nombre de la cuenta ("MERCADO PAGO SORE · Comisión…"):
+// en la vista de esa cuenta sobra (pedido de Fer, 28/11/2026: la pantalla "se veía rara").
+const sinCuenta = t => actual && t.startsWith(actual.nombre + ' · ') ? t.slice(actual.nombre.length + 3) : t;
+// El saldo contra el del último extracto y qué explica la diferencia (pedido de Fer, 28/11/2026: "no me cierra el saldo").
+async function pintarCuadre(c) {
+  const caja = $('#cCuadre'); caja.hidden = true;
+  if (c.tipo !== 'banco') return;
+  const { cuadre: q } = await api(`fin/cuentas/${c.id}/cuadre`);
+  if (!q || actual !== c) return;
+  const k = (et, va, pie, cls) => el('div', { className: 'k' }, el('span', { className: 'et', textContent: et }), el('span', { className: 'va', textContent: va }),
+    pie ? el('span', { className: 'pie ' + (cls || ''), textContent: pie }) : '');
+  const firmado = v => (v.startsWith('-') ? '−' : cero(v) ? '' : '+') + pesos(v.replace('-', ''));
+  const al = fecha(q.al), cuadra = cero(q.diferencia);
+  const partes = [];
+  if (q.lineas) partes.push(`${q.lineas} línea(s) del extracto sin registrar en el sistema (` +
+    [!cero(q.lineas_entra) && `+${pesos(q.lineas_entra)} que entraron`, !cero(q.lineas_sale) && `−${pesos(q.lineas_sale)} que salieron`].filter(Boolean).join(', ') + ')');
+  if (q.movimientos) partes.push(`${q.movimientos} movimiento(s) del sistema que el extracto no trae (${firmado(q.movimientos_neto)})`);
+  if (!cero(q.sin_explicar)) partes.push(`${firmado(q.sin_explicar)} que no explican las líneas pendientes (una anulación con otra fecha o un extracto que no empalma con el anterior)`);
+  caja.replaceChildren(
+    el('div', { className: 'franja' },
+      k(`Saldo del sistema al ${al}`, pesos(q.sistema)),
+      k(`Saldo del extracto al ${al}`, pesos(q.extracto)),
+      k('Diferencia', cuadra ? 'Cuadra' : firmado(q.diferencia), cuadra ? 'el sistema coincide con el extracto' : 'sistema menos extracto', cuadra ? '' : 'aviso')),
+    cuadra ? '' : el('p', { className: 'cap' }, 'La diferencia la explican ' + partes.join('; ') + '. ',
+      el('a', { href: '#' + c.id + '/sin', textContent: 'Ver lo que falta conciliar' }), '.'));
+  caja.hidden = false;
 }
 // Lo que falta conciliar (pedido de Fer, 19/11/2026): en el extracto y no en el sistema, y al revés. Sin fechas: todo lo pendiente.
 let verMovs = 'todos';
