@@ -44,6 +44,7 @@
   <div class="barra-c">
     <input type="search" id="q" placeholder="Buscar por nombre, DNI, CUIL o rol" aria-label="Buscar colaborador">
     <select id="fLocal" aria-label="Local" style="max-width:260px"></select>
+    <select id="fRol" aria-label="Rol" style="max-width:220px" data-nativo></select>
     <div class="segm" id="filtro" role="group" aria-label="Filtro">
       <button type="button" data-f="" class="act">Activos</button><button type="button" data-f="fijo">Fijos</button>
       <button type="button" data-f="eventual">Eventuales</button><button type="button" data-f="incompletos">Ficha incompleta</button><button type="button" data-f="inactivos">Inactivos</button>
@@ -51,7 +52,7 @@
   </div>
   <p class="msg" id="msg"></p>
   <div class="tabla-wrap"><table class="datos movil" id="tabla">
-    <thead><tr><th>Colaborador</th><th>Tipo</th><th>Local</th><th class="num">Salario base</th><th>Último pago</th></tr></thead>
+    <thead><tr><th>Colaborador</th><th>Rol</th><th>Tipo</th><th>Local</th><th class="num">Salario base</th></tr></thead>
     <tbody id="lista"><tr><td class="vacio">Consultando…</td></tr></tbody>
   </table></div>
  </div>
@@ -145,25 +146,25 @@ function falta(c) {
 
 async function cargar() { cols = (await api('fin/colaboradores')).colaboradores; }
 function pintarLista() {
-  const q = sinAc($('#q').value.trim()), loc = $('#fLocal').value;
+  const q = sinAc($('#q').value.trim()), loc = $('#fLocal').value, rl = $('#fRol').value;
   const vis = cols.filter(c => (filtro === 'inactivos' ? !c.activo : c.activo) && (!['fijo', 'eventual'].includes(filtro) || c.tipo === filtro)
-    && (filtro !== 'incompletos' || falta(c).length) && (!loc || c.sede_id === loc)
+    && (filtro !== 'incompletos' || falta(c).length) && (!loc || c.sede_id === loc) && (!rl || (rl === '-' ? !c.puesto : c.puesto === rl))
     && (!q || sinAc([c.nombre, c.dni, c.cuil, c.puesto].join(' ')).includes(q)));
   filas($('#lista'), vis, c => {
     const fl = falta(c);
     const tr = el('tr', { className: 'ir' + (c.activo ? '' : ' inactivo') },
-      el('td', { className: 'nom' }, el('b', { textContent: c.nombre }), el('small', { textContent: [c.puesto, c.categoria].filter(Boolean).join(' · ') || 'sin rol' },
-        fl.length ? el('span', { className: 'falta-t', title: 'Falta: ' + fl.join(', '), textContent: ` · ficha incompleta (${fl.length})` }) : '')),
+      el('td', { className: 'nom' }, el('b', { textContent: c.nombre }), el('small', { textContent: c.categoria || '' },
+        fl.length ? el('span', { className: 'falta-t', title: 'Falta: ' + fl.join(', '), textContent: `${c.categoria ? ' · ' : ''}ficha incompleta (${fl.length})` }) : '')),
+      td(c.puesto || el('span', { className: 'mut', textContent: 'sin rol' })),
       el('td', {}, el('span', { className: 'tag-t', textContent: TIPO[c.tipo] + (c.modalidad ? ` · ${c.modalidad}` : '') }), ' ',
         c.con_recibo ? el('span', { className: 'tag-t rec', textContent: 'con recibo' }) : el('span', { className: 'tag-t', textContent: 'sin recibo' })),
-      td(c.sede), td(c.importe_ref ? pesos(c.importe_ref) : '–', 'num'),
-      td(c.ultimo ? `${fecha(c.ultimo)} · ${pesos(c.ultimo_importe)}` : '–'));
+      td(c.sede), td(c.importe_ref ? pesos(c.importe_ref) : '–', 'num'));
     tr.onclick = () => { location.hash = 'c/' + c.id; };
     return tr;
   }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 5);
   etiquetarTabla($('#tabla'));
 }
-$('#q').oninput = pintarLista; $('#fLocal').onchange = pintarLista;
+$('#q').oninput = pintarLista; $('#fLocal').onchange = pintarLista; $('#fRol').onchange = pintarLista;
 $$('#filtro button').forEach(b => b.onclick = () => { filtro = b.dataset.f; $$('#filtro button').forEach(x => x.classList.toggle('act', x === b)); pintarLista(); });
 $('#nuevo').onclick = () => { location.hash = 'nuevo'; };
 
@@ -240,6 +241,7 @@ window.addEventListener('hashchange', ruta);
     sedes = s.sedes.filter(x => x.activa); central = sedes.find(x => x.es_central);
     sociedades = so.sociedades.filter(x => x.activa);
     opciones($('#fLocal'), sedes.map(x => [x.id, x.nombre]), null, 'Todos los locales');
+    opciones($('#fRol'), [...ROLES.map(r => [r, r]), ['-', 'Sin rol']], null, 'Todos los roles');
     await cargar(); ruta();
   } catch (e) { msg(e.message, 'mal'); }
 })();
