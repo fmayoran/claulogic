@@ -424,6 +424,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   (`#<cuenta>/sin`; tocar la etiqueta "N sin conciliar" abre directo ahí). Sin fechas, todo lo pendiente: las líneas del extracto sin
   movimiento (las que cuenta la etiqueta) y los movimientos del sistema desde el primer extracto que el extracto no trae, con el mismo
   criterio que Conciliación (`GET /fin/cuentas/:id/sin-conciliar`, sin sugerencias). Se resuelve en Conciliación o en Proceso de egresos.
+- **Movimientos de una cuenta** (Fer, 28/11/2026): en un banco con extracto, arriba el saldo del sistema contra el del último extracto a
+  su fecha y qué explica la diferencia (`GET /fin/cuentas/:id/cuadre`: líneas sin registrar, movimientos que el extracto no trae y lo
+  que no explican). Los anulados y sus anulaciones van ocultos ("Ver anulados") y el saldo de cada renglón no los cuenta, aunque la
+  anulación tenga otra fecha. El concepto no repite el nombre de la cuenta y lo conciliado no tiene "Anular".
 - **Entradas y Salidas del tablero de tesorería** (pedido de Fer, 16/11/2026): cada cifra abre su vista (antes las dos abrían "Entradas y salidas"). Entradas: por día, **por forma de ingreso** (acreditaciones de cada procesador, rendiciones de efectivo, transferencias, otros), **por sociedad** de la cuenta ("Grupo" = sin sociedad) y el **cruce** forma × sociedad en una tabla; Salidas, lo mismo por rubro. Todo sale de `cruce` en `/fin/tesoreria/tablero` (día × lado × categoría × sociedad) y lo que se toca (día, forma, sociedad, una celda o un total) filtra los otros gráficos. Los movimientos se piden **con el botón**, siempre a demanda, con los filtros como chips (`/tablero/movimientos` acepta `soc`); si ya están abiertos, se actualizan. Lo elegido se ve además en una barra fija arriba ("Filtrando por:", cada filtro con su × y "Quitar todos los filtros"; Escape también los quita).
 - **Cuándo entra lo por acreditar** (pedido de Fer, 27/10/2026; etapa 2 del rediseño, sin tablas nuevas): `porCobrar` en
   `tesoreria.js` (`GET /fin/tesoreria/por-cobrar`) toma los mismos cobros que `/por-acreditar` y les pone fecha y neto. **Informado**:
