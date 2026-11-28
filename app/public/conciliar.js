@@ -351,6 +351,12 @@ const Conc = (() => {
       ok.disabled = !!(csv.mp && csv.mp.incompleto);
       if (csv.mp) titulo.textContent = `Importar ${csv.nombre}`; else pintarMapa();
       caja.hidden = false; caja.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Un archivo de Mercado Pago completo se importa y se concilia en el acto (pedido de Fer, 28/11/2026: antes había que confirmar);
+      // lo que le falta (columnas, el otro archivo) sigue frenando con su aviso. Lo que conviene corregir en el reporte va con el resultado.
+      if (csv.mp && !csv.mp.incompleto) {
+        csv.nota = csv.mp.sinCbu ? 'Ojo: sin la columna PAYOUT_BANK_ACCOUNT_NUMBER no se sabe a qué cuenta fue cada transferencia; tildala en la configuración del reporte.' : '';
+        return importar();
+      }
     };
     encab.onchange = () => csv && pintarMapa();
     no.onclick = cerrar;
@@ -380,11 +386,11 @@ const Conc = (() => {
         const d = await api('fin/extractos', { method: 'POST', body: { cuenta_id: opc.cuenta(), archivo: csv.nombre, decimal: dec, filas, formato: csv.mp ? 'mercadopago' : null } });
         let t = `Importado: ${d.nuevas} línea(s) nueva(s)` + (d.repetidas ? `, ${d.repetidas} ya estaban` : '') + (d.apertura ? `; saldo de apertura ${pesos(d.apertura)}` : '')
           + (d.cuentas_destino ? `; ${d.cuentas_destino} ya importada(s) tomaron la cuenta de destino` : '') + '.';
+        const nota = csv.nota || '';
         cerrar();
-        // En la cuenta de un procesador se concilia en el mismo paso.
         // Se concilia en el mismo paso: los cobros de un procesador y, en cualquier cuenta, las reglas de clasificación.
         opc.listo(t + ' Conciliando…', ''); t += ' ' + await automatica(opc.cuenta());
-        opc.listo(t, 'ok');
+        opc.listo(t + (nota ? ' ' + nota : ''), nota ? 'aviso' : 'ok');
       } catch (e) { avisar(e.message, 'mal'); ok.disabled = false; }
     }
     ok.onclick = importar;
