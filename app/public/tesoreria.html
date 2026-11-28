@@ -272,6 +272,7 @@
       <label>Desde<input id="desde" type="date"></label><label>Hasta<input id="hasta" type="date"></label>
       <a id="editarCuenta" href="#">Editar cuenta</a>
       <a id="irConciliar" href="#" hidden>Conciliar con el extracto</a>
+      <label class="check" id="verAnuladosWrap" hidden style="align-self:center;min-width:0"><input type="checkbox" id="verAnulados"> <span id="verAnuladosTxt">Ver anulados</span></label>
     </div>
     <div id="cCuadre" hidden></div>
     <div class="tabla-wrap"><table class="datos">
@@ -1134,7 +1135,11 @@ async function verCuenta(id, ver) {
   pintarCuadre(c);
   if (sin) return verSinConciliar(c);
   const p = new URLSearchParams(); if ($('#desde').value) p.set('desde', $('#desde').value); if ($('#hasta').value) p.set('hasta', $('#hasta').value);
-  const { movimientos } = await api(`fin/cuentas/${id}/movimientos?` + p);
+  const { movimientos: todos } = await api(`fin/cuentas/${id}/movimientos?` + p);
+  // Los anulados y sus anulaciones, ocultos salvo que se pidan (pedido de Fer, 28/11/2026): suman cero y confunden.
+  const anulados = todos.filter(m => m.anulado || m.anula_a);
+  $('#verAnuladosWrap').hidden = !anulados.length; $('#verAnuladosTxt').textContent = `Ver anulados (${anulados.length})`;
+  const movimientos = $('#verAnulados').checked ? todos : todos.filter(m => !(m.anulado || m.anula_a));
   // Un movimiento anulado y su anulación suman cero: los dos van en gris, tachados y sin saldo (pedido de Fer, 23/11/2026).
   filas($('#cMovs'), movimientos, m => { const par = m.anulado || m.anula_a; return el('tr', { className: par ? 'anulado' : '' },
     td(fecha(m.fecha)), el('td', { className: 'wrap' }, `${MOV[m.tipo]}${m.concepto ? ': ' + sinCuenta(m.concepto) : ''} `,
@@ -1201,7 +1206,7 @@ async function anular(m) {
   try { await api(`fin/movimientos/${m.id}/anular`, { method: 'POST', body: { motivo } }); await cargar(); verCuenta(actual.id); }
   catch (e) { alert(e.message); }
 }
-$('#desde').onchange = $('#hasta').onchange = () => verCuenta(actual.id);
+$('#desde').onchange = $('#hasta').onchange = $('#verAnulados').onchange = () => verCuenta(actual.id);
 
 function ruta() {
   const [id, ver] = location.hash.slice(1).split('/');

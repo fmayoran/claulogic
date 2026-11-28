@@ -512,7 +512,11 @@ r.get('/fin/cuentas/:id/movimientos', h(async (req, res) => {
     `SELECT * FROM (
        SELECT m.id, m.fecha, m.ocurrido_en, m.tipo, m.entrada::text, m.salida::text, m.concepto, m.orden_pago_id,
               m.cheque_id, m.transferencia_id, m.anula_a, m.registrado_por,
-              SUM(m.entrada - m.salida) OVER (ORDER BY m.fecha, m.ocurrido_en, m.id)::text AS saldo,
+              -- Un movimiento anulado y su anulación suman cero y no cuentan en el saldo de cada renglón, aunque la anulación
+              -- tenga otra fecha (pedido de Fer, 28/11/2026: el lote del 16/10 de SANTANDER, anulado el 28/11, desacomodaba
+              -- el saldo de todo octubre y noviembre). El saldo final es el mismo.
+              SUM(CASE WHEN m.anula_a IS NOT NULL OR EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id) THEN 0
+                       ELSE m.entrada - m.salida END) OVER (ORDER BY m.fecha, m.ocurrido_en, m.id)::text AS saldo,
               EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id) AS conciliado,
               EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id) AS anulado
          FROM fin.movimiento_tes m WHERE m.cuenta_id = $1::uuid) t
