@@ -1021,7 +1021,12 @@ async function importarExtracto(b) {
     // el viernes 30 y el paso 3 pedía el 31).
     const per = periodoDeclarado(b.archivo, fechas);
     const desde = [(saldoInicial && saldoInicial.fecha) || fechas[0], per && per.desde].filter(Boolean).sort()[0] || null;
-    const hasta = [fechas.at(-1), finalFecha, per && per.hasta].filter(Boolean).sort().at(-1) || null;
+    // Un reporte de Mercado Pago sin movimientos no dice hasta qué día llega (sólo trae la fecha del saldo inicial): cubre hasta
+    // el día anterior a cuando se generó, que va en el nombre ("reserve-release-<usuario>-manual-2026-11-28-121809.csv"). Pasó el
+    // 28/11/2026: uno vacío del 25 al 27 quedó como del 25 y el paso 3 seguía pidiendo el extracto.
+    const gen = !lineas.length && b.formato === 'mercadopago' && String(b.archivo || '').match(/reserve-release-\d+-\w+-(\d{4}-\d{2}-\d{2})-\d{6}/);
+    const genHasta = gen ? new Date(Date.parse(gen[1] + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10) : null;
+    const hasta = [fechas.at(-1), finalFecha, per && per.hasta, genHasta].filter(Boolean).sort().at(-1) || null;
     const { rows: [e] } = await c.query(
       'INSERT INTO fin.extracto (cuenta_id, archivo, saldo_inicial, saldo_final, desde, hasta) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',
       [cuenta, texto(b.archivo), saldoInicial && saldoInicial.saldo, saldoFinal, desde, hasta]);

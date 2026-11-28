@@ -714,7 +714,9 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   Verificado con los de Fer de octubre: QR y transferencia 1,57%, débito 2,23%, crédito 7,85%.
   **Un solo archivo: el reporte de liberaciones** (pedido de Fer, 01/11/2026; `liberacionesMP` en `conciliar.js`). Se reconoce
   solo y alcanza sin el resumen. **Completo, se importa y concilia en el acto** (Fer, 28/11/2026: antes se confirmaba en un segundo
-  paso; también el resumen de cuenta solo y el par resumen + liquidaciones); si le faltan columnas o el otro archivo, frena con el aviso. Hace falta tildar en su configuración GROSS_AMOUNT, MP_FEE_AMOUNT, FINANCING_FEE_AMOUNT,
+  paso; también el resumen de cuenta solo y el par resumen + liquidaciones); si le faltan columnas o el otro archivo, frena con el aviso. **Sin movimientos** el reporte no dice hasta qué día llega (sólo la fecha
+  del saldo inicial): cubre hasta el día anterior a cuando se generó, que va en el nombre del archivo (28/11/2026: uno vacío del 25 al 27 quedó
+  como del 25 y el paso 3 seguía pidiendo el extracto). Hace falta tildar en su configuración GROSS_AMOUNT, MP_FEE_AMOUNT, FINANCING_FEE_AMOUNT,
   TAXES_AMOUNT, TAXES_DISAGGREGATED, TRANSACTION_APPROVAL_DATE, BALANCE_AMOUNT y POS_NAME (sin ellas avisa cuáles faltan). Cada
   venta se abre en cobro bruto, comisión e impuestos por el desglose (débitos y créditos; SIRTAC y SIRCUPA como "Retención IIBB",
   que va a Ingresos Brutos), y todo suma exacto del saldo inicial al final. Las reservas que MP hace y libera al instante
