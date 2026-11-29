@@ -642,8 +642,9 @@ const Conc = (() => {
       el('div', { className: 'q' }, el('b', { textContent: `${fecha(m.fecha)} · ${m.concepto || m.tipo}` }), el('small', { textContent: m.tipo })),
       el('div', { className: 'imp' }, conSigno(m.importe)));
 
-    // Primero lo que tiene sugerencia (se resuelve con un toque); después lo demás.
-    const conSug = l => sugDe(l.id) ? 0 : 1, orden = arr => arr.slice().sort((a, b) => conSug(a) - conSug(b));
+    // Lo más nuevo arriba (pedido de Fer, 29/11/2026).
+    const nuevoPrimero = k => (a, b) => String(b[k]).localeCompare(String(a[k])) || Number(b.id) - Number(a.id) || 0;
+    const orden = arr => arr.slice().sort(nuevoPrimero('fecha'));
     const egresos = orden(d.lineas.filter(l => l.importe.startsWith('-'))), ingresos = orden(d.lineas.filter(l => !l.importe.startsWith('-')));
     // Cada grupo muestra las primeras líneas; el resto, a pedido (una lista larga no dice qué hacer).
     const VISIBLES = 8;
@@ -744,7 +745,7 @@ const Conc = (() => {
       'Plata que salió de la cuenta y no tiene movimiento: un pago a un proveedor (se concilia con su orden de pago hecha desde esta cuenta) o un gasto que hay que registrar.', filaLinea));
     // Cobros de ventas que ya deberían estar en el extracto y no están (pedido de Fer, 08/11/2026): se parean desde la línea
     // ("Es el cobro de una venta…") o, si no van a llegar por este procesador, se resuelven acá.
-    const revisar = (d.cobros || []).filter(c => c.revisar);
+    const revisar = (d.cobros || []).filter(c => c.revisar).sort(nuevoPrimero('dia'));
     if (d.procesador && revisar.length) grupos.push(grupo('Cobros que no aparecen en el extracto', revisar,
       'Ventas cobradas con este procesador que el extracto ya debería traer (en Mercado Pago, un QR, online o crédito espera 12 días: pagado con '
       + 'tarjeta de crédito desde la app, se libera a plazo). Si la plata entró con otro importe, conciliala desde su línea con '
@@ -798,7 +799,7 @@ const Conc = (() => {
         ...lista.map(fila)); });
       return det;
     };
-    if (d.movimientos.length) grupos.push(grupo('En el sistema, pero no en el extracto', d.movimientos,
+    if (d.movimientos.length) grupos.push(grupo('En el sistema, pero no en el extracto', d.movimientos.slice().sort(nuevoPrimero('fecha')),
       'Movimientos que todavía no aparecieron en el extracto: puede que no se hayan acreditado o debitado todavía, o que el banco los haya registrado con otro importe.', filaMov));
     const fuera = fueraDeCuenta(), perd = perdidos();
     return [...(grupos.length ? grupos : [el('section', { className: 'card vacio-ok' },
