@@ -1084,7 +1084,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   /fin/conciliacion/transferencias`): `fin.transferir` con la fecha de la salida y las dos líneas conciliadas. **Préstamos de socios**
   (migración 20261139): los ingresos de BRUBANK de Fernando Mayorano, ABUNDEMIO CASH, DESARROLLOS VILARA, VILLATECNO, SEMILLAS DEL
   CAMPO y JONATHAN LEDESMA de octubre y noviembre, como ingreso en "Aportes, retiros y préstamos" (no es resultado). La deuda con cada
-  socio no se lleva todavía.
+  socio no se lleva todavía. El de VILLATECNO del 02/11 ($2.000.000) no era un préstamo: era la parte de la Recaudación de PAGO 24 de ese día
+  transferida a BRUBANK (Fer, 29/11/2026); se anuló el ingreso y la línea se concilió con la transferencia.
 - **Compensación con diferencia** (pedido de Fer, 25/11/2026; migración 20261175): líneas del extracto de operaciones ajenas al negocio
   (sólo se usó la cuenta) se compensan entre sí sin movimientos; la diferencia, que sí quedó en la cuenta, es un movimiento. Las líneas del
   grupo apuntan con `compensa_a` a una **cabecera**, que se concilia con el movimiento de la diferencia (`fin.conciliacion_suma` suma la
