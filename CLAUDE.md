@@ -1356,7 +1356,7 @@ la guía y a `comun.css`, no a la pantalla.
 - **Tipografía** IBM Plex Sans variable servida desde el paquete (`/vendor/plex`): títulos y cifras angostos (`font-stretch` 78-80%,
   peso 600), texto normal, números tabulares. Radios: `--r` (8 px) en tarjetas, `--r-ctl` (6 px) en controles.
 - **Menú** (`FIJOS` y `GRUPOS` en `comun.js`; por área desde el 23/11/2026, Fer): todas las áreas desplegables, de a una abierta; cada área arranca por su tablero, que también está en Tableros (Fer, 24/11/2026): **Tableros** (Inicio, Ventas,
-  Tesorería, Food cost y caja, Estado de resultados), **Ventas** (Proceso de ingresos, Ventas importadas),
+  Tesorería, Food cost y caja, Estado de resultados), **Finanzas** (entre Tableros y Ventas desde el 29/11/2026), **Ventas** (Proceso de ingresos, Ventas importadas),
   **Abastecimiento** (Proceso de abastecimiento, Proveedores, Cuentas por pagar, Pagos sin factura), **Finanzas** (Conciliación de
   egresos, Operaciones de tesorería, Conciliación, Cheques, Exportaciones para el contador), **Producción**
   (stock, pedidos, remitos, recetas, producción, platos, frío, trazabilidad, etiquetas) y **Configuración** (el catálogo primero); abrir una cierra las otras. Cada

@@ -168,12 +168,13 @@ const GRUPOS = [
   ['Tableros', [['index.html', 'Inicio'], ['ventas.html', 'Ventas'], ['tesoreria.html', 'Tesorería'], ['tablero.html', 'Food cost y caja'],
                 ['tablero-compras.html', 'Compras'], ['colaboradores.html', 'Colaboradores'], ['resultados.html', 'Estado de resultados']]],
   // Cada área arranca por su tablero, que también está en Tableros (Fer, 24/11/2026).
+  // Finanzas, entre Tableros y Ventas (Fer, 29/11/2026).
+  ['Finanzas', [['tesoreria.html', 'Tablero de tesorería'], ['egresos.html', 'Conciliación de egresos'], ['operaciones-tesoreria.html', 'Operaciones de tesorería'], ['conciliacion.html', 'Conciliación'],
+                ['cheques.html', 'Cheques'], ['exportaciones.html', 'Exportaciones para el contador']]],
   ['Ventas', [['ventas.html', 'Tablero de ventas'], ['ingresos.html', 'Proceso de ingresos'], ['procesar-ventas.html', 'Ventas importadas']]],
   // Centrado en el proveedor (Fer, 24/11/2026): facturas, pagos, cuenta corriente y compras se ven y se operan desde su ficha.
   ['Abastecimiento', [['tablero-compras.html', 'Tablero de compras'], ['abastecimiento.html', 'Proceso de abastecimiento'], ['proveedores.html', 'Proveedores'], ['cuentas-pagar.html', 'Cuentas por pagar'],
                       ['pagos-sin-factura.html', 'Pagos sin factura']]],
-  ['Finanzas', [['tesoreria.html', 'Tablero de tesorería'], ['egresos.html', 'Conciliación de egresos'], ['operaciones-tesoreria.html', 'Operaciones de tesorería'], ['conciliacion.html', 'Conciliación'],
-                ['cheques.html', 'Cheques'], ['exportaciones.html', 'Exportaciones para el contador']]],
   // Colaboradores (Fer, 28/11/2026): primero el padrón y los pagos; después asistencia y liquidación.
   ['Colaboradores', [['colaboradores.html', 'Tablero de colaboradores'], ['legajos.html', 'Colaboradores']]],
   ['Producción', [['tablero.html', 'Tablero de food cost'], ['stock.html', 'Stock'], ['movimientos.html', 'Movimientos'], ['pedidos.html', 'Pedidos'], ['remitos.html', 'Remitos'],
