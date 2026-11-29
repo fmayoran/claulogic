@@ -904,6 +904,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   `?lado=` y el resumen del procesador trae `lineas_ingresos` y `lineas_egresos`. El paso 4 de Ingresos cuenta y muestra sólo los
   ingresos; **`egresos.html`** (Tesorería, "Proceso de egresos") muestra, cuenta por cuenta (bancos con extracto), los egresos sin
   resolver, con "Aplicar las reglas"; ahí van a ir las órdenes de pago a proveedores. Conciliación sigue mostrando todo.
+  **Se llama "Conciliación de egresos"** (Fer, 29/11/2026; antes "Proceso de egresos"): arriba sólo las cuentas y las dos vistas, **Para
+  registrar** (la grilla) y **Otras acciones** (el "Por cuenta" de antes); toda la explicación va en el "?" del título.
   **Clasificar en grilla** (pedido de Fer, 15/11/2026; vista por defecto de `egresos.html`, "Por cuenta" queda al lado): todas las líneas de
   egreso sin movimiento de todas las cuentas juntas, cada una con proveedor (sugerido del destinatario o del concepto), rubro y local (los rubros
   del centro fijan CF CENTRAL). "Registrar" (o "Registrar las completas") crea el egreso conciliado (`POST /fin/conciliacion` con `crear`, que
@@ -1352,7 +1354,7 @@ la guía y a `comun.css`, no a la pantalla.
   peso 600), texto normal, números tabulares. Radios: `--r` (8 px) en tarjetas, `--r-ctl` (6 px) en controles.
 - **Menú** (`FIJOS` y `GRUPOS` en `comun.js`; por área desde el 23/11/2026, Fer): todas las áreas desplegables, de a una abierta; cada área arranca por su tablero, que también está en Tableros (Fer, 24/11/2026): **Tableros** (Inicio, Ventas,
   Tesorería, Food cost y caja, Estado de resultados), **Ventas** (Proceso de ingresos, Ventas importadas),
-  **Abastecimiento** (Proceso de abastecimiento, Proveedores, Cuentas por pagar, Pagos sin factura), **Finanzas** (Proceso de
+  **Abastecimiento** (Proceso de abastecimiento, Proveedores, Cuentas por pagar, Pagos sin factura), **Finanzas** (Conciliación de
   egresos, Operaciones de tesorería, Conciliación, Cheques, Exportaciones para el contador), **Producción**
   (stock, pedidos, remitos, recetas, producción, platos, frío, trazabilidad, etiquetas) y **Configuración** (el catálogo primero); abrir una cierra las otras. Cada
   área arranca por su proceso. Ya no hay "Procesos" ni "Registros"; la hoja "Procesos" del celular sale de `PROCESOS`. "Buscar o ir a…" (Ctrl+K, `buscarPantalla`)

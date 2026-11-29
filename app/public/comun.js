@@ -172,7 +172,7 @@ const GRUPOS = [
   // Centrado en el proveedor (Fer, 24/11/2026): facturas, pagos, cuenta corriente y compras se ven y se operan desde su ficha.
   ['Abastecimiento', [['tablero-compras.html', 'Tablero de compras'], ['abastecimiento.html', 'Proceso de abastecimiento'], ['proveedores.html', 'Proveedores'], ['cuentas-pagar.html', 'Cuentas por pagar'],
                       ['pagos-sin-factura.html', 'Pagos sin factura']]],
-  ['Finanzas', [['tesoreria.html', 'Tablero de tesorería'], ['egresos.html', 'Proceso de egresos'], ['operaciones-tesoreria.html', 'Operaciones de tesorería'], ['conciliacion.html', 'Conciliación'],
+  ['Finanzas', [['tesoreria.html', 'Tablero de tesorería'], ['egresos.html', 'Conciliación de egresos'], ['operaciones-tesoreria.html', 'Operaciones de tesorería'], ['conciliacion.html', 'Conciliación'],
                 ['cheques.html', 'Cheques'], ['exportaciones.html', 'Exportaciones para el contador']]],
   // Colaboradores (Fer, 28/11/2026): primero el padrón y los pagos; después asistencia y liquidación.
   ['Colaboradores', [['colaboradores.html', 'Tablero de colaboradores'], ['legajos.html', 'Colaboradores']]],

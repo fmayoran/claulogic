@@ -198,9 +198,9 @@ function etapaConciliar(grupos) {
 }
 function etapaEgresos(grupos) {
   const con = grupos.filter(g => g.res && g.res.extracto.lineas_egresos), n = con.reduce((s, g) => s + g.res.extracto.lineas_egresos, 0);
-  return { clave: 'egresos', titulo: 'Egresos para clasificar', hecha: !n, estado: n ? `${plural(n, 'línea')} sin clasificar` : 'al día',
+  return { clave: 'egresos', titulo: 'Conciliación de egresos', hecha: !n, estado: n ? `${n} por resolver` : 'al día',
     ayuda: 'Lo que salió de las cuentas según el extracto y todavía no tiene proveedor, rubro y local.',
-    acc: n ? [ir('Clasificar', 'egresos.html', 'chico prim')] : [],
+    acc: n ? [ir('Conciliar', 'egresos.html', 'chico prim')] : [],
     filas: grupos.filter(g => g.res && g.res.extracto.hasta).map(g => !g.res.extracto.lineas_egresos
       ? fila('ok', g.cuenta, '', el('span', { textContent: 'Egresos clasificados' }), '')
       : fila('aviso', g.cuenta, '', el('span', { textContent: `${plural(g.res.extracto.lineas_egresos, 'egreso')} sin clasificar` }), '')) };
@@ -307,7 +307,7 @@ function atajos() {
   const u = usuario, xs = [];
   if (u.puede.catalogo) xs.push(ir('Necesito comprar', 'abastecimiento.html#lista'), ir('Llegó mercadería', 'abastecimiento.html#nuevo/llegada'));
   if (u.puede.finanzas) xs.push(ir('Cargar factura', 'comprobantes.html'), ir('Proceso de ingresos', 'ingresos.html'),
-    ir('Clasificar egresos', 'egresos.html'), ir('Operaciones de tesorería', 'operaciones-tesoreria.html'));
+    ir('Conciliar egresos', 'egresos.html'), ir('Operaciones de tesorería', 'operaciones-tesoreria.html'));
   return xs;
 }
 async function cargar() {

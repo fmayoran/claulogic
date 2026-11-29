@@ -1192,7 +1192,7 @@ async function verSinConciliar(c) {
       : el('p', { className: 'g-vacio', textContent: 'Nada pendiente.' }));
   const hay = lineas.length || movimientos.length;
   $('#cPend').replaceChildren(
-    lineas.some(l => l.importe.startsWith('-')) ? el('p', { className: 'cap' }, 'Los egresos del extracto se clasifican en ', el('a', { href: 'egresos.html', textContent: 'Proceso de egresos' }),
+    lineas.some(l => l.importe.startsWith('-')) ? el('p', { className: 'cap' }, 'Los egresos del extracto se clasifican en ', el('a', { href: 'egresos.html', textContent: 'Conciliación de egresos' }),
       '; lo demás, con "Conciliar con el extracto".') : '',
     tabla('En el extracto, no en el sistema', 'Líneas del extracto importado que todavía no tienen su movimiento.', lineas,
       l => [l.concepto, l.referencia].filter(Boolean).join(' · ')),

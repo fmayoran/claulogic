@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Proceso de egresos · ClauLogic</title>
+<title>Conciliación de egresos · ClauLogic</title>
 <script src="tema.js"></script>
 <link rel="stylesheet" href="comun.css">
 <link rel="stylesheet" href="graficos.css">
@@ -15,7 +15,8 @@
   .estado-c .detalle{color:var(--mut);font-size:.9rem;margin:0;max-width:640px;} .estado-c .detalle b{color:var(--fg);font-variant-numeric:tabular-nums;font-weight:600;}
   .msg-b{display:block;margin-top:6px;}
   /* Grilla para clasificar (pedido de Fer, 15/11/2026): todas las líneas sin identificar juntas, cada una con su rubro, local y proveedor. */
-  .vistas{margin:0 0 16px;}
+  .barra-eg{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:0 0 14px;}
+  .vistas{margin:0;}
   .eg{display:grid;grid-template-columns:86px minmax(170px,1.3fr) 110px minmax(150px,1fr) minmax(170px,1.1fr) minmax(150px,.9fr) auto;gap:8px 10px;align-items:center;
     padding:10px 12px;border-top:1px solid var(--line);}
   .eg.cab{color:var(--mut);font-size:.8rem;font-weight:600;border-top:0;padding-bottom:6px;}
@@ -57,22 +58,22 @@
 <body>
 <main class="ancho">
   <div class="t-cab">
-    <h1>Proceso de egresos</h1>
-    <p class="sub">Lo que sale de las cuentas y no es un costo de las ventas: transferencias a bancos, pagos a proveedores, débitos y servicios.
-      Los cobros de las ventas y sus cargos e impuestos se concilian en el proceso de ingresos.</p>
+    <h1>Conciliación de egresos</h1>
+    <p class="sub">Lo que salió de las cuentas según el extracto y todavía no tiene su movimiento: pagos a proveedores, transferencias, débitos y
+      servicios (los cobros de las ventas y sus cargos se concilian en el proceso de ingresos). <b>Para registrar</b>: elegí el proveedor (si es una
+      compra), el rubro y el local (mercadería e insumos van siempre a CF Central) y tocá Registrar: queda el egreso conciliado y, con proveedor, su
+      comprobante ya pagado. "Dividir" registra una línea que pagó varias cosas. Para pasarla a otra cuenta propia, elegí "Transferencia a …" en el
+      rubro. Debajo de cada línea van la hora, el número de operación (para encontrarla en Mercado Pago) y el CBU de destino. <b>Otras acciones</b>:
+      conciliar con una orden de pago ya cargada, no tener en cuenta una línea o aplicar las reglas, cuenta por cuenta. Los extractos se importan en el
+      <a href="ingresos.html#extractos">proceso de ingresos</a>.</p>
   </div>
-  <p class="intro">Cuenta por cuenta, lo que salió según el extracto y todavía no tiene su movimiento. Un pago a un proveedor se concilia con su
-    orden de pago; un gasto se registra con su rubro (y, si se repite, con una regla para que las próximas se registren solas). Los extractos se
-    importan en el <a href="ingresos.html#extractos">proceso de ingresos</a> o en <a href="conciliacion.html">Conciliación</a>.</p>
-  <div class="segm vistas" id="vistas" role="group" aria-label="Vista">
-    <button type="button" data-v="grilla" class="act">Clasificar en grilla</button><button type="button" data-v="cuenta">Por cuenta</button>
+  <div class="barra-eg">
+    <div class="segm" id="cuentasG" role="group" aria-label="Cuenta"></div>
+    <div class="segm vistas" id="vistas" role="group" aria-label="Vista">
+      <button type="button" data-v="grilla" class="act">Para registrar</button><button type="button" data-v="cuenta">Otras acciones</button>
+    </div>
   </div>
   <section id="vGrilla">
-    <div class="segm" id="cuentasG" role="group" aria-label="Cuenta" style="margin:0 0 10px"></div>
-    <details class="como-f"><summary>Cómo funciona</summary><p>Las líneas que salieron de cada cuenta y no tienen movimiento. Elegí el rubro (y el local,
-      salvo mercadería e insumos, que van siempre a CF Central) y, si es una compra, el proveedor: se registra el egreso conciliado y, con proveedor,
-      su comprobante ya pagado. Debajo de cada línea van la hora y el número de operación (con eso se la encuentra en la actividad de Mercado Pago) y,
-      en las transferencias a banco, el CBU de destino. Lo que no se tiene en cuenta se resuelve en "Por cuenta".</p></details>
     <div class="grilla-eg" id="grilla"><p class="vacio">Consultando…</p></div>
     <div class="pie-eg"><button type="button" class="prim" id="todas" disabled>Registrar las completas</button><span class="msg" id="msgG"></span></div>
     <details class="hechas-eg" id="hechas"><summary>Registrado en los últimos 30 días</summary>
@@ -199,7 +200,7 @@ async function pintarGrilla() {
   const central = sedes.find(x => x.es_central);
   filasG = lineas.map(l => {
     const rub = el('select', { ariaLabel: 'Rubro' });
-    opcionesConAlta(rub, rubros.map(r => [r.id, r.nombre]), null, 'Rubro o transferencia…', { texto: '+ Agregar rubro nuevo…', alta: () => altaRubro(rub) });
+    opcionesConAlta(rub, rubros.map(r => [r.id, r.nombre]), null, 'Rubro…', { texto: '+ Agregar rubro nuevo…', alta: () => altaRubro(rub) });
     // La línea entera puede ser una transferencia a otra cuenta propia (Fer, 19/11/2026: lo que no se identifica va contra
     // PRÉSTAMOS DE SOCIOS): primero en la lista del rubro, como en las partes.
     for (const c of cuentasPropias.filter(c => c.id !== l.cuenta_id).reverse())
@@ -212,7 +213,7 @@ async function pintarGrilla() {
     // número de operación y, en una transferencia a banco, el CBU de destino.
     const pp = Conc.partes(String(l.concepto || '').split(' · ')[0]), dest = String(l.concepto || '').split(' · ').slice(1).join(' · ');
     const hora = l.aprobada_en ? new Date(l.aprobada_en).toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
-    const det = [dest, hora && `${hora} h`, (l.operacion || pp.numero) && `Operación ${l.operacion || pp.numero}`, l.cuenta_destino && `CBU ${l.cuenta_destino}`].filter(Boolean).join(' · ');
+    const det = [dest, hora && `${hora} h`, (l.operacion || pp.numero) && `Op. ${l.operacion || pp.numero}`, l.cuenta_destino && `CBU ${l.cuenta_destino}`].filter(Boolean).join(' · ');
     const celdas = [el('span', { className: 'f', textContent: fecha(l.fecha) }),
       el('span', { className: 'c' }, pp.nombre || l.concepto || 'Egreso', el('small', { textContent: det })),
       el('span', { className: 'i', textContent: pesos(String(l.importe).slice(1)) })];
@@ -327,7 +328,7 @@ function dividir(f) {
   const agregar = importe => {
     const imp = el('input', { className: 'imp', inputMode: 'numeric', placeholder: 'Importe', ariaLabel: 'Importe de la parte', value: importe ? miles(deCentavos(importe)) : '' });
     const rub = el('select', { ariaLabel: 'Rubro' });
-    opcionesConAlta(rub, rubros.map(r => [r.id, r.nombre]), null, 'Rubro o transferencia…', { texto: '+ Agregar rubro nuevo…', alta: () => altaRubro(rub) });
+    opcionesConAlta(rub, rubros.map(r => [r.id, r.nombre]), null, 'Rubro…', { texto: '+ Agregar rubro nuevo…', alta: () => altaRubro(rub) });
     // Una parte puede ser una transferencia a otra cuenta propia (pedido de Fer, 18/11/2026): va primero en la lista del rubro.
     for (const c of cuentasPropias.filter(c => c.id !== f.l.cuenta_id).reverse())
       rub.insertBefore(el('option', { value: 'tr:' + c.id, textContent: `Transferencia a ${c.nombre}` }), rub.options[1] || null);
@@ -482,7 +483,7 @@ async function pintarHechas() {
 $('#hechas').addEventListener('toggle', () => { if ($('#hechas').open) pintarHechas().catch(e => msg(e.message, 'mal', '#msgH')); });
 $$('#vistas button').forEach(b => b.onclick = () => {
   $$('#vistas button').forEach(x => x.classList.toggle('act', x === b));
-  $('#vGrilla').hidden = b.dataset.v !== 'grilla'; $('#vCuenta').hidden = b.dataset.v !== 'cuenta';
+  $('#vGrilla').hidden = b.dataset.v !== 'grilla'; $('#vCuenta').hidden = b.dataset.v !== 'cuenta'; $('#cuentasG').hidden = b.dataset.v !== 'grilla';
   if (b.dataset.v === 'grilla') cargar().catch(e => msg(e.message, 'mal', '#msgG'));
 });
 
