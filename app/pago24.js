@@ -228,6 +228,7 @@ function filasVentas(html) {
   const cab = [...(rep.match(/<thead>([\s\S]*?)<\/thead>/i) || ['', ''])[1].matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)].map(m => sinAcentos(textoVisible(m[1])));
   const ix = n => cab.findIndex(c => c.replace(/[^a-z]/g, '') === n);
   const col = { nro: ix('nroope'), fecha: ix('fecha'), tipo: ix('tipooperacion'), estado: ix('estado'), importe: ix('importe') };
+  if (cab.includes('total') && col.nro < 0) throw new ErrorPago24('El portal de Pago24 devolvió el resumen en lugar de la lista de operaciones.');
   if (Object.values(col).some(x => x < 0)) throw cambio('las columnas de la consulta de ventas');
   const filas = [];
   for (const tr of ((rep.match(/<tbody>([\s\S]*?)<\/tbody>/i) || ['', ''])[1].match(/<tr\b[\s\S]*?<\/tr>/gi) || [])) {
@@ -333,9 +334,14 @@ async function operaciones(cred, desde, hasta, conocidas = new Set()) {
       if (!filasVentas(pagina)) throw cambio('la vuelta de la consulta de una operación');
     }
   };
-  const r = await buscar(desde, hasta);
-  if (r.filas.length >= r.total) await detallar(r.filas);
-  else for (let d = desde; d <= hasta; d = sumarDiasP(d, 1, false)) await detallar((await buscar(d, d)).filas);
+  // Con un rango de más de 8 días, "Por Filtros" devuelve el resumen por estado y no la lista (29/11/2026): se busca de a 7 días,
+  // y un tramo con más de una página, día por día.
+  for (let d0 = desde; d0 <= hasta; d0 = sumarDiasP(d0, 7, false)) {
+    const h0 = sumarDiasP(d0, 6, false) < hasta ? sumarDiasP(d0, 6, false) : hasta;
+    const r = await buscar(d0, h0);
+    if (r.filas.length >= r.total) await detallar(r.filas);
+    else for (let d = d0; d <= h0; d = sumarDiasP(d, 1, false)) await detallar((await buscar(d, d)).filas);
+  }
   return [...out.values()].map(({ intentada, ...o }) => o);
 }
 
