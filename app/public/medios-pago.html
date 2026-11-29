@@ -37,6 +37,9 @@
         <div class="fila"><label>Deposita en<select name="cuenta_acredita_id"></select></label></div>
         <p class="ayuda">La cuenta real donde el procesador deposita (un banco, o su billetera cargada como banco). Su extracto se importa en
           Conciliación y se concilia solo contra los cobros: lo acreditado pasa de "a acreditar" a esta cuenta, con sus cargos e impuestos.</p>
+        <div class="fila"><label>Recibe también los cobros cargados como<select name="cobros_de"></select></label></div>
+        <p class="ayuda">Si las ventas que se cobran por esta cuenta se cargan en el sistema de venta con otro medio (por ejemplo, "Pago24
+          Acepto" cargado como Pago24): su extracto se concilia también contra esos cobros.</p>
         <label class="check" id="activoWrap" hidden><input type="checkbox" name="activo" checked> Activo</label>
       </fieldset>
       <fieldset id="portal" hidden>
@@ -46,6 +49,7 @@
         <div class="fila"><label>Dirección del portal<input name="portal_url" placeholder="https://…" autocomplete="off"></label></div>
         <div class="fila"><label>Usuario<input name="portal_usuario" autocomplete="off"></label>
           <label>Clave<input name="portal_clave" type="password" autocomplete="new-password"></label></div>
+        <div class="fila"><label>Número de cuenta en el portal<input name="portal_cuenta" inputmode="numeric" placeholder="si el usuario ve más de una" autocomplete="off"></label></div>
         <label class="check"><input type="checkbox" name="portal_auto"> Traer el extracto solo, todos los días después de las ventas</label>
         <p class="ayuda" id="ultimaCorrida"></p>
         <div class="acciones"><button type="button" id="probar">Probar conexión</button><span class="msg" id="msgP"></span></div>
@@ -94,9 +98,13 @@ function llenarDeposita(valor) {
 // La conexión con el portal es sólo de Pago24 (el único sin API que se trae entrando a su página).
 const mostrarPortal = () => { $('#portal').hidden = f.marca.value !== 'pago24'; };
 f.marca.addEventListener('change', mostrarPortal);
+// Otro procesador cuyos cobros pueden llegar a esta cuenta (29/11/2026: Pago24 Acepto, cargado en Fudo como Pago24).
+function llenarCobrosDe(valor, propio) {
+  opciones(f.cobros_de, procesadores.filter(x => x.id !== propio && x.activo).map(x => [x.id, x.nombre]), valor, 'Sólo los propios');
+}
 function nuevo() {
   actual = null; f.reset(); msg(''); $('#titulo').textContent = 'Nuevo procesador'; $('#activoWrap').hidden = true; f.marca.value = 'mercadopago';
-  llenarCuentas(null); llenarDeposita(null); llenarSociedad(null); $$('.item.sel').forEach(i => i.classList.remove('sel'));
+  llenarCuentas(null); llenarDeposita(null); llenarSociedad(null); llenarCobrosDe(null, null); $$('.item.sel').forEach(i => i.classList.remove('sel'));
   mostrarPortal(); msg('', '', '#msgP'); $('#probado').replaceChildren();
 }
 function abrir(id) {
@@ -107,7 +115,8 @@ function abrir(id) {
   f.portal_url.value = p.portal_url || ''; f.portal_usuario.value = ''; f.portal_clave.value = '';
   f.portal_usuario.placeholder = p.tiene_portal ? 'guardado (tipealo para cambiarlo)' : '';
   f.portal_clave.placeholder = p.tiene_portal ? 'guardada' : '';
-  f.portal_auto.checked = !!p.portal_auto;
+  f.portal_auto.checked = !!p.portal_auto; f.portal_cuenta.value = p.portal_cuenta || '';
+  llenarCobrosDe(p.cobros_de, p.id);
   const c = p.ultima_corrida;
   $('#ultimaCorrida').textContent = !c ? '' : `Última vez que se trajo (${c.automatica ? 'automática' : 'a mano'}): `
     + `${new Date(c.iniciada_en).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })}, `
@@ -120,7 +129,8 @@ f.onsubmit = async e => {
   const body = { nombre: f.nombre.value, marca: f.marca.value, tipos: tiposElegidos(), cuenta_id: f.cuenta_id.value || null, cuenta_acredita_id: f.cuenta_acredita_id.value || null,
                  sociedad_id: f.sociedad_id.value || null,
                  activo: actual ? f.activo.checked : true,
-                 portal_url: f.portal_url.value.trim() || null, portal_usuario: f.portal_usuario.value.trim() || null, portal_clave: f.portal_clave.value || null, portal_auto: f.portal_auto.checked };
+                 portal_url: f.portal_url.value.trim() || null, portal_usuario: f.portal_usuario.value.trim() || null, portal_clave: f.portal_clave.value || null, portal_auto: f.portal_auto.checked,
+                 portal_cuenta: f.portal_cuenta.value.trim() || null, cobros_de: f.cobros_de.value || null };
   $('#guardar').disabled = true;
   try {
     const d = await api(actual ? 'fin/procesadores/' + actual : 'fin/procesadores', { method: actual ? 'PUT' : 'POST', body });
@@ -133,7 +143,7 @@ $('#probar').onclick = async () => {
   $('#probar').disabled = true; msg('Entrando al portal…', '', '#msgP'); $('#probado').replaceChildren();
   try {
     const r = await api('fin/procesadores/probar-portal', { method: 'POST', body: { procesador_id: actual, portal_url: f.portal_url.value.trim() || null,
-      portal_usuario: f.portal_usuario.value.trim() || null, portal_clave: f.portal_clave.value || null } });
+      portal_usuario: f.portal_usuario.value.trim() || null, portal_clave: f.portal_clave.value || null, portal_cuenta: f.portal_cuenta.value.trim() || null } });
     msg(r.mensaje, 'ok', '#msgP');
     if (r.opciones && r.opciones.length) $('#probado').replaceChildren(el('details', {}, el('summary', { textContent: 'Lo que se ve después de entrar' }),
       el('p', { className: 'ayuda', textContent: r.opciones.join(' · ') })));
