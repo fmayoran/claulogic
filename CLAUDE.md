@@ -961,6 +961,13 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   el portal devuelve el CSV vacío sin error, así que se trae en tramos (un extracto cada uno) y se concilia al final. Pasó el 03/11/2026: la automática trajo
   noviembre con las ventas sólo hasta octubre, asentó una apertura al 31/10 y pareó cobros con ventas de otros días (se deshizo y se
   volvió a traer del 01/10). La apertura de un extracto no cuenta lo anulado: una cuenta a la que se le deshizo todo vuelve a empezar.
+- **Pago24 con varias cuentas** (pedido de Fer, 29/11/2026; migración 20261183): CORTAFUEGO abrió "Pago24 Acepto" y lo que se cobra por
+  ahí queda cargado en Fudo como Pago24. `fin.procesador.portal_cuenta` es el número de cuenta del portal que trae el extracto (si el usuario
+  ve más de una de punto de venta; PAGO 24 quedó con 210973) y `fin.procesador.cobros_de` dice con qué procesador se cargan los cobros que
+  también llegan a la cuenta de éste ("Recibe también los cobros cargados como", en Medios de pago). `PROCS_CUENTA` en `tesoreria.js` (los que
+  depositan en la cuenta y sus `cobros_de`) arma el pareo uno a uno de la automática, la lista de cobros de la conciliación (para revisar,
+  sólo los propios), las sugerencias, los perdidos y la acreditación a mano; el cobro sale del "a acreditar" de su procesador. El rango del
+  portal toma las ventas de los puntos que cobran con cualquiera de los dos.
 - **Corridas automáticas apagadas** (decisión de Fer, 03/11/2026, migración 20261119: "prefiero ir corriendo a mano" hasta tener todo
   probado): ventas (`sincroniza_auto`) y portales (`portal_auto`) en falso, y nacen en falso. Se prenden en la ficha de la sede o del
   procesador. El mismo día se vaciaron los datos de prueba del proceso de ingresos (migración 20261120, respaldo previo en
