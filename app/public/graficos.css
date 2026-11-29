@@ -86,6 +86,7 @@
 .g-ley:disabled{cursor:default;opacity:1;} .g-ley:not(:disabled):hover{background:var(--sel);} .g-ley.act{background:var(--sel);}
 .g-ley:focus-visible{outline:2px solid var(--acento);}
 .g-ley .n{overflow-wrap:anywhere;line-height:1.25;} .g-ley .v{font-variant-numeric:tabular-nums;font-weight:600;}
+.g-ley .n .g-det{display:block;color:var(--mut);font-size:.8rem;font-weight:400;margin-top:2px;}
 .g-ley .p{color:var(--mut);font-size:.8rem;min-width:3.4em;text-align:right;font-variant-numeric:tabular-nums;}
 
 /* Ranking en barras horizontales */

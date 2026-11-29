@@ -246,7 +246,9 @@ const Graf = (() => {
     let partes = items.filter(it => n(it.valor) > 0);
     if (partes.length > maximo) {
       const resto = partes.slice(maximo - 1);
-      partes = [...partes.slice(0, maximo - 1), { clave: null, etiqueta: `Otros (${resto.length})`, valor: resto.reduce((s, it) => s + n(it.valor), 0) }];
+      // Lo que junta "Otros" se nombra debajo y en el tooltip (29/11/2026: PAGO 24 ACEPTO quedaba escondido en "Otros (2)").
+      partes = [...partes.slice(0, maximo - 1), { clave: null, etiqueta: `Otros (${resto.length})`, valor: resto.reduce((s, it) => s + n(it.valor), 0),
+        detalle: resto.map(it => [it.etiqueta, fmt(it.valor)]) }];
     }
     const total = partes.reduce((s, it) => s + n(it.valor), 0);
     cont.replaceChildren();
@@ -265,12 +267,14 @@ const Graf = (() => {
       const path = svgEl('path', { d: arco(ang, ang + a), class: 'parte' + (apagada ? ' atenuada' : '') + (alElegir && it.clave ? ' clic' : ''), style: `fill:var(${color})` });
       ang += a;
       const pct = (v / total * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + '%';
-      path.addEventListener('pointermove', ev => { const [px, py] = pos(cont, ev); tp.mostrar(px, py, it.etiqueta, [[color, `${fmt(it.valor)} · ${pct}`]]); });
+      path.addEventListener('pointermove', ev => { const [px, py] = pos(cont, ev);
+        tp.mostrar(px, py, it.etiqueta, [[color, `${fmt(it.valor)} · ${pct}`], ...(it.detalle || []).map(([e, v]) => [color, `${e}: ${v}`])]); });
       path.addEventListener('pointerleave', () => tp.ocultar());
       if (alElegir && it.clave) path.addEventListener('click', () => alElegir(it.clave));
       svg.append(path);
       const b = el('button', { type: 'button', className: 'g-ley' + (sel ? ' act' : '') + (apagada ? ' atenuada' : ''), disabled: !(alElegir && it.clave) },
-        el('i', { style: `--c:var(${color})` }), el('span', { className: 'n' }, it.etiqueta, it.marca || ''),
+        el('i', { style: `--c:var(${color})` }), el('span', { className: 'n' }, it.etiqueta, it.marca || '',
+          it.detalle ? el('small', { className: 'g-det', textContent: it.detalle.map(([e, v]) => `${e} ${v}`).join(' · ') }) : ''),
         el('span', { className: 'v', textContent: fmt(it.valor) }), el('span', { className: 'p', textContent: pct }));
       if (alElegir && it.clave) b.onclick = () => alElegir(it.clave);
       return b;
