@@ -129,7 +129,9 @@ const INMEDIATOS = ['qr', 'transferencia', 'online', 'otro'];
 // Mercado Pago: un QR (o un cobro online, o un crédito en el Point) puede pagarse con una tarjeta de crédito cargada en la app, y
 // entonces Mercado Pago lo libera a plazo, no en el momento (pedido de Fer, 18/11/2026: en SORELLE se liberaron QR hasta 10 días
 // después, y tres que se dieron por perdidos llegaron después). Esos cobros esperan 12 días antes de pasar a "para revisar".
-const A_PLAZO_MP = ['qr', 'online', 'credito'], MARGEN_MP = 12;
+// "otro" también (29/11/2026): es el SIN NOMBRE de Maxirest, casi siempre un QR, y en SORELLE se liberaba a los 10 días como los QR
+// pagados con tarjeta; con 1 día de margen llenaba "Cobros que no aparecen en el extracto".
+const A_PLAZO_MP = ['qr', 'online', 'credito', 'otro'], MARGEN_MP = 12;
 const aPlazoMP = (tipo, marca) => marca === 'mercadopago' && A_PLAZO_MP.includes(tipo);
 const margenRevisar = (tipo, marca) => aPlazoMP(tipo, marca) ? MARGEN_MP : INMEDIATOS.includes(tipo) ? 1 : 4;
 async function porCobrar({ porSede = false, detalle = false } = {}) {

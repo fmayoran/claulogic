@@ -1060,7 +1060,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   Pendiente: confirmar el depósito contra la suma de netos de la semana cuando llegue el primero.
   **QR de Mercado Pago pagado con tarjeta** (pedido de Fer, 18/11/2026): en el QR el cliente puede pagar con una tarjeta de crédito cargada
   en la app, y Mercado Pago lo libera a plazo (en SORELLE, hasta 10 días después; el reporte de liberaciones lo trae como "QR · venta del …"
-  y la conciliación lo parea contra ese día). Por eso en Mercado Pago un cobro **QR, online o crédito espera 12 días** antes de pasar a
+  y la conciliación lo parea contra ese día). Por eso en Mercado Pago un cobro **QR, online, crédito u "otro" (el SIN NOMBRE de Maxirest, casi siempre QR; 29/11/2026) espera 12 días** antes de pasar a
   "para revisar" (`A_PLAZO_MP`/`MARGEN_MP` en `tesoreria.js`; también la lista de cobros que no aparecen en el extracto y la alerta del
   cierre en `pos.js`); mientras tanto el tablero de tesorería lo muestra como **"Puede ser con tarjeta"** (`a_plazo`). Se habían dado
   por perdidos cobros que llegaron después: la conciliación propone un **cobro dado por perdido** ("No va a llegar") cuando entra una
