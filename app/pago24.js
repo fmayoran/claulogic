@@ -276,7 +276,8 @@ function detalleOperacion(op, detalles, liq) {
   const pzDias = plazoTxt.match(/(\d+)\s*d\S*as?\b/i), pzTasa = plazoTxt.match(/([\d.,]+)\s*%/);
   const gasto = filas.find(c => /^gasto/i.test(sinAcentos(c[1])));
   const tasaCalc = gasto && Number(op.importe) ? (Number(importeAR(gasto[4])) * 100 / Number(op.importe)).toFixed(2) : null;
-  const pz = pzDias ? [null, pzTasa ? pzTasa[1].replace(/\./g, '').replace(',', '.') : tasaCalc, pzDias[1]] : null;
+  // Sin días en el texto ("Débito BiPOS", cuenta 210973) acredita en el día.
+  const pz = pzDias || plazoTxt.trim() ? [null, pzTasa ? pzTasa[1].replace(/\./g, '').replace(',', '.') : tasaCalc, pzDias ? pzDias[1] : '0'] : null;
   const habiles = /h\S*biles/i.test(plazoTxt);
   const acredita = isoDeDmy(valorTras(liq, /Fecha Acreditacion/i));
   const cuotas = Number(valorTras(liq, /Cant\. Cuotas/i)) || null;
