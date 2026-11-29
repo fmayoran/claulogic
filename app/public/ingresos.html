@@ -258,7 +258,7 @@ function porCuenta(lista) {
   for (const x of lista) {
     const y = m.get(x.cuenta_id);
     if (!y) m.set(x.cuenta_id, { ...x, de: x.nombre });
-    else { y.de += ', ' + x.nombre; if ((x.resumen.extracto.lineas_ingresos || 0) > (y.resumen.extracto.lineas_ingresos || 0)) y.resumen = x.resumen; }
+    else { y.de += ', ' + x.nombre; if ((x.resumen.extracto.para_resolver || 0) > (y.resumen.extracto.para_resolver || 0)) y.resumen = x.resumen; }
   }
   return [...m.values()];
 }
@@ -269,7 +269,7 @@ function estadoPasos() {
   const conCuenta = procs.filter(x => x.resumen);
   const { grupos: gExt, sinCuenta: sinCtaExt } = cuentasExtracto(), sinExtracto = gExt.filter(g => !g.alDia).length + sinCtaExt.length;
   // Sólo las líneas de ingresos: los cobros y sus costos (las transferencias y los pagos van al proceso de egresos).
-  const lineas = porCuenta(conCuenta).reduce((s, x) => s + (x.resumen.extracto.lineas_ingresos || 0), 0);
+  const lineas = porCuenta(conCuenta).reduce((s, x) => s + (x.resumen.extracto.para_resolver || 0), 0);
   return {
     ventas: nVentas ? [false, `${nVentas} para resolver`] : [true, 'al día'],
     // "Rendido" sólo si hubo efectivo, las ventas no tienen nada pendiente (cobros sin procesar no llegan a la cuenta de
@@ -277,7 +277,7 @@ function estadoPasos() {
     efectivo: efectivo > 0n ? [false, `${pesos(deCentavos(efectivo))} a rendir`]
       : nVentas ? [null, 'después de las ventas'] : cobradoEf > 0n ? [true, 'rendido'] : [null, 'sin efectivo cobrado'],
     extractos: sinExtracto ? [false, `${sinExtracto} por importar`] : [true, 'al día'],
-    conciliar: lineas ? [false, `${lineas} línea(s)`] : [!!conCuenta.some(x => x.resumen.extracto.hasta), conCuenta.some(x => x.resumen.extracto.hasta) ? 'al día' : 'sin extractos'],
+    conciliar: lineas ? [false, `${lineas} por resolver`] : [!!conCuenta.some(x => x.resumen.extracto.hasta), conCuenta.some(x => x.resumen.extracto.hasta) ? 'al día' : 'sin extractos'],
     resultado: [null, ''],
   };
 }
@@ -1132,16 +1132,16 @@ async function pintarConciliar() {
     $('#cuentasC').replaceChildren(); $('#cEstado').hidden = true;
     return $('#resolver').replaceChildren(el('section', { className: 'card vacio-ok' }, el('b', { textContent: 'Todavía no hay extractos' }), 'Importalos en el paso anterior.'));
   }
-  if (!conExt.some(x => x.cuenta_id === cuentaC)) cuentaC = (conExt.find(x => x.resumen.extracto.lineas_ingresos) || conExt[0]).cuenta_id;
+  if (!conExt.some(x => x.cuenta_id === cuentaC)) cuentaC = (conExt.find(x => x.resumen.extracto.para_resolver) || conExt[0]).cuenta_id;
   $('#cuentasC').replaceChildren(...conExt.map(x => {
-    const n = x.resumen.extracto.lineas_ingresos || 0;
+    const n = x.resumen.extracto.para_resolver || 0;
     const b = el('button', { type: 'button', className: x.cuenta_id === cuentaC ? 'act' : '', textContent: `${x.cuenta}${n ? ` · ${n}` : ''}`, title: x.de });
     b.onclick = () => { cuentaC = x.cuenta_id; msg('', '', '#msgC'); pintarConciliar(); };
     return b;
   }));
   const x = conExt.find(y => y.cuenta_id === cuentaC);
   const d = await api(`fin/conciliacion?cuenta=${cuentaC}&lado=ingresos`);
-  const n = d.lineas.length + d.movimientos.length;
+  const n = d.lineas.length + d.movimientos.length + (d.cobros || []).filter(c => c.revisar).length;
   $('#cEstado').hidden = false;
   $('#cTitulo').textContent = n ? `${n} para resolver` : 'Todo conciliado';
   $('#cTitulo').className = 'titulo' + (n ? '' : ' ok');

@@ -2366,6 +2366,18 @@ async function resumenProcesador(cuenta) {
         AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)`, [cuenta]);
   const porLado = { ingresos: 0, egresos: 0 };
   for (const l of pendLineas) porLado[ladoDe(l)]++;
+  // Los cobros que el extracto ya debería traer y no trae (el mismo criterio que "Cobros que no aparecen en el extracto" de
+  // /fin/conciliacion): también son algo para resolver en la conciliación de ingresos.
+  const { rows: [cr] } = await pool.query(
+    `SELECT COUNT(*)::int AS n
+       FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id
+       JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
+       JOIN fin.procesador pr ON pr.id = mp.procesador_id AND pr.cuenta_acredita_id = $1::uuid AND pr.marca <> 'pedidosya'
+      WHERE NOT p.anulado AND t.estado = 'cerrado' AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
+        AND p.lote_id IS NULL
+        AND COALESCE(p.liquida_el, t.dia) + CASE WHEN pr.marca = 'mercadopago' AND mp.tipo_operacion = ANY($3::text[]) THEN $4::int
+                                                 WHEN mp.tipo_operacion = ANY($2::text[]) THEN 1 ELSE 4 END
+            <= (SELECT MAX(e.hasta) FROM fin.extracto e WHERE e.cuenta_id = $1::uuid)`, [cuenta, INMEDIATOS, A_PLAZO_MP, MARGEN_MP]);
   const [{ rows: [ext] }, { rows: pendientes }, { rows: costos }, { rows: [sinLinea] }] = await Promise.all([
     pool.query(`SELECT to_char(MAX(hasta), 'YYYY-MM-DD') AS hasta,
                        (SELECT saldo_final::text FROM fin.extracto WHERE cuenta_id = $1 AND saldo_final IS NOT NULL ORDER BY hasta DESC, importado_en DESC LIMIT 1) AS saldo_final,
@@ -2433,7 +2445,8 @@ async function resumenProcesador(cuenta) {
                  WHERE mp.procesador_id = $1 AND p.lote_id IS NOT NULL GROUP BY mp.tipo_operacion ORDER BY SUM(p.importe) DESC`, [pr.id]),
   ]);
   const todosCostos = [...costos, ...costosLote.map(x => ({ ...x, comision: x.costo, iva: '0', imp_debitos_creditos: '0', retencion: '0' }))];
-  return { ...pr, extracto: { ...ext, lineas_ingresos: porLado.ingresos, lineas_egresos: porLado.egresos }, pendientes, costos: todosCostos, gastos_sin_venta: sinLinea, lotes, por_liquidar: porLiquidar };
+  return { ...pr, extracto: { ...ext, lineas_ingresos: porLado.ingresos, lineas_egresos: porLado.egresos, cobros_revisar: cr.n,
+    para_resolver: porLado.ingresos + cr.n }, pendientes, costos: todosCostos, gastos_sin_venta: sinLinea, lotes, por_liquidar: porLiquidar };
 }
 
 // Las cuentas de los procesadores, para el proceso de ingresos: dónde deposita cada uno, hasta cuándo llega su último

@@ -188,13 +188,13 @@ function etapaExtractos(grupos) {
       ir('Importar', 'ingresos.html#extractos', 'chico'))) };
 }
 function etapaConciliar(grupos) {
-  const con = grupos.filter(g => g.res && g.res.extracto.lineas_ingresos), n = con.reduce((s, g) => s + g.res.extracto.lineas_ingresos, 0);
-  return { clave: 'conciliar', titulo: 'Conciliación de cobros', hecha: !n, estado: n ? `${plural(n, 'línea')} por resolver` : 'al día',
+  const con = grupos.filter(g => g.res && g.res.extracto.para_resolver), n = con.reduce((s, g) => s + g.res.extracto.para_resolver, 0);
+  return { clave: 'conciliar', titulo: 'Conciliación de cobros', hecha: !n, estado: n ? `${n} por resolver` : 'al día',
     ayuda: 'Los cobros y sus costos que la conciliación automática no pudo parear.',
     acc: n ? [ir('Conciliar', 'ingresos.html#conciliar', 'chico prim')] : [],
-    filas: grupos.filter(g => g.res && g.res.extracto.hasta).map(g => !g.res.extracto.lineas_ingresos
+    filas: grupos.filter(g => g.res && g.res.extracto.hasta).map(g => !g.res.extracto.para_resolver
       ? fila('ok', g.cuenta, '', el('span', { textContent: 'Cobros conciliados' }), '')
-      : fila('aviso', g.cuenta, '', el('span', { textContent: `${plural(g.res.extracto.lineas_ingresos, 'línea')} de ingresos sin resolver` }), '', ir('Conciliar', 'ingresos.html#conciliar', 'chico'))) };
+      : fila('aviso', g.cuenta, '', el('span', { textContent: `${g.res.extracto.para_resolver} por resolver` }), '', ir('Conciliar', 'ingresos.html#conciliar', 'chico'))) };
 }
 function etapaEgresos(grupos) {
   const con = grupos.filter(g => g.res && g.res.extracto.lineas_egresos), n = con.reduce((s, g) => s + g.res.extracto.lineas_egresos, 0);
