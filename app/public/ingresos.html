@@ -252,6 +252,16 @@ function listaDias(ds) {
 
 // ── Estado de cada paso: se deduce de lo que hay, como la bandeja de abastecimiento ──
 const tareasVentas = p => p.tareas.filter(t => ['corrida', 'importar', 'dia', 'peya'].includes(t.tipo));
+// Un procesador por cuenta donde deposita (las líneas del extracto son de la cuenta), con los nombres de todos en `de`.
+function porCuenta(lista) {
+  const m = new Map();
+  for (const x of lista) {
+    const y = m.get(x.cuenta_id);
+    if (!y) m.set(x.cuenta_id, { ...x, de: x.nombre });
+    else { y.de += ', ' + x.nombre; if ((x.resumen.extracto.lineas_ingresos || 0) > (y.resumen.extracto.lineas_ingresos || 0)) y.resumen = x.resumen; }
+  }
+  return [...m.values()];
+}
 function estadoPasos() {
   const nVentas = puntos.reduce((s, p) => s + tareasVentas(p).length, 0);
   const efectivo = puntos.reduce((s, p) => s + (centavos(p.efectivo_a_rendir) > 0n ? centavos(p.efectivo_a_rendir) : 0n), 0n);
@@ -259,7 +269,7 @@ function estadoPasos() {
   const conCuenta = procs.filter(x => x.resumen);
   const { grupos: gExt, sinCuenta: sinCtaExt } = cuentasExtracto(), sinExtracto = gExt.filter(g => !g.alDia).length + sinCtaExt.length;
   // Sólo las líneas de ingresos: los cobros y sus costos (las transferencias y los pagos van al proceso de egresos).
-  const lineas = conCuenta.reduce((s, x) => s + (x.resumen.extracto.lineas_ingresos || 0), 0);
+  const lineas = porCuenta(conCuenta).reduce((s, x) => s + (x.resumen.extracto.lineas_ingresos || 0), 0);
   return {
     ventas: nVentas ? [false, `${nVentas} para resolver`] : [true, 'al día'],
     // "Rendido" sólo si hubo efectivo, las ventas no tienen nada pendiente (cobros sin procesar no llegan a la cuenta de
@@ -1115,7 +1125,9 @@ const sumarDias = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).t
 
 // ── 4. Conciliar ──
 async function pintarConciliar() {
-  const conExt = procs.filter(x => x.resumen && x.resumen.extracto.hasta);
+  // Una pestaña por cuenta donde depositan (29/11/2026: BRUBANK recibe de Fudo Pagos y de PedidosYa y se prendían dos pestañas
+  // que eran lo mismo): las líneas son de la cuenta, no del procesador.
+  const conExt = porCuenta(procs.filter(x => x.resumen && x.resumen.extracto.hasta));
   if (!conExt.length) {
     $('#cuentasC').replaceChildren(); $('#cEstado').hidden = true;
     return $('#resolver').replaceChildren(el('section', { className: 'card vacio-ok' }, el('b', { textContent: 'Todavía no hay extractos' }), 'Importalos en el paso anterior.'));
@@ -1123,7 +1135,7 @@ async function pintarConciliar() {
   if (!conExt.some(x => x.cuenta_id === cuentaC)) cuentaC = (conExt.find(x => x.resumen.extracto.lineas_ingresos) || conExt[0]).cuenta_id;
   $('#cuentasC').replaceChildren(...conExt.map(x => {
     const n = x.resumen.extracto.lineas_ingresos || 0;
-    const b = el('button', { type: 'button', className: x.cuenta_id === cuentaC ? 'act' : '', textContent: `${x.nombre}${n ? ` · ${n}` : ''}` });
+    const b = el('button', { type: 'button', className: x.cuenta_id === cuentaC ? 'act' : '', textContent: `${x.cuenta}${n ? ` · ${n}` : ''}`, title: x.de });
     b.onclick = () => { cuentaC = x.cuenta_id; msg('', '', '#msgC'); pintarConciliar(); };
     return b;
   }));
