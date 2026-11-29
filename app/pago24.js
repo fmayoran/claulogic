@@ -249,10 +249,14 @@ function valorTras(html, etiqueta) {
   if (m[1]) { const o = m[2].match(/<option\b[^>]*selected[^>]*>([\s\S]*?)<\/option>/i); return o ? textoVisible(o[1]) || null : null; }
   const a = atributos(`<x ${m[3]}>`); return a.value != null && a.value !== '' ? a.value : null;
 }
+// Feriados nacionales en que no acreditan (los bancos cierran). Los trasladables de 2027 se suman cuando salga el decreto: sin
+// ellos, la fecha estimada puede quedar un día antes (la real la confirma el extracto).
+const FERIADOS = new Set(['2026-11-23', '2026-12-08', '2026-12-25', '2027-01-01', '2027-02-08', '2027-02-09', '2027-03-24', '2027-03-25', '2027-03-26',
+  '2027-04-02', '2027-05-01', '2027-05-25', '2027-06-20', '2027-07-09', '2027-12-08', '2027-12-25']);
 const sumarDiasP = (iso, n, habiles) => {
   const d = new Date(iso + 'T00:00:00Z');
   if (!habiles) d.setUTCDate(d.getUTCDate() + n);
-  else for (let k = 0; k < n;) { d.setUTCDate(d.getUTCDate() + 1); if (d.getUTCDay() % 6 !== 0) k++; }
+  else for (let k = 0; k < n;) { d.setUTCDate(d.getUTCDate() + 1); if (d.getUTCDay() % 6 !== 0 && !FERIADOS.has(d.toISOString().slice(0, 10))) k++; }
   return d.toISOString().slice(0, 10);
 };
 const CONCEPTO_P24 = { AR_IVA: 'IVA del gasto', AR_DCB: 'Impuesto a los débitos y créditos', AR_IIBB: 'Retención de Ingresos Brutos' };
@@ -267,7 +271,12 @@ function detalleOperacion(op, detalles, liq) {
     .map(c => { const cod = c[3].split('|')[0].trim();
       return { concepto: /^gasto/i.test(c[1]) ? 'Gasto de la operación' : CONCEPTO_P24[cod] || cod || c[1], detalle: c[3], importe: importeAR(c[4]) }; });
   const forma = valorTras(liq, /Forma de Pago/i), plazoTxt = valorTras(liq, /Tasa y Plazo/i) || '';
-  const pz = plazoTxt.match(/([\d.,]+)\s*%[^\d]*(\d+)\s*d\S*a/i);
+  // "5,90% - 2 días hábiles" (Acepto) o "Crédito BiPOS 2 días hábiles" (la cuenta 210973, sin la tasa): la tasa, si no viene, sale del
+  // gasto de la operación sobre el importe.
+  const pzDias = plazoTxt.match(/(\d+)\s*d\S*as?\b/i), pzTasa = plazoTxt.match(/([\d.,]+)\s*%/);
+  const gasto = filas.find(c => /^gasto/i.test(sinAcentos(c[1])));
+  const tasaCalc = gasto && Number(op.importe) ? (Number(importeAR(gasto[4])) * 100 / Number(op.importe)).toFixed(2) : null;
+  const pz = pzDias ? [null, pzTasa ? pzTasa[1].replace(/\./g, '').replace(',', '.') : tasaCalc, pzDias[1]] : null;
   const habiles = /h\S*biles/i.test(plazoTxt);
   const acredita = isoDeDmy(valorTras(liq, /Fecha Acreditacion/i));
   const cuotas = Number(valorTras(liq, /Cant\. Cuotas/i)) || null;
@@ -275,7 +284,7 @@ function detalleOperacion(op, detalles, liq) {
   const dia = op.momento.slice(0, 10);
   return {
     pago_cliente: pago ? pago[0] : null, forma_pago: forma, tipo_operacion: tipoDeForma(forma), tarjeta, cuotas,
-    tasa: pz ? pz[1].replace(',', '.') : null, plazo_dias: pz ? Number(pz[2]) : null, plazo_habiles: pz ? habiles : null,
+    tasa: pz ? pz[1] : pzTasa ? pzTasa[1].replace(',', '.') : tasaCalc, plazo_dias: pz ? Number(pz[2]) : null, plazo_habiles: pz ? habiles : null,
     // Un QR o una transferencia sin plazo en el portal se acreditan en el momento.
     liquida_el: acredita || (pz ? sumarDiasP(dia, Number(pz[2]), habiles) : ['qr', 'transferencia'].includes(tipoDeForma(forma)) ? dia : null),
     neto: neto ? importeAR(neto[4]) : null, costos, cuenta: valorTras(liq, /<label[^>]*>\s*Cuenta/i),
