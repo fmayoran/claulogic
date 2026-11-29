@@ -906,6 +906,9 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   resolver, con "Aplicar las reglas"; ahí van a ir las órdenes de pago a proveedores. Conciliación sigue mostrando todo.
   **Se llama "Conciliación de egresos"** (Fer, 29/11/2026; antes "Proceso de egresos"): arriba sólo las cuentas y las dos vistas, **Para
   registrar** (la grilla) y **Otras acciones** (el "Por cuenta" de antes); toda la explicación va en el "?" del título.
+  **Marcar, revisar y registrar** (pedido de Fer, 29/11/2026: registró una línea por error con un toque): cada fila tiene "Marcar" en vez de
+  "Registrar"; "Revisar y registrar (N)" abre un diálogo con cada línea marcada (cuenta, concepto, importe, proveedor · rubro · local, o la
+  transferencia) y el total, y recién "Registrar N" las registra. Sin rubro no se confirma. Dividir sigue con su "Registrar las partes".
   **Clasificar en grilla** (pedido de Fer, 15/11/2026; vista por defecto de `egresos.html`, "Por cuenta" queda al lado): todas las líneas de
   egreso sin movimiento de todas las cuentas juntas, cada una con proveedor (sugerido del destinatario o del concepto), rubro y local (los rubros
   del centro fijan CF CENTRAL). "Registrar" (o "Registrar las completas") crea el egreso conciliado (`POST /fin/conciliacion` con `crear`, que
