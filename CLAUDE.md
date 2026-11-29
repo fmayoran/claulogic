@@ -984,6 +984,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   cargos, neto, cuándo acredita y la venta, marcando las cargadas con otro medio o tipo (QR y transferencia cuentan igual) y las que no
   tienen venta. No mueve plata ni cambia el medio del cobro. Al 29/11: 21 operaciones de Acepto desde el 20/11, 19 cruzadas (las dos
   sin venta son pruebas de $2 y $1.000); 8 de crédito ($621.000) y 9 de débito ($684.500), y en Fudo todas como "Pago 24 Débito".
+  La cuenta 210973 (PAGO 24 BLUE) también: su plazo dice "Crédito BiPOS 2 días hábiles" (sin tasa: sale del gasto sobre el importe; crédito
+  7,90%, débito 4,90% sin IVA) y el débito no dice días (acredita en el día). Los días hábiles saltean los feriados de `FERIADOS` en
+  `pago24.js` (el 23/11/2026 corrió al 25/11 un crédito del 21/11; los trasladables de 2027 faltan hasta que salga el decreto). En noviembre,
+  18 operaciones de tarjeta y QR en la 210973, todas cargadas en Fudo como "Pago 24 Débito" (los 5 créditos también).
 - **Corridas automáticas apagadas** (decisión de Fer, 03/11/2026, migración 20261119: "prefiero ir corriendo a mano" hasta tener todo
   probado): ventas (`sincroniza_auto`) y portales (`portal_auto`) en falso, y nacen en falso. Se prenden en la ficha de la sede o del
   procesador. El mismo día se vaciaron los datos de prueba del proceso de ingresos (migración 20261120, respaldo previo en
