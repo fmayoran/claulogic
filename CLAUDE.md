@@ -878,6 +878,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
      líneas y el resto con "Ver N más".
   5. **Resultado**: lo que falta por paso, ventas de los últimos 30 días por punto de venta y, por procesador, lo que falta
      acreditar, lo que espera el depósito, el saldo contra el extracto y el costo real por tipo.
+  **Más simple para el uso diario** (pedido de Fer, 29/11/2026: mucho texto, títulos y avisos): la explicación de cada paso y de cada grupo
+  va detrás de un "?" (`ayuda` en `conciliar.js`); cada línea muestra una acción (la más probable) y las demás en "Más opciones" ("Otra
+  cosa…" si tiene sugerencia); la sugerencia va en una línea (la venta o el lote y Confirmar) y lo que hace confirmar, en su "?". En el
+  paso 4, arriba sólo "N para resolver", "Conciliar de nuevo" y el saldo contra el extracto en un "?".
   La importación y el "Para resolver" son **`conciliar.js` + `conciliar.css`** (`Conc.importador`, `Conc.resolver`,
   `Conc.automatica`, `Conc.frenteExtracto`), compartidos con `conciliacion.html`. **El servidor rechaza un extracto en
   una cuenta que no es la de su procesador** (`exigirCuentaDelFormato`: Pago24 por sus conceptos, Mercado Pago por el

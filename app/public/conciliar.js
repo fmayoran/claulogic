@@ -6,6 +6,8 @@
 //   · Conc.resolver: lo que falta resolver de una cuenta, agrupado, con el pareo sugerido de cada línea y su acción.
 // Usa los helpers de comun.js (el, api, pesos, fecha, centavos…), que se cargan antes.
 const Conc = (() => {
+  // "Más opciones" se cierra al tocar afuera.
+  document.addEventListener('click', e => { for (const m of document.querySelectorAll('.mas-acc[open]')) if (!m.contains(e.target)) m.open = false; });
   const TIPO_OP = { transferencia: 'Transferencia', qr: 'Pago QR', debito: 'Tarjeta de débito', credito: 'Tarjeta de crédito', online: 'Pago online', otro: 'Otro' };
   const conSigno = v => el('span', { className: String(v).startsWith('-') ? 'neg' : '', textContent: pesos(v) });
   const suma = arr => deCentavos(arr.reduce((s, x) => s + centavos(x.importe), 0n));
@@ -417,10 +419,14 @@ const Conc = (() => {
       const asignado = [medio || p.procesador_cargado || p.procesador, p.tipo_operacion && (TIPO_OP[p.tipo_operacion] || p.tipo_operacion)].filter(Boolean).join(', ');
       return p.medio_sistema ? `"${p.medio_sistema}"${asignado ? ` (${asignado})` : ''}` : asignado;
     };
-    const bloque = (et, ...xs) => el('div', {}, el('span', { className: 'et', textContent: et }), ...xs.filter(Boolean).map(x => typeof x === 'string' ? el('span', { textContent: x }) : x));
-    // Sin extracto (null), el extracto es la línea misma, que ya está arriba: van dos bloques.
-    const pareo = (extracto, sistema, accion, ...ctl) => el('div', { className: 'sug pareo' + (extracto ? '' : ' dos') },
-      extracto ? bloque('En el extracto', ...extracto) : '', bloque('En el sistema', ...sistema), bloque('Al confirmar', ...accion), el('div', { className: 'ctl' }, ...ctl.filter(Boolean)));
+    // Pareo sugerido, compacto (pedido de Fer, 29/11/2026: mucho texto para una pantalla de todos los días): con qué venta o lote
+    // se parea y el botón; lo que hace confirmar y el detalle del extracto, detrás del "?".
+    const pareo = (extracto, sistema, accion, ...ctl) => {
+      const [btn, txt] = ayuda([...(extracto ? ['En el extracto: ' + extracto.join('; ') + '.'] : []), ...sistema.slice(2), 'Al confirmar: ' + accion.join(' ')].join(' '));
+      return el('div', { className: 'sug' },
+        el('div', { className: 't' }, el('span', { className: 'et', textContent: 'Sugerencia' }), el('b', { textContent: sistema[0] }), sistema[1] ? el('small', { textContent: sistema[1] }) : ''),
+        el('div', { className: 'ctl' }, ...ctl.filter(Boolean), btn), txt);
+    };
     function cajaSugerencia(l, x) {
       const p = x.pago || {};
       const ok = el('button', { type: 'button', className: 'prim', textContent: 'Confirmar' });
@@ -490,9 +496,9 @@ const Conc = (() => {
       const sug = !x ? '' : x.tipo === 'division' && x.lineas[0] !== l.id
         ? el('div', { className: 'parte', textContent: `Es parte de la venta #${x.pago.id_externo} (la sugerencia está en la primera parte).` }) : cajaSugerencia(l, x);
       const k = l.candidatos[0];
-      if (k) acc.append(el('button', { type: 'button', className: 'prim', textContent: k.tipo === 'cheque' ? 'Es el débito del ' + k.descripcion : `Conciliar con: ${k.descripcion} (${fecha(k.fecha)})`,
-        onclick: () => conciliar({ linea_id: l.id, [k.tipo === 'cheque' ? 'cheque_id' : 'movimiento_id']: k.id }) }));
-      const registrar = el('button', { type: 'button', textContent: k ? 'Otro: registrar movimiento' : 'Registrar movimiento' });
+      const conMov = k && el('button', { type: 'button', textContent: k.tipo === 'cheque' ? 'Es el débito del ' + k.descripcion : `Conciliar con: ${k.descripcion} (${fecha(k.fecha)})`,
+        onclick: () => conciliar({ linea_id: l.id, [k.tipo === 'cheque' ? 'cheque_id' : 'movimiento_id']: k.id }) });
+      const registrar = el('button', { type: 'button', textContent: 'Registrar movimiento' });
       let base = [];
       const restaurar = () => acc.replaceChildren(...base);
       // Registrar: qué es, su rubro (estado de resultados) y, si se tilda, la regla para que las próximas iguales se
@@ -515,12 +521,12 @@ const Conc = (() => {
         acc.replaceChildren(inp, comboBuscable(rub), regla, ok, el('button', { type: 'button', textContent: 'Cancelar', onclick: restaurar }));
         inp.focus(); inp.select();
       };
-      acc.append(registrar);
       // Pareo manual (pedido de Fer, 08/11/2026): un ingreso de la cuenta de un procesador que es el cobro de una venta, con
       // una diferencia que la sugerencia no cubre o una fecha lejana. Se elige el cobro; si no coincide, con motivo.
       const cobros = (d.cobros || []);
+      let vincular = null;
       if (d.procesador && cobros.length && !l.importe.startsWith('-')) {
-        const vincular = el('button', { type: 'button', textContent: 'Es el cobro de una venta…' });
+        vincular = el('button', { type: 'button', textContent: 'Es el cobro de una venta…' });
         vincular.onclick = () => {
           const L = centavos(l.importe), dist = c => { const x = centavos(c.importe) - L; return x < 0n ? -x : x; };
           const dd = c => Math.abs(Date.parse(l.fecha) - Date.parse(c.dia));
@@ -550,7 +556,6 @@ const Conc = (() => {
           acc.replaceChildren(sel, nota, motivo, ok, el('button', { type: 'button', textContent: 'Cancelar', onclick: restaurar }));
           sel.focus();
         };
-        acc.append(vincular);
       }
       // Transferencia con otra cuenta propia (el apartado de Mercado Pago, otro banco): se asientan las dos patas.
       const transferir = el('button', { type: 'button', textContent: 'Transferencia con otra cuenta…' });
@@ -583,13 +588,30 @@ const Conc = (() => {
         acc.replaceChildren(motivo, ok, el('button', { type: 'button', textContent: 'Cancelar', onclick: restaurar }));
         motivo.focus();
       };
-      acc.append(transferir, descartar);
+      // Una acción a la vista (la más probable) y las demás en "Más opciones"; con una sugerencia, todas van ahí.
+      const todas = [conMov, vincular, registrar, transferir, descartar].filter(Boolean);
+      const principal = x ? null : todas[0];
+      if (principal) { principal.classList.add('prim'); acc.append(principal); }
+      const resto = todas.filter(b => b !== principal);
+      const menu = el('details', { className: 'mas-acc' }, el('summary', { textContent: x ? 'Otra cosa…' : 'Más opciones' }), el('div', { className: 'menu' }, ...resto));
+      resto.forEach(b => b.addEventListener('click', () => { menu.open = false; }, true));
+      acc.append(menu);
       base = [...acc.childNodes];
       return el('div', { className: 'pend' },
         el('div', { className: 'q' }, el('b', { textContent: `${fecha(l.fecha)} · ${pp.nombre || 'Sin concepto'}` }),
           el('small', { textContent: [pp.numero && 'Nº ' + pp.numero, l.referencia].filter(Boolean).join(' · ') })),
         el('div', { className: 'imp' }, conSigno(l.importe)), sug, acc);
     }
+    // Un "?" que muestra la explicación debajo (pedido de Fer, 29/11/2026: las explicaciones, a pedido).
+    function ayuda(texto) {
+      const txt = el('p', { className: 'ayuda-txt', textContent: texto, hidden: true });
+      const btn = el('button', { type: 'button', className: 'ayuda-btn chico', textContent: '?', title: 'Más información' });
+      btn.setAttribute('aria-expanded', false); btn.setAttribute('aria-label', 'Más información');
+      btn.onclick = () => { txt.hidden = !txt.hidden; btn.setAttribute('aria-expanded', !txt.hidden); };
+      return [btn, txt];
+    }
+    // Encabezado de un grupo: título, cantidad e importe, y la explicación detrás del "?".
+    const cabecera = (titulo, cuenta, texto) => { const [b, t] = ayuda(texto); return [el('h3', {}, titulo, el('small', { textContent: cuenta }), b), t]; };
     function filaCobro(c) {
       const acc = el('div', { className: 'acc' });
       const abrir = como => {
@@ -627,7 +649,7 @@ const Conc = (() => {
     const VISIBLES = 8;
     const grupo = (titulo, lista, cap, fila) => {
       const sec = el('section', { className: 'card grupo-p' },
-        el('h3', {}, titulo, el('small', { textContent: `${lista.length} · ${pesos(suma(lista))}` })), comoFunciona(cap), ...lista.slice(0, VISIBLES).map(fila));
+        ...cabecera(titulo, `${lista.length} · ${pesos(suma(lista))}`, cap), ...lista.slice(0, VISIBLES).map(fila));
       if (lista.length > VISIBLES) {
         const mas = el('button', { type: 'button', className: 'ver-mas', textContent: `Ver ${lista.length - VISIBLES} más` });
         mas.onclick = () => mas.replaceWith(...lista.slice(VISIBLES).map(fila));
@@ -635,8 +657,6 @@ const Conc = (() => {
       }
       return sec;
     };
-    // La explicación de cada grupo, a pedido (pedido de Fer, 15/11/2026: mucho texto a la vista).
-    const comoFunciona = texto => el('details', { className: 'como-f' }, el('summary', { textContent: 'Cómo funciona' }), el('p', { textContent: texto }));
     // Una fila de un grupo de confirmación en bloque: lo del extracto y la venta como está en el sistema, lado a lado.
     const filaPar = (l, p, cargado) => el('div', { className: 'par' },
       el('div', {}, el('span', { className: 'et', textContent: 'En el extracto' }), el('span', { textContent: lineaTxt(l) })),
@@ -659,9 +679,8 @@ const Conc = (() => {
       };
       const porProc = [...new Set(porFecha.map(x => x.pago.procesador_cargado))].join(', ');
       grupos.push(el('section', { className: 'card grupo-p' },
-        el('h3', {}, 'Cobros que coinciden por importe y fecha', el('small', { textContent: `${porFecha.length} · ${pesos(deCentavos(porFecha.reduce((s, x) => s + centavos(x.pago.importe), 0n)))}` })),
-        el('p', { className: 'resumen-g', textContent: 'Al confirmar, cada cobro se acredita en esta cuenta y sale de lo que esperaba el procesador con que se cargó la venta.' }),
-        comoFunciona(`Ingresos que coinciden en importe exacto con una venta pendiente de acreditar de hasta una semana antes (cobrada con ${porProc}): `
+        ...cabecera('Cobros que coinciden por importe y fecha', `${porFecha.length} · ${pesos(deCentavos(porFecha.reduce((s, x) => s + centavos(x.pago.importe), 0n)))}`,
+          'Al confirmar, cada cobro se acredita en esta cuenta y sale de lo que esperaba el procesador con que se cargó la venta. ' + `Ingresos que coinciden en importe exacto con una venta pendiente de acreditar de hasta una semana antes (cobrada con ${porProc}): `
           + 'ventas cargadas con otro procesador que se cobraron por acá, o que llegaron al banco más tarde de lo normal. Es la excepción, no la regla: revisá la lista '
           + 'antes, el pareo es sólo por importe y día (con importes repetidos, la venta que toma cada línea es indistinta). Cada uno se puede confirmar también suelto, en su línea.'),
         el('div', { className: 'pares' }, ...porFecha.map(x => filaPar(d.lineas.find(y => y.id === x.lineas[0]), x.pago, medioTxt(x.pago)))),
@@ -682,9 +701,8 @@ const Conc = (() => {
         await ctx.recargar();
       };
       grupos.push(el('section', { className: 'card grupo-p' },
-        el('h3', {}, 'Cobrados acá, cargados como efectivo', el('small', { textContent: `${enEfectivo.length} · ${pesos(deCentavos(enEfectivo.reduce((s, x) => s + centavos(x.pago.importe), 0n)))}` })),
-        el('p', { className: 'resumen-g', textContent: 'Al confirmar, cada cobro se acredita en esta cuenta y sale del efectivo a rendir del punto de venta.' }),
-        comoFunciona('Cobros que coinciden en importe y día con ventas que en el sistema de venta quedaron cobradas en efectivo. Si ese efectivo ya se rindió, '
+        ...cabecera('Cobrados acá, cargados como efectivo', `${enEfectivo.length} · ${pesos(deCentavos(enEfectivo.reduce((s, x) => s + centavos(x.pago.importe), 0n)))}`,
+          'Al confirmar, cada cobro se acredita en esta cuenta y sale del efectivo a rendir del punto de venta. Cobros que coinciden en importe y día con ventas que en el sistema de venta quedaron cobradas en efectivo. Si ese efectivo ya se rindió, '
           + 'la cuenta de efectivo queda en negativo hasta corregir la rendición.'),
         el('div', { className: 'pares' }, ...enEfectivo.map(x => filaPar(d.lineas.find(y => y.id === x.lineas[0]), x.pago, 'cobrada en efectivo'))),
         el('div', { className: 'acciones' }, todos)));
@@ -712,9 +730,8 @@ const Conc = (() => {
           el('div', { className: 'imp' }, conSigno(x.linea.importe)));
       };
       grupos.push(el('section', { className: 'card grupo-p' },
-        el('h3', {}, 'Transferencias entre cuentas propias', el('small', { textContent: `${transf.length} · ${pesos(deCentavos(transf.reduce((t, x) => { const v = centavos(x.linea.importe); return t + (v < 0n ? -v : v); }, 0n)))}` })),
-        el('p', { className: 'resumen-g', textContent: 'Al confirmar, se asienta la transferencia entre las dos cuentas y se concilian las dos líneas.' }),
-        comoFunciona('La misma plata en el extracto de dos cuentas propias (mismo importe, hasta 2 días de diferencia), una reserva o retiro del apartado, '
+        ...cabecera('Transferencias entre cuentas propias', `${transf.length} · ${pesos(deCentavos(transf.reduce((t, x) => { const v = centavos(x.linea.importe); return t + (v < 0n ? -v : v); }, 0n)))}`,
+          'Al confirmar, se asienta la transferencia entre las dos cuentas y se concilian las dos líneas. La misma plata en el extracto de dos cuentas propias (mismo importe, hasta 2 días de diferencia), una reserva o retiro del apartado, '
           + 'o una transferencia cuyo CBU de destino es de una cuenta nuestra.'),
         ...transf.map(fila), el('div', { className: 'acciones' }, todas)));
     }
@@ -753,7 +770,7 @@ const Conc = (() => {
       const det = el('details', { className: 'card grupo-p' },
         el('summary', {}, el('b', { textContent: 'No se tienen en cuenta' }), el('small', { textContent: ` ${lista.length} · ${pesos(suma(lista))}` })));
       det.addEventListener('toggle', () => { if (det.open && det.children.length === 1) det.append(
-        comoFunciona('Líneas del extracto que no se van a conciliar (por ejemplo, cobros de ventas anteriores al inicio de los cobros). No mueven plata: la diferencia con el saldo del sistema se resuelve con el saldo inicial.'),
+        el('p', { className: 'ayuda-txt' }, 'Líneas del extracto que no se van a conciliar (por ejemplo, cobros de ventas anteriores al inicio de los cobros). No mueven plata: la diferencia con el saldo del sistema se resuelve con el saldo inicial.'),
         ...lista.map(filaDescartada)); });
       return det;
     };
@@ -776,7 +793,7 @@ const Conc = (() => {
       const det = el('details', { className: 'card grupo-p' },
         el('summary', {}, el('b', { textContent: 'Cobros dados por perdidos' }), el('small', { textContent: ` ${lista.length} · ${pesos(suma(lista))}` })));
       det.addEventListener('toggle', () => { if (det.open && det.children.length === 1) det.append(
-        comoFunciona('Cobros marcados "No va a llegar": restan en Diferencias de acreditación. Si después aparece una línea del mismo importe, la conciliación lo propone. '
+        el('p', { className: 'ayuda-txt' }, 'Cobros marcados "No va a llegar": restan en Diferencias de acreditación. Si después aparece una línea del mismo importe, la conciliación lo propone. '
           + '"Volver a pendiente" anula la pérdida y el cobro vuelve a esperar el extracto.'),
         ...lista.map(fila)); });
       return det;
