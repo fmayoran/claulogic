@@ -2784,7 +2784,7 @@ r.get('/fin/procesadores/:id/operaciones', h(async (req, res) => {
       WHERE o.procesador_id = $1::uuid AND o.momento >= $2::date AND o.momento < $3::date + 1
       ORDER BY o.momento DESC`,
     [req.params.id, desde, hasta, (await pool.query('SELECT cuenta_acredita_id FROM fin.procesador WHERE id = $1::uuid', [req.params.id])).rows[0]?.cuenta_acredita_id || null]);
-  res.json({ desde, hasta, operaciones: rows });
+  res.json({ ok: true, desde, hasta, operaciones: rows });
 }));
 // "Traer ahora" (a mano, en el rango que se elija; no consume la automática del día).
 r.post('/fin/procesadores/:id/traer', h(async (req, res) => {

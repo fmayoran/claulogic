@@ -968,6 +968,22 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   depositan en la cuenta y sus `cobros_de`) arma el pareo uno a uno de la automática, la lista de cobros de la conciliación (para revisar,
   sólo los propios), las sugerencias, los perdidos y la acreditación a mano; el cobro sale del "a acreditar" de su procesador. El rango del
   portal toma las ventas de los puntos que cobran con cualquiera de los dos.
+- **Operaciones del portal de Pago24** (pedido de Fer, 29/11/2026; migración 20261184, `operaciones` en `pago24.js`): en Acepto se cobra con
+  crédito y débito y en Fudo todo queda como "Pago 24 Débito". Reportes > Ventas > "Por Filtros" lista cada cobro (de a 7 días: con más de 8
+  el portal devuelve el resumen por estado) y la lupa abre su consulta: pestaña Detalles (Pago Cliente, gasto, IVA, AR_DCB, neto) y
+  Liquidacion (forma de pago, tarjeta, cuotas, "5,90% - 2 días hábiles", fecha de acreditación); "Cancelar" vuelve a la lista. Ojo: las
+  pestañas Datos y Transaccion son anclas (`#Datos`): pedirlas como dirección rompe la sesión. Unos 4,5 s por operación nueva; sólo se
+  baja el detalle de las que no se tenían. `fin.operacion_portal` (una por cobro, `pago_cliente` = la operación con que la trae el
+  extracto) se cruza con el cobro de la venta (`vincularOperaciones`: mismo importe, hecha con la venta abierta o hasta 3 h fuera; primero
+  los procesadores de la cuenta, si no cualquier medio de la sociedad pero sólo dentro de la venta). Con eso: lo por acreditar sale
+  **informado** (fecha y neto del portal) y en la cuenta del procesador del portal (los "Pago 24 Débito" de Acepto van a PAGO 24 ACEPTO);
+  "para revisar" cuenta desde la fecha de liquidación informada y en esa cuenta; la conciliación automática parea la línea con su venta
+  por el número de operación (y ninguna otra venta con esa línea); y `aprobada_en` de la línea toma la hora de la operación. Se trae sola
+  con "Traer del portal" (la última semana del rango; si falla, el extracto igual se concilia) o a mano en el paso 3 de Ingresos,
+  botón **Operaciones** de la tarjeta de la cuenta (`GET|POST /fin/procesadores/:id/operaciones`): cada operación con su forma de pago,
+  cargos, neto, cuándo acredita y la venta, marcando las cargadas con otro medio o tipo (QR y transferencia cuentan igual) y las que no
+  tienen venta. No mueve plata ni cambia el medio del cobro. Al 29/11: 21 operaciones de Acepto desde el 20/11, 19 cruzadas (las dos
+  sin venta son pruebas de $2 y $1.000); 8 de crédito ($621.000) y 9 de débito ($684.500), y en Fudo todas como "Pago 24 Débito".
 - **Corridas automáticas apagadas** (decisión de Fer, 03/11/2026, migración 20261119: "prefiero ir corriendo a mano" hasta tener todo
   probado): ventas (`sincroniza_auto`) y portales (`portal_auto`) en falso, y nacen en falso. Se prenden en la ficha de la sede o del
   procesador. El mismo día se vaciaron los datos de prueba del proceso de ingresos (migración 20261120, respaldo previo en

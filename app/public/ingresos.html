@@ -120,6 +120,7 @@
 .ops-cab h2{margin:0;font-size:1.1rem;}
 .ops-rango{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:8px;}
 #oResumen .franja{margin:10px 0 4px;}
+#oResumen .k small{display:block;}
 .op{padding:10px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:3px;}
 .op-l1{display:flex;justify-content:space-between;gap:8px;align-items:center;}
 .op small{color:var(--mut);}
@@ -1147,6 +1148,9 @@ const sumarDias = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).t
 // 29/11/2026: en "Pago24 Acepto" se cobra con crédito y con débito, y en Fudo todo queda como "Pago 24 Débito").
 let opsDe = null;
 const TIPO_PORTAL = { credito: 'Crédito', debito: 'Débito', qr: 'QR', transferencia: 'Transferencia', otro: 'Otro' };
+// Cargada con otro medio o tipo que el del portal (un QR cargado como transferencia es lo mismo: los dos acreditan en el momento).
+const mismoTipo = (a, b) => !a || !b || a === b || (['qr', 'transferencia'].includes(a) && ['qr', 'transferencia'].includes(b));
+const otroMedio = o => o.pago_id && (!o.medio_propio || !mismoTipo(o.medio_tipo, o.tipo_operacion));
 async function panelOperaciones(x) {
   opsDe = x;
   $('#oTitulo').textContent = `Operaciones de ${x.nombre}`;
@@ -1161,7 +1165,7 @@ async function verOperaciones() {
   const por = {};
   for (const o of ops) { const k = o.tipo_operacion || 'otro'; por[k] = por[k] || { n: 0, t: 0 }; por[k].n++; por[k].t += Number(o.importe); }
   const sinVenta = ops.filter(o => !o.pago_id).length;
-  const otroTipo = ops.filter(o => o.pago_id && (!o.medio_propio || (o.medio_tipo && o.tipo_operacion && o.medio_tipo !== o.tipo_operacion))).length;
+  const otroTipo = ops.filter(otroMedio).length;
   $('#oResumen').replaceChildren(
     el('div', { className: 'franja' }, ...Object.entries(por).map(([k, v]) => el('div', { className: 'k' },
       el('small', { textContent: `${TIPO_PORTAL[k] || k} · ${v.n}` }), el('b', { textContent: pesos(v.t) })))),
@@ -1174,14 +1178,14 @@ async function verOperaciones() {
     const forma = [TIPO_PORTAL[o.tipo_operacion] || o.forma_pago || '', o.tarjeta ? o.tarjeta.replace(/^(Credito|Debito)\s*>\s*/i, '') : '',
       o.cuotas > 1 ? `${o.cuotas} cuotas` : ''].filter(Boolean).join(' ');
     const estado = o.acreditado ? ['ok', 'Acreditada'] : o.en_extracto ? ['ok', 'En el extracto'] : o.liquida_el ? [o.liquida_el < hoy ? 'aviso' : '', `Acredita el ${corta(o.liquida_el)}`] : ['', ''];
-    const otro = o.pago_id && (!o.medio_propio || (o.medio_tipo && o.tipo_operacion && o.medio_tipo !== o.tipo_operacion));
+    const otro = otroMedio(o);
     const venta = !o.pago_id ? el('small', { className: 'op-mal', textContent: 'Sin venta en el sistema con ese importe y hora.' })
       : el('small', { className: otro ? 'op-aviso' : '', textContent: `Venta ${o.venta} del ${corta(o.venta_dia)} ${o.venta_hora} · cargada como ${o.medio}`
           + (otro ? (o.medio_propio ? ` (${TIPO_PORTAL[o.medio_tipo] || o.medio_tipo}, en el portal es ${(TIPO_PORTAL[o.tipo_operacion] || '').toLowerCase()})` : ` (${o.medio_procesador})`) : '') });
     return el('div', { className: 'op' },
       el('div', { className: 'op-l1' }, el('b', { textContent: `${corta(o.momento.slice(0, 10))} ${o.momento.slice(11, 16)} · ${pesos(o.importe)}` }),
         estado[1] ? el('span', { className: `tag ${estado[0]}`, textContent: estado[1] }) : ''),
-      el('small', { textContent: [forma, o.tasa ? `${String(o.tasa).replace('.', ',')}%` : '', costo ? `cargos ${pesos(costo)}` : '', o.neto ? `neto ${pesos(o.neto)}` : '',
+      el('small', { textContent: [forma, o.tasa ? `${Number(o.tasa).toFixed(2).replace('.', ',')}%` : '', costo ? `cargos ${pesos(costo)}` : '', o.neto ? `neto ${pesos(o.neto)}` : '',
         `op. ${o.pago_cliente || o.operacion}`].filter(Boolean).join(' · ') }),
       venta);
   }));
