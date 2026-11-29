@@ -114,6 +114,17 @@
   .gastos-r .g-fila .g-det{grid-column:1 / -2;}
   @media (max-width:600px){ .gastos-r .g-fila{grid-template-columns:minmax(0,1fr);} .gastos-r .g-fila > *{grid-column:1 / -1;}
     .gastos-r .g-fila > button{order:5;justify-self:end;} } #dlgRendir h2,#dlgDif h2{margin-top:0;}
+/* Operaciones del portal */
+#dlgOps{width:min(560px,100vw);}
+.ops-cab{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;}
+.ops-cab h2{margin:0;font-size:1.1rem;}
+.ops-rango{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:8px;}
+#oResumen .franja{margin:10px 0 4px;}
+.op{padding:10px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:3px;}
+.op-l1{display:flex;justify-content:space-between;gap:8px;align-items:center;}
+.op small{color:var(--mut);}
+.op small.op-aviso{color:var(--aviso);}
+.op small.op-mal{color:var(--mal);}
 </style>
 </head>
 <body>
@@ -224,6 +235,15 @@
     </div>
     <div class="acciones"><button type="submit" class="prim" id="lConfirmar" disabled>Confirmar la liquidación</button><button type="button" id="lCancelar">Cancelar</button><span class="msg" id="msgL"></span></div>
   </form>
+</dialog>
+
+<dialog id="dlgOps" class="panel-lado">
+  <div class="ops-cab"><h2 id="oTitulo">Operaciones del portal</h2><button type="button" id="oCerrar" class="chico">Cerrar</button></div>
+  <div class="fila ops-rango"><label>Desde <input type="date" id="oDesde"></label><label>Hasta <input type="date" id="oHasta"></label>
+    <button type="button" id="oVer">Ver</button><button type="button" id="oTraer" class="prim">Traer del portal</button></div>
+  <span class="msg" id="msgO"></span>
+  <div id="oResumen"></div>
+  <div id="oLista"></div>
 </dialog>
 
 <script src="comun.js"></script>
@@ -1099,7 +1119,7 @@ function pintarExtractos() {
           + `; ${r.acreditadas} cobro(s) acreditado(s)` + (r.quedan ? `, quedan ${r.quedan} línea(s) para revisar.` : '.'), 'ok');
       } catch (err) { nota.textContent = err.message; nota.className = 'msg msg-b mal'; }
     }, !g.alDia);
-    const acc = el('div', { className: 'acc' }, ...(traer ? [traer, boton('Importar archivo', imp.abrir)]
+    const acc = el('div', { className: 'acc' }, ...(traer ? [traer, boton('Importar archivo', imp.abrir), boton('Operaciones', () => panelOperaciones(x))]
       : [boton(g.alDia ? 'Importar otro' : 'Importar y conciliar', imp.abrir, !g.alDia)]));
     if (g.alDia) return el('div', { className: 'ext-ok' },
       el('div', { className: 't' }, el('b', { textContent: g.cuenta }), el('small', { textContent: g.eh ? `al día, hasta el ${fecha(g.eh)}` : 'sin ventas todavía' })),
@@ -1122,6 +1142,61 @@ function pintarExtractos() {
     ...(ok.length ? [el('section', { className: 'card bloque' }, el('h3', { className: 'ok-tit', textContent: faltan.length ? 'Al día' : 'Todos los extractos al día' }), ...ok.map(tarjeta))] : []));
 }
 const sumarDias = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+
+// Las operaciones del portal (Pago24: Reportes > Ventas), cada una con su detalle y la venta con que se cruzó (pedido de Fer,
+// 29/11/2026: en "Pago24 Acepto" se cobra con crédito y con débito, y en Fudo todo queda como "Pago 24 Débito").
+let opsDe = null;
+const TIPO_OP = { credito: 'Crédito', debito: 'Débito', qr: 'QR', transferencia: 'Transferencia', otro: 'Otro' };
+async function panelOperaciones(x) {
+  opsDe = x;
+  $('#oTitulo').textContent = `Operaciones de ${x.nombre}`;
+  if (!$('#oHasta').value) { $('#oHasta').value = ayer; $('#oDesde').value = sumarDias(ayer, -6); }
+  msg('', '', '#msgO');
+  $('#dlgOps').showModal();
+  await verOperaciones();
+}
+async function verOperaciones() {
+  const x = opsDe, d = await api(`fin/procesadores/${x.id}/operaciones?desde=${$('#oDesde').value}&hasta=${$('#oHasta').value}`);
+  const ops = d.operaciones.filter(o => o.estado === 'Confirmada');
+  const por = {};
+  for (const o of ops) { const k = o.tipo_operacion || 'otro'; por[k] = por[k] || { n: 0, t: 0 }; por[k].n++; por[k].t += Number(o.importe); }
+  const sinVenta = ops.filter(o => !o.pago_id).length;
+  const otroTipo = ops.filter(o => o.pago_id && (!o.medio_propio || (o.medio_tipo && o.tipo_operacion && o.medio_tipo !== o.tipo_operacion))).length;
+  $('#oResumen').replaceChildren(
+    el('div', { className: 'franja' }, ...Object.entries(por).map(([k, v]) => el('div', { className: 'k' },
+      el('small', { textContent: `${TIPO_OP[k] || k} · ${v.n}` }), el('b', { textContent: pesos(v.t) })))),
+    ops.length ? el('p', { className: 'ayuda', textContent: [sinVenta ? `${sinVenta} sin venta en el sistema` : 'Todas cruzadas con su venta',
+      otroTipo ? `${otroTipo} cargada(s) en el sistema de venta con otro medio o tipo` : ''].filter(Boolean).join(' · ') + '.' } )
+      : el('p', { className: 'ayuda', textContent: 'No hay operaciones traídas en ese rango. "Traer del portal" las baja con su detalle.' }));
+  const hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+  $('#oLista').replaceChildren(...ops.map(o => {
+    const costo = (o.costos || []).reduce((a, c) => a + Number(c.importe || 0), 0);
+    const forma = [TIPO_OP[o.tipo_operacion] || o.forma_pago || '', o.tarjeta ? o.tarjeta.replace(/^(Credito|Debito)\s*>\s*/i, '') : '',
+      o.cuotas > 1 ? `${o.cuotas} cuotas` : ''].filter(Boolean).join(' ');
+    const estado = o.acreditado ? ['ok', 'Acreditada'] : o.en_extracto ? ['ok', 'En el extracto'] : o.liquida_el ? [o.liquida_el < hoy ? 'aviso' : '', `Acredita el ${corta(o.liquida_el)}`] : ['', ''];
+    const otro = o.pago_id && (!o.medio_propio || (o.medio_tipo && o.tipo_operacion && o.medio_tipo !== o.tipo_operacion));
+    const venta = !o.pago_id ? el('small', { className: 'op-mal', textContent: 'Sin venta en el sistema con ese importe y hora.' })
+      : el('small', { className: otro ? 'op-aviso' : '', textContent: `Venta ${o.venta} del ${corta(o.venta_dia)} ${o.venta_hora} · cargada como ${o.medio}`
+          + (otro ? (o.medio_propio ? ` (${TIPO_OP[o.medio_tipo] || o.medio_tipo}, en el portal es ${(TIPO_OP[o.tipo_operacion] || '').toLowerCase()})` : ` (${o.medio_procesador})`) : '') });
+    return el('div', { className: 'op' },
+      el('div', { className: 'op-l1' }, el('b', { textContent: `${corta(o.momento.slice(0, 10))} ${o.momento.slice(11, 16)} · ${pesos(o.importe)}` }),
+        estado[1] ? el('span', { className: `tag ${estado[0]}`, textContent: estado[1] }) : ''),
+      el('small', { textContent: [forma, o.tasa ? `${String(o.tasa).replace('.', ',')}%` : '', costo ? `cargos ${pesos(costo)}` : '', o.neto ? `neto ${pesos(o.neto)}` : '',
+        `op. ${o.pago_cliente || o.operacion}`].filter(Boolean).join(' · ') }),
+      venta);
+  }));
+}
+$('#oVer').onclick = () => verOperaciones().catch(e => msg(e.message, 'mal', '#msgO'));
+$('#oCerrar').onclick = () => $('#dlgOps').close();
+$('#oTraer').onclick = async () => {
+  const b = $('#oTraer'); b.disabled = true;
+  msg('Entrando al portal y bajando cada operación (unos segundos por operación nueva)…', '', '#msgO');
+  try {
+    const r = await api(`fin/procesadores/${opsDe.id}/operaciones`, { method: 'POST', body: { desde: $('#oDesde').value, hasta: $('#oHasta').value }, trabajando: 'Trayendo las operaciones del portal…' });
+    msg(`${r.operaciones} operación(es), ${r.nuevas} nueva(s); ${r.vinculadas} cruzada(s) con su venta.`, 'ok', '#msgO');
+    await verOperaciones();
+  } catch (e) { msg(e.message, 'mal', '#msgO'); } finally { b.disabled = false; }
+};
 
 // ── 4. Conciliar ──
 async function pintarConciliar() {

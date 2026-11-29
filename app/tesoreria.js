@@ -142,14 +142,20 @@ async function porCobrar({ porSede = false, detalle = false } = {}) {
   const [{ rows: [{ hoy }] }, { rows: pagos }, { rows: demoras }, { rows: procs }, { rows: exts }] = await Promise.all([
     pool.query(`SELECT to_char(current_date, 'YYYY-MM-DD') AS hoy`),
     pool.query(
-      `SELECT pr.id AS procesador_id, pr.nombre AS procesador, pr.marca, pr.cuenta_acredita_id, i.nombre AS punto_venta, i.sede_id,
-              (SELECT s.sociedad_id FROM org.sede s WHERE s.id = i.sede_id) AS sociedad_id, mp.tipo_operacion, to_char(t.dia, 'YYYY-MM-DD') AS dia,
+      `SELECT pr.id AS procesador_id, pr.nombre AS procesador, pr.marca, COALESCE(po.cuenta_acredita_id, pr.cuenta_acredita_id) AS cuenta_acredita_id, i.nombre AS punto_venta, i.sede_id,
+              (SELECT s.sociedad_id FROM org.sede s WHERE s.id = i.sede_id) AS sociedad_id, COALESCE(o.tipo_operacion, mp.tipo_operacion) AS tipo_operacion, to_char(t.dia, 'YYYY-MM-DD') AS dia,
+              to_char(o.liquida_el, 'YYYY-MM-DD') AS op_liquida, o.neto::text AS op_neto,
               p.importe::text, p.neto::text, to_char(COALESCE(l.fecha, p.liquida_el), 'YYYY-MM-DD') AS liquida_el, l.id IS NOT NULL AS en_lote,
               p.costos IS NOT NULL AS con_costos, t.id AS ticket_id, t.id_externo, to_char(t.abierto_en, 'HH24:MI') AS hora, t.total::text AS total, p.id AS pago_id, (i.cuenta_efectivo_id IS NOT NULL) AS con_efectivo,
               (SELECT mo.nombre FROM pos.medio mo WHERE mo.id = p.medio_original_id) AS medio_original, m.nombre AS medio, i.sistema, p.lote_id
          FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.integracion i ON i.id = t.integracion_id
          JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id JOIN fin.procesador pr ON pr.id = mp.procesador_id
          LEFT JOIN fin.lote l ON l.id = p.lote_id
+         -- La operación del portal (Pago24) del cobro: fecha y neto informados, y la cuenta del procesador del portal (lo de "Pago24
+         -- Acepto" se carga en Fudo como Pago24 y deposita en la cuenta de Acepto).
+         LEFT JOIN fin.operacion_portal o ON o.ticket_pago_id = p.id
+               AND (o.procesador_id = pr.id OR (SELECT x.cobros_de FROM fin.procesador x WHERE x.id = o.procesador_id) = pr.id)
+         LEFT JOIN fin.procesador po ON po.id = o.procesador_id
         WHERE p.cobro_id IS NOT NULL AND NOT p.anulado AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL AND (p.lote_id IS NULL OR l.movimiento_id IS NULL)`),
     pool.query(
       `WITH h AS (
@@ -194,6 +200,7 @@ async function porCobrar({ porSede = false, detalle = false } = {}) {
     let fecha, neto, fuente;
     const bruto = centavos(p.importe);
     if (p.liquida_el && p.neto != null) { fecha = p.liquida_el; neto = centavos(p.neto); fuente = 'informado'; }
+    else if (p.op_liquida && p.op_neto != null) { fecha = p.op_liquida; neto = centavos(p.op_neto); fuente = 'informado'; }
     else {
       const dm = demora.get(p.procesador_id + '|' + p.tipo_operacion) || demora.get(p.procesador_id + '|');
       const cp = costo.get(p.procesador_id + '|' + p.tipo_operacion) ?? costo.get(p.procesador_id + '|') ?? null;
@@ -222,13 +229,13 @@ async function porCobrar({ porSede = false, detalle = false } = {}) {
       // QR, transferencia, online y "otro" (SIN NOMBRE) acreditan en el momento: para revisar al día siguiente (pedido de Fer,
       // 09/11/2026: con 4 días de margen, los QR de la semana que no llegaron recién aparecían el lunes siguiente).
       const limite = p.marca === 'pedidosya' && !p.liquida_el ? sumarDias(fecha, 5)
-        : [fecha, sumarDias(p.liquida_el || p.dia, margenRevisar(p.tipo_operacion, p.marca))].sort()[1];
+        : [fecha, sumarDias(p.liquida_el || p.op_liquida || p.dia, margenRevisar(p.tipo_operacion, p.marca))].sort()[1];
       // `a_plazo`: un cobro de Mercado Pago que, si hubiera sido en el momento, ya tendría que estar en el extracto, pero puede
       // haberse pagado con tarjeta de crédito y liberarse después (hasta `limite`).
       const plazo = aPlazoMP(p.tipo_operacion, p.marca) && ext && ext.hasta && sumarDias(p.liquida_el || p.dia, margenRevisar(p.tipo_operacion)) <= ext.hasta;
       const estado = !p.cuenta_acredita_id ? 'sin_deposito' : p.en_lote ? 'lote' : fecha >= hoy && !plazo ? 'por_venir'
         : !ext || !ext.hasta ? 'falta_extracto' : limite > ext.hasta ? (plazo ? 'a_plazo' : 'falta_extracto') : 'revisar';
-      const k = p.procesador_id + '|' + p.punto_venta + '|' + estado;
+      const k = p.procesador_id + '|' + p.punto_venta + '|' + estado + '|' + p.cuenta_acredita_id;
       const g = det.get(k) || { procesador_id: p.procesador_id, procesador: p.procesador, deposita: ext ? ext.nombre : null, extracto_hasta: ext ? ext.hasta : null,
         punto_venta: p.punto_venta, sede_id: p.sede_id, sociedad_id: p.sociedad_id, estado, pagos: 0, bruto: 0n, neto: 0n, saldo: 0n, ventas_desde: p.dia, ventas_hasta: p.dia, espera_desde: fecha, espera_hasta: fecha, limite, ventas: [] };
       // `saldo`: lo que el cobro pesa en la cuenta "a acreditar" (PedidosYa asienta sus costos al cobrar: queda el neto).
@@ -1200,9 +1207,12 @@ r.get('/fin/conciliacion', h(async (req, res) => {
   const { rows: cobros } = lado === 'egresos' ? { rows: [] } : await pool.query(
     `SELECT p.id, t.id_externo, to_char(t.dia, 'YYYY-MM-DD') AS dia, p.importe::text, mp.tipo_operacion, i.nombre AS punto_venta,
             (i.cuenta_efectivo_id IS NOT NULL) AS con_efectivo,
-            COALESCE(p.liquida_el, t.dia) + CASE WHEN pr.marca = 'mercadopago' AND mp.tipo_operacion = ANY($3::text[]) THEN $4::int
+            COALESCE(p.liquida_el, (SELECT op.liquida_el FROM fin.operacion_portal op WHERE op.ticket_pago_id = p.id), t.dia) + CASE WHEN pr.marca = 'mercadopago' AND mp.tipo_operacion = ANY($3::text[]) THEN $4::int
                                                  WHEN mp.tipo_operacion = ANY($2::text[]) THEN 1 ELSE 4 END
-              <= (SELECT MAX(e.hasta) FROM fin.extracto e WHERE e.cuenta_id = $1::uuid) AND pr.cuenta_acredita_id = $1::uuid AS revisar
+              <= (SELECT MAX(e.hasta) FROM fin.extracto e WHERE e.cuenta_id = $1::uuid)
+            -- Para revisar en la cuenta donde deposita: la de su procesador, o la del procesador del portal que informó la operación.
+            AND COALESCE((SELECT x.cuenta_acredita_id FROM fin.operacion_portal op JOIN fin.procesador x ON x.id = op.procesador_id
+                           WHERE op.ticket_pago_id = p.id), pr.cuenta_acredita_id) = $1::uuid AS revisar
        FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.integracion i ON i.id = t.integracion_id
        JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
        JOIN fin.procesador pr ON pr.id = mp.procesador_id AND pr.id IN ${PROCS_CUENTA} AND pr.marca <> 'pedidosya'
@@ -1733,12 +1743,21 @@ async function conciliarAutomatica(req, cuenta) {
     // "online" (cobro sin punto de venta) puede ser un link, una transferencia o un QR: sin preferencia. Un medio "otro" (SIN NOMBRE)
     // no dice cómo se cobró: no pierde contra nadie.
     const TIPOS_CANAL = { QR: ['qr', 'transferencia', 'otro'], Point: ['debito', 'credito', 'otro'] };
+    // Las operaciones del portal ya cruzadas con su venta (Pago24): la línea con ese número de operación va con esa venta y con
+    // ninguna otra, y esa venta no va con otra línea.
+    const { rows: opsCuenta } = await c.query(
+      `SELECT o.pago_cliente, o.ticket_pago_id FROM fin.operacion_portal o JOIN fin.procesador x ON x.id = o.procesador_id
+        WHERE x.cuenta_acredita_id = $1 AND o.ticket_pago_id IS NOT NULL AND o.pago_cliente IS NOT NULL`, [cuenta]);
+    const pagoDeOp = new Map(opsCuenta.map(o => [o.pago_cliente, o.ticket_pago_id])), opDePago = new Map(opsCuenta.map(o => [o.ticket_pago_id, o.pago_cliente]));
     const pares = [];
     for (const l of pend.filter(l => !usadas.has(l.id) && !l.importe.startsWith('-'))) {
       const diaVenta = (String(l.concepto).match(/venta del (\d{4}-\d{2}-\d{2})/) || [])[1];
       const dias = p => (Date.parse(diaVenta || l.fecha) - Date.parse(p.dia)) / 864e5;
       const tipos = TIPOS_CANAL[l.referencia], ap = l.aprobada_en ? new Date(l.aprobada_en).getTime() : null;
+      const deOp = l.operacion ? pagoDeOp.get(l.operacion) : null;
       for (const p of pagos) {
+        if (deOp ? deOp !== p.id : opDePago.has(p.id) && l.operacion && opDePago.get(p.id) !== l.operacion) continue;
+        if (deOp && normImp(p.importe) === normImp(l.importe) && dias(p) >= 0 && dias(p) <= 15) { pares.push({ l, p, clave: [-1, 0, 0] }); continue; }
         if (normImp(p.importe) !== normImp(l.importe) || dias(p) < 0 || dias(p) > (diaVenta ? 1 : 4)) continue;
         const ab = Number(p.abierto) || null, ce = Number(p.cerrado) || ab;
         const lejos = ap != null && ab != null ? (ap < ab ? ab - ap : ap > ce + 15 * 60e3 ? ap - ce - 15 * 60e3 : 0) : null;
@@ -2378,10 +2397,12 @@ async function resumenProcesador(cuenta) {
     `SELECT COUNT(*)::int AS n
        FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id
        JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
-       JOIN fin.procesador pr ON pr.id = mp.procesador_id AND pr.cuenta_acredita_id = $1::uuid AND pr.marca <> 'pedidosya'
+       JOIN fin.procesador pr ON pr.id = mp.procesador_id AND pr.id IN ${PROCS_CUENTA} AND pr.marca <> 'pedidosya'
       WHERE NOT p.anulado AND t.estado = 'cerrado' AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
         AND p.lote_id IS NULL
-        AND COALESCE(p.liquida_el, t.dia) + CASE WHEN pr.marca = 'mercadopago' AND mp.tipo_operacion = ANY($3::text[]) THEN $4::int
+        AND COALESCE((SELECT x.cuenta_acredita_id FROM fin.operacion_portal op JOIN fin.procesador x ON x.id = op.procesador_id
+                       WHERE op.ticket_pago_id = p.id), pr.cuenta_acredita_id) = $1::uuid
+        AND COALESCE(p.liquida_el, (SELECT op.liquida_el FROM fin.operacion_portal op WHERE op.ticket_pago_id = p.id), t.dia) + CASE WHEN pr.marca = 'mercadopago' AND mp.tipo_operacion = ANY($3::text[]) THEN $4::int
                                                  WHEN mp.tipo_operacion = ANY($2::text[]) THEN 1 ELSE 4 END
             <= (SELECT MAX(e.hasta) FROM fin.extracto e WHERE e.cuenta_id = $1::uuid)`, [cuenta, INMEDIATOS, A_PLAZO_MP, MARGEN_MP]);
   const [{ rows: [ext] }, { rows: pendientes }, { rows: costos }, { rows: [sinLinea] }] = await Promise.all([
@@ -2642,8 +2663,13 @@ async function traerPortal(req, pr, automatica, desdePedido = null, hastaPedido 
       const imp = await importarExtracto({ cuenta_id: pr.cuenta_acredita_id, filas: ex.filas, decimal: ',', archivo: `Portal Pago24 ${d} a ${h}` });
       cuentaPortal = ex.cuenta; filas += ex.filas.length; nuevas += imp.nuevas; repetidas += imp.repetidas; saldoFinal = imp.saldo_final;
     }
+    // Las operaciones (forma de pago, neto, liquidación) de la última semana del rango, antes de conciliar: así la conciliación parea
+    // cada línea con su venta por el número de operación. Si el portal falla acá, el extracto igual se concilia.
+    let ops = null;
+    try { ops = await traerOperaciones(pr, [x.desde, sumarDiasTes(x.hasta, -6)].sort()[1], x.hasta); }
+    catch (e) { ops = { error: String(e.message || e).slice(0, 200) }; console.error(`Operaciones ${pr.nombre}:`, e.message); }
     const conc = await conciliarAutomatica(req, pr.cuenta_acredita_id);
-    const resumen = { cuenta: cuentaPortal, filas, nuevas, repetidas, saldo_final: saldoFinal,
+    const resumen = { cuenta: cuentaPortal, filas, nuevas, repetidas, saldo_final: saldoFinal, operaciones: ops,
       acreditadas: conc.acreditadas, gastos: Object.keys(conc.gastos || {}).length, reglas: conc.reglas, quedan: conc.quedan };
     await pool.query('UPDATE fin.portal_corrida SET terminada_en = now(), ok = true, resultado = $2 WHERE id = $1', [co.id, JSON.stringify(resumen)]);
     return { ...resumen, desde: x.desde, hasta: x.hasta };
@@ -2656,6 +2682,110 @@ async function traerPortal(req, pr, automatica, desdePedido = null, hastaPedido 
     throw e;
   }
 }
+// ── Operaciones del portal (Pago24: Reportes > Ventas), una por cobro, con su forma de pago, cargos, neto y liquidación ──
+// Pedido de Fer, 29/11/2026: en "Pago24 Acepto" se cobra con crédito y con débito, y en Fudo todo se carga como "Pago 24 Débito".
+// Cada operación se cruza con el cobro de la venta (mismo importe, hecha mientras la venta estaba abierta o poco después): con eso
+// lo por acreditar sale informado (fecha y neto del portal) y en la cuenta del procesador del portal, y la conciliación parea la
+// línea del extracto con su venta por el número de operación ("Pago Cliente"). No mueve plata.
+async function guardarOperaciones(prId, ops) {
+  let nuevas = 0;
+  for (const o of ops) {
+    const d = o.detalle;
+    const { rows: [x] } = await pool.query(
+      `INSERT INTO fin.operacion_portal (procesador_id, operacion, momento, importe, estado, pago_cliente, forma_pago, tipo_operacion, tarjeta, cuotas,
+                                         tasa, plazo_dias, plazo_habiles, liquida_el, neto, costos, cuenta_portal)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+       ON CONFLICT (procesador_id, operacion) DO UPDATE SET estado = EXCLUDED.estado,
+         pago_cliente = COALESCE(EXCLUDED.pago_cliente, fin.operacion_portal.pago_cliente), forma_pago = COALESCE(EXCLUDED.forma_pago, fin.operacion_portal.forma_pago),
+         tipo_operacion = COALESCE(EXCLUDED.tipo_operacion, fin.operacion_portal.tipo_operacion), tarjeta = COALESCE(EXCLUDED.tarjeta, fin.operacion_portal.tarjeta),
+         cuotas = COALESCE(EXCLUDED.cuotas, fin.operacion_portal.cuotas), tasa = COALESCE(EXCLUDED.tasa, fin.operacion_portal.tasa),
+         plazo_dias = COALESCE(EXCLUDED.plazo_dias, fin.operacion_portal.plazo_dias), plazo_habiles = COALESCE(EXCLUDED.plazo_habiles, fin.operacion_portal.plazo_habiles),
+         liquida_el = COALESCE(EXCLUDED.liquida_el, fin.operacion_portal.liquida_el), neto = COALESCE(EXCLUDED.neto, fin.operacion_portal.neto),
+         costos = COALESCE(EXCLUDED.costos, fin.operacion_portal.costos), cuenta_portal = COALESCE(EXCLUDED.cuenta_portal, fin.operacion_portal.cuenta_portal)
+       RETURNING (xmax = 0) AS nueva`,
+      [prId, o.operacion, o.momento, o.importe, o.estado, d ? d.pago_cliente : null, d ? d.forma_pago : null, d ? d.tipo_operacion : null, d ? d.tarjeta : null,
+       d ? d.cuotas : null, d ? d.tasa : null, d ? d.plazo_dias : null, d ? d.plazo_habiles : null, d ? d.liquida_el : null, d ? d.neto : null,
+       d ? JSON.stringify(d.costos) : null, d ? d.cuenta : null]);
+    if (x.nueva) nuevas++;
+  }
+  return nuevas;
+}
+// Cruce operación → cobro de la venta. Primero los cobros de los procesadores cuyos cobros llegan a la cuenta del procesador del
+// portal (él y su `cobros_de`); si no hay, uno de cualquier medio de la misma sociedad, pero sólo si la operación cayó mientras la
+// venta estaba abierta (así se ve lo cargado con otro medio: Fudo Pagos, Mercado Pago). Del par más cercano al más lejano; hasta
+// 3 horas fuera de la venta (la hora del sistema de venta puede no coincidir).
+async function vincularOperaciones(prId) {
+  const { rows: [pr] } = await pool.query('SELECT id, cuenta_acredita_id, sociedad_id FROM fin.procesador WHERE id = $1', [prId]);
+  if (!pr) return 0;
+  const { rows } = await pool.query(
+    `SELECT o.operacion, p.id AS pago_id, (mp.procesador_id IN ${PROCS_CUENTA.replace(/\$1/g, '$2')}) AS propio,
+            CASE WHEN o.momento BETWEEN t.abierto_en - interval '10 minutes' AND COALESCE(t.cerrado_en, t.abierto_en) + interval '30 minutes' THEN 0
+                 ELSE LEAST(abs(extract(epoch FROM o.momento - t.abierto_en)), abs(extract(epoch FROM o.momento - COALESCE(t.cerrado_en, t.abierto_en)))) END AS lejos
+       FROM fin.operacion_portal o
+       JOIN pos.ticket_pago p ON p.importe = o.importe AND NOT p.anulado
+       JOIN pos.ticket t ON t.id = p.ticket_id AND t.estado = 'cerrado' AND t.abierto_en BETWEEN o.momento - interval '1 day' AND o.momento + interval '3 hours'
+       JOIN pos.integracion i ON i.id = t.integracion_id JOIN org.sede s ON s.id = i.sede_id
+       JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
+      WHERE o.procesador_id = $1 AND o.ticket_pago_id IS NULL AND o.estado = 'Confirmada'
+        AND NOT EXISTS (SELECT 1 FROM fin.operacion_portal x WHERE x.ticket_pago_id = p.id)
+        AND (mp.procesador_id IN ${PROCS_CUENTA.replace(/\$1/g, '$2')} OR s.sociedad_id IS NOT DISTINCT FROM $3::uuid)`,
+    [pr.id, pr.cuenta_acredita_id, pr.sociedad_id]);
+  const pares = rows.map(r => ({ ...r, lejos: Number(r.lejos) })).filter(r => r.propio ? r.lejos <= 3 * 3600 : r.lejos === 0)
+    .sort((a, b) => (b.propio - a.propio) || a.lejos - b.lejos);
+  const ops = new Set(), pagos = new Set(); let n = 0;
+  for (const x of pares) {
+    if (ops.has(x.operacion) || pagos.has(x.pago_id)) continue;
+    ops.add(x.operacion); pagos.add(x.pago_id); n++;
+    await pool.query('UPDATE fin.operacion_portal SET ticket_pago_id = $3 WHERE procesador_id = $1 AND operacion = $2', [pr.id, x.operacion, x.pago_id]);
+  }
+  // La hora de la operación en las líneas del extracto que la traen (la conciliación la usa para elegir la venta).
+  if (pr.cuenta_acredita_id) await pool.query(
+    `UPDATE fin.extracto_linea l SET aprobada_en = o.momento FROM fin.operacion_portal o
+      WHERE l.cuenta_id = $2 AND o.procesador_id = $1 AND l.operacion = o.pago_cliente AND l.aprobada_en IS NULL AND l.importe > 0`, [pr.id, pr.cuenta_acredita_id]);
+  return n;
+}
+// Trae del portal las operaciones del rango (el detalle, sólo de las que no se tenían) y las cruza con las ventas.
+async function traerOperaciones(pr, desde, hasta) {
+  const cred = JSON.parse(crypto.decrypt(pr.portal_credenciales));
+  const { rows: con } = await pool.query(
+    `SELECT operacion FROM fin.operacion_portal WHERE procesador_id = $1 AND pago_cliente IS NOT NULL AND momento >= $2::date - 1`, [pr.id, desde]);
+  const ops = await pago24.operaciones({ url: pr.portal_url, ...cred, cuenta: pr.portal_cuenta || undefined }, desde, hasta, new Set(con.map(x => x.operacion)));
+  const nuevas = await guardarOperaciones(pr.id, ops);
+  const vinculadas = await vincularOperaciones(pr.id);
+  return { operaciones: ops.length, nuevas, vinculadas };
+}
+r.post('/fin/procesadores/:id/operaciones', h(async (req, res) => {
+  const { rows: [pr] } = await pool.query('SELECT * FROM fin.procesador WHERE id = $1::uuid', [req.params.id]);
+  if (!pr) throw new ErrorUsuario('No existe ese procesador.', 404);
+  if (!pr.portal_url || !pr.portal_credenciales) throw new ErrorUsuario('Falta la conexión con el portal en la ficha del procesador.');
+  const hasta = fecha(req.body.hasta, { campo: 'Hasta' }) || (await pool.query(`SELECT to_char(current_date - 1, 'YYYY-MM-DD') AS d`)).rows[0].d;
+  const desde = fecha(req.body.desde, { campo: 'Desde' }) || sumarDiasTes(hasta, -6);
+  if (desde > hasta) throw new ErrorUsuario('"Desde" es posterior a "hasta".');
+  if (Date.parse(hasta) - Date.parse(desde) > 31 * 864e5) throw new ErrorUsuario('Se traen hasta 31 días por vez.');
+  try { res.status(201).json({ ok: true, desde, hasta, ...await traerOperaciones(pr, desde, hasta) }); }
+  catch (e) { if (e instanceof pago24.ErrorPago24) throw new ErrorUsuario(e.message, 424); throw e; }
+}));
+// Las operaciones de un rango con su venta: cómo se cargó en el sistema de venta y si coincide con lo que dice el portal.
+r.get('/fin/procesadores/:id/operaciones', h(async (req, res) => {
+  const hasta = fecha(req.query.hasta, { campo: 'Hasta' }) || (await pool.query(`SELECT to_char(current_date, 'YYYY-MM-DD') AS d`)).rows[0].d;
+  const desde = fecha(req.query.desde, { campo: 'Desde' }) || sumarDiasTes(hasta, -7);
+  const { rows } = await pool.query(
+    `SELECT o.operacion, o.pago_cliente, to_char(o.momento, 'YYYY-MM-DD"T"HH24:MI') AS momento, o.importe::text, o.estado, o.forma_pago, o.tipo_operacion,
+            o.tarjeta, o.cuotas, o.tasa::text, o.plazo_dias, o.plazo_habiles, to_char(o.liquida_el, 'YYYY-MM-DD') AS liquida_el, o.neto::text, o.costos,
+            p.id AS pago_id, t.id AS ticket_id, t.id_externo AS venta, to_char(t.abierto_en, 'HH24:MI') AS venta_hora, to_char(t.dia, 'YYYY-MM-DD') AS venta_dia,
+            m.nombre AS medio, mp.tipo_operacion AS medio_tipo, pm.nombre AS medio_procesador, i.nombre AS punto_venta,
+            (mp.procesador_id IN ${PROCS_CUENTA.replace(/\$1/g, '$4')}) AS medio_propio,
+            p.acreditado_linea_id IS NOT NULL AS acreditado, p.cobro_id IS NOT NULL AS cobrado,
+            EXISTS (SELECT 1 FROM fin.extracto_linea l WHERE l.cuenta_id = $4 AND l.operacion = o.pago_cliente AND l.importe > 0) AS en_extracto
+       FROM fin.operacion_portal o
+       LEFT JOIN pos.ticket_pago p ON p.id = o.ticket_pago_id LEFT JOIN pos.ticket t ON t.id = p.ticket_id
+       LEFT JOIN pos.integracion i ON i.id = t.integracion_id LEFT JOIN pos.medio m ON m.id = p.medio_id
+       LEFT JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id LEFT JOIN fin.procesador pm ON pm.id = mp.procesador_id
+      WHERE o.procesador_id = $1::uuid AND o.momento >= $2::date AND o.momento < $3::date + 1
+      ORDER BY o.momento DESC`,
+    [req.params.id, desde, hasta, (await pool.query('SELECT cuenta_acredita_id FROM fin.procesador WHERE id = $1::uuid', [req.params.id])).rows[0]?.cuenta_acredita_id || null]);
+  res.json({ desde, hasta, operaciones: rows });
+}));
 // "Traer ahora" (a mano, en el rango que se elija; no consume la automática del día).
 r.post('/fin/procesadores/:id/traer', h(async (req, res) => {
   const { rows: [pr] } = await pool.query('SELECT * FROM fin.procesador WHERE id = $1::uuid', [req.params.id]);

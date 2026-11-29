@@ -192,4 +192,151 @@ async function extracto(cred, desde, hasta) {
   return { cuenta: cuenta.text, filas: filasExtracto(csv) };
 }
 
-module.exports = { probar, entrar, extracto, filasExtracto, ErrorPago24, formularioDeEntrada, textoVisible };
+// ── Etapa 3: las operaciones (Reportes > Ventas > Por Filtros), con el detalle de cada una ──
+// Relevado desde el servidor el 29/11/2026 con los usuarios de CORTAFUEGO (pedido de Fer: en "Pago24 Acepto" se cobra con crédito
+// y con débito, y en Fudo todo queda como "Pago 24 Débito"):
+//   · "Ventas" (Reportes) tiene las pestañas como links; "Por Filtros" trae su fragmento de campos (Desde y Hasta fecha, horas,
+//     estado = Confirmada, …) y se busca con un POST del formulario (botón Buscar de la página). Sin casillas de agrupar, la tabla es
+//     una fila por operación: Nro.Ope., Fecha ("28/11/2026 - 23:27:39"), Usuario, Tipo Operacion (Cobro), Estado, Importe y la lupa
+//     ("Ver el registro"). Viene paginada de a 100: con más, se busca día por día.
+//   · La lupa abre la consulta del cobro; su pestaña "Detalles" lista las operaciones atadas (Pago Cliente, Gasto Transaccion, cada
+//     Liquidacion Impuesto con su código AR_IVA, AR_DCB…, y el Neto) y "Liquidacion" la forma de pago, la tasa y el plazo ("5,90% - 2
+//     días hábiles"), la tarjeta y las cuotas, y la fecha de acreditación cuando ya se liquidó. Las pestañas "Datos" y "Transaccion"
+//     son anclas de la misma página: pedirlas como dirección rompe la sesión.
+//   · "Cancelar" (POST del formulario de la consulta) vuelve a la lista con links nuevos.
+const linkReal = (html, re) => { const h = hrefDe(html, re); return h && !h.startsWith('#') ? h : null; };
+const camposForm = html => {
+  const out = [];
+  for (const m of html.matchAll(/<(input|select)\b([^>]*)>([\s\S]*?<\/select>)?/gi)) {
+    const a = atributos(`<x ${m[2]}>`);
+    if (!a.name || ['checkbox', 'submit', 'image'].includes((a.type || '').toLowerCase())) continue;
+    if (m[1].toLowerCase() === 'select') {
+      const s = (m[3] || '').match(/<option\b[^>]*value="([^"]*)"[^>]*selected/i) || (m[3] || '').match(/<option\b[^>]*value="([^"]*)"/i);
+      out.push([a.name, s ? s[1] : '']);
+    } else out.push([a.name, a.value || '']);
+  }
+  return out;
+};
+const celdas = tr => [...tr.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m => m[1]);
+const importeAR = t => { const x = String(t || '').replace(/\s/g, ''); return /^-?[\d.]+(,\d+)?$/.test(x) ? x.replace(/\./g, '').replace(',', '.') : null; };
+const isoDeDmy = t => { const m = String(t || '').match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+// Las filas de la lista de operaciones, por el nombre de cada columna.
+function filasVentas(html) {
+  const i = html.indexOf('id="report"'); if (i < 0) return null;
+  const rep = html.slice(i);
+  const total = Number((textoVisible(rep.slice(0, 600)).match(/Datos:\s*(\d+)/) || [])[1] || 0);
+  const cab = [...(rep.match(/<thead>([\s\S]*?)<\/thead>/i) || ['', ''])[1].matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)].map(m => sinAcentos(textoVisible(m[1])));
+  const ix = n => cab.findIndex(c => c.replace(/[^a-z]/g, '') === n);
+  const col = { nro: ix('nroope'), fecha: ix('fecha'), tipo: ix('tipooperacion'), estado: ix('estado'), importe: ix('importe') };
+  if (Object.values(col).some(x => x < 0)) throw cambio('las columnas de la consulta de ventas');
+  const filas = [];
+  for (const tr of ((rep.match(/<tbody>([\s\S]*?)<\/tbody>/i) || ['', ''])[1].match(/<tr\b[\s\S]*?<\/tr>/gi) || [])) {
+    const c = celdas(tr), t = k => textoVisible(c[col[k]] || '');
+    const f = t('fecha').match(/(\d{2})\/(\d{2})\/(\d{4})\s*-\s*(\d{2}:\d{2}:\d{2})/);
+    const ver = (tr.match(/title="Ver el registro"><a\b[^>]*href="([^"]*)"/i) || [])[1];
+    if (!/^\d+$/.test(t('nro')) || !f) continue;
+    filas.push({ operacion: t('nro'), momento: `${f[3]}-${f[2]}-${f[1]}T${f[4]}-03:00`, tipo: t('tipo'), estado: t('estado').replace(/\.\s*Nro:.*$/, '').trim(),
+                 importe: importeAR(t('importe')), ver: ver ? entidades(ver) : null });
+  }
+  return { total, filas };
+}
+// El valor del control que sigue a una etiqueta: la opción elegida de un select, o el value de un input.
+function valorTras(html, etiqueta) {
+  const i = html.search(etiqueta); if (i < 0) return null;
+  const m = html.slice(i, i + 3000).match(/<(select)\b[^>]*>([\s\S]*?)<\/select>|<input\b([^>]*)>/i);
+  if (!m) return null;
+  if (m[1]) { const o = m[2].match(/<option\b[^>]*selected[^>]*>([\s\S]*?)<\/option>/i); return o ? textoVisible(o[1]) || null : null; }
+  const a = atributos(`<x ${m[3]}>`); return a.value != null && a.value !== '' ? a.value : null;
+}
+const sumarDiasP = (iso, n, habiles) => {
+  const d = new Date(iso + 'T00:00:00Z');
+  if (!habiles) d.setUTCDate(d.getUTCDate() + n);
+  else for (let k = 0; k < n;) { d.setUTCDate(d.getUTCDate() + 1); if (d.getUTCDay() % 6 !== 0) k++; }
+  return d.toISOString().slice(0, 10);
+};
+const CONCEPTO_P24 = { AR_IVA: 'IVA del gasto', AR_DCB: 'Impuesto a los débitos y créditos', AR_IIBB: 'Retención de Ingresos Brutos' };
+const tipoDeForma = f => { const x = sinAcentos(f); return /credito/.test(x) ? 'credito' : /debito/.test(x) ? 'debito' : /qr/.test(x) ? 'qr' : /transfer/.test(x) ? 'transferencia' : f ? 'otro' : null; };
+// El detalle de una operación, de las pestañas Detalles y Liquidacion de su consulta.
+function detalleOperacion(op, detalles, liq) {
+  const filas = [...((detalles.match(/<tbody>([\s\S]*?)<\/tbody>/i) || ['', ''])[1].match(/<tr\b[\s\S]*?<\/tr>/gi) || [])]
+    .map(tr => celdas(tr).map(textoVisible)).filter(c => c.length >= 5);
+  const pago = filas.find(c => /^pago cliente$/i.test(c[1]));
+  const neto = filas.find(c => /^neto$/i.test(c[3]));
+  const costos = filas.filter(c => /^(gasto|liquidacion impuesto)/i.test(sinAcentos(c[1])))
+    .map(c => { const cod = c[3].split('|')[0].trim();
+      return { concepto: /^gasto/i.test(c[1]) ? 'Gasto de la operación' : CONCEPTO_P24[cod] || cod || c[1], detalle: c[3], importe: importeAR(c[4]) }; });
+  const forma = valorTras(liq, /Forma de Pago/i), plazoTxt = valorTras(liq, /Tasa y Plazo/i) || '';
+  const pz = plazoTxt.match(/([\d.,]+)\s*%[^\d]*(\d+)\s*d\S*a/i);
+  const habiles = /h\S*biles/i.test(plazoTxt);
+  const acredita = isoDeDmy(valorTras(liq, /Fecha Acreditacion/i));
+  const cuotas = Number(valorTras(liq, /Cant\. Cuotas/i)) || null;
+  const tarjeta = (valorTras(liq, /Tipo Tarjeta/i) || '').replace(/^Tarjeta (Credito|Debito)\s*-\s*/i, '').trim() || null;
+  const dia = op.momento.slice(0, 10);
+  return {
+    pago_cliente: pago ? pago[0] : null, forma_pago: forma, tipo_operacion: tipoDeForma(forma), tarjeta, cuotas,
+    tasa: pz ? pz[1].replace(',', '.') : null, plazo_dias: pz ? Number(pz[2]) : null, plazo_habiles: pz ? habiles : null,
+    // Un QR o una transferencia sin plazo en el portal se acreditan en el momento.
+    liquida_el: acredita || (pz ? sumarDiasP(dia, Number(pz[2]), habiles) : ['qr', 'transferencia'].includes(tipoDeForma(forma)) ? dia : null),
+    neto: neto ? importeAR(neto[4]) : null, costos, cuenta: valorTras(liq, /<label[^>]*>\s*Cuenta/i),
+  };
+}
+
+async function operaciones(cred, desde, hasta, conocidas = new Set()) {
+  const s = await entrar(cred);
+  const hVentas = linkReal(s.html, /^Ventas$/);
+  if (!hVentas) throw cambio('no está Ventas en Reportes');
+  let pagina = await s.pedir(hVentas);
+  let cuentaElegida = false;
+  // Una búsqueda: la pestaña "Por Filtros" de la página actual, sus campos con las fechas, y el botón Buscar.
+  const buscar = async (d, h) => {
+    const boton = (pagina.match(/name="(\d+)"\s+value="Buscar"/) || [])[1];
+    const hTab = linkReal(pagina, /^Por Filtros$/);
+    if (!boton || !hTab) throw cambio('la consulta de ventas');
+    const tab = await s.pedir(hTab);
+    const ses = sesionDe(tab), fd = campoDe(tab, /Desde fecha/i), fh = campoDe(tab, /Hasta fecha/i);
+    if (!ses || !fd || !fh) throw cambio('la pestaña Por Filtros');
+    // Si el usuario ve más de una cuenta de punto de venta, se elige la del procesador (como en el extracto).
+    const pvs = [...((tab.match(/<optgroup label="Punto de venta">([\s\S]*?)<\/optgroup>/i) || ['', ''])[1].matchAll(/<option[^>]*>([\s\S]*?)<\/option>/gi))].map(m => textoVisible(m[1]));
+    if (pvs.length > 1 && !cred.cuenta) throw new ErrorPago24(`El usuario de Pago24 tiene ${pvs.length} cuentas de punto de venta (${pvs.join(', ')}): falta indicar cuál.`);
+    if (pvs.length > 1 && !cuentaElegida) {
+      const fuente = (tab.match(/\.select2\(\{[\s\S]*?"url":"[^"]*&(\d+)"/) || [])[1];
+      const elegir = tab.match(/"data":\["_s=[^"]+","_k=[^"]+","(\d+)","(\d+)="\+encodeURIComponent\(evt\.params\.data\.id\)/);
+      if (!fuente || !elegir) throw cambio('el buscador de cuenta de la consulta de ventas');
+      const lista = JSON.parse(await s.pedir(`/tr4?_s=${ses.s}&_k=${ses.k}&${fuente}&q=${encodeURIComponent(cred.cuenta)}&page=1`, { ajax: 'XMLHttpRequest' }));
+      const c = (lista.items || []).filter(g => /punto de venta/i.test(g.text || '')).flatMap(g => g.children || []).find(x => String(x.text).startsWith(String(cred.cuenta)));
+      if (!c) throw new ErrorPago24(`El usuario de Pago24 no ve la cuenta ${cred.cuenta}.`);
+      await s.pedir(`/tr4?_s=${ses.s}&_k=${ses.k}&${elegir[1]}&${elegir[2]}=${encodeURIComponent(c.id)}`, { ajax: 'XMLHttpRequest' });
+      cuentaElegida = true;
+    }
+    const campos = new Map(camposForm(tab)); campos.set(fd, dmy(d)); campos.set(fh, dmy(h));
+    pagina = await s.pedir(`/tr4?_s=${ses.s}&_k=${ses.k}`, { method: 'POST', cuerpo: new URLSearchParams([...campos, [boton, 'Buscar']]).toString(), ajax: 'Ajaxifier' });
+    const r = filasVentas(pagina);
+    if (!r) throw cambio('el resultado de la consulta de ventas');
+    return r;
+  };
+  const out = new Map();
+  // El detalle de las operaciones nuevas de la lista actual; cada consulta vuelve a la lista con "Cancelar".
+  const detallar = async lista => {
+    for (const f of lista.filter(f => /^cobro$/i.test(f.tipo))) out.set(f.operacion, { ...f, ver: undefined, detalle: null });
+    for (;;) {
+      const f = filasVentas(pagina).filas.find(x => /^cobro$/i.test(x.tipo) && x.ver && !conocidas.has(x.operacion) && !out.get(x.operacion).detalle && !out.get(x.operacion).intentada);
+      if (!f) return;
+      out.get(f.operacion).intentada = true;
+      const d1 = await s.pedir(f.ver);
+      const hDet = linkReal(d1, /^Detalles$/), hLiq = linkReal(d1, /^Liquidacion$/);
+      const accion = (d1.match(/<form\b[^>]*action="([^"]*)"/i) || [])[1], canc = (d1.match(/name="(\d+)"\s+value="Cancelar"/) || [])[1];
+      if (!hDet || !hLiq || !accion || !canc) throw cambio('la consulta de una operación');
+      const det = await s.pedir(hDet), liq = await s.pedir(hLiq);
+      out.get(f.operacion).detalle = detalleOperacion(f, det, liq);
+      const ocultos = [...d1.matchAll(/<input name="(\d+)" type="hidden"\/>/g)].map(m => [m[1], '']);
+      pagina = await s.pedir(entidades(accion), { method: 'POST', cuerpo: new URLSearchParams([...ocultos, [canc, 'Cancelar']]).toString(), ajax: 'Ajaxifier' });
+      if (!filasVentas(pagina)) throw cambio('la vuelta de la consulta de una operación');
+    }
+  };
+  const r = await buscar(desde, hasta);
+  if (r.filas.length >= r.total) await detallar(r.filas);
+  else for (let d = desde; d <= hasta; d = sumarDiasP(d, 1, false)) await detallar((await buscar(d, d)).filas);
+  return [...out.values()].map(({ intentada, ...o }) => o);
+}
+
+module.exports = { probar, entrar, extracto, operaciones, detalleOperacion, filasVentas, filasExtracto, ErrorPago24, formularioDeEntrada, textoVisible };
