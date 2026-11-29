@@ -1146,7 +1146,7 @@ const sumarDias = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).t
 // Las operaciones del portal (Pago24: Reportes > Ventas), cada una con su detalle y la venta con que se cruzó (pedido de Fer,
 // 29/11/2026: en "Pago24 Acepto" se cobra con crédito y con débito, y en Fudo todo queda como "Pago 24 Débito").
 let opsDe = null;
-const TIPO_OP = { credito: 'Crédito', debito: 'Débito', qr: 'QR', transferencia: 'Transferencia', otro: 'Otro' };
+const TIPO_PORTAL = { credito: 'Crédito', debito: 'Débito', qr: 'QR', transferencia: 'Transferencia', otro: 'Otro' };
 async function panelOperaciones(x) {
   opsDe = x;
   $('#oTitulo').textContent = `Operaciones de ${x.nombre}`;
@@ -1164,20 +1164,20 @@ async function verOperaciones() {
   const otroTipo = ops.filter(o => o.pago_id && (!o.medio_propio || (o.medio_tipo && o.tipo_operacion && o.medio_tipo !== o.tipo_operacion))).length;
   $('#oResumen').replaceChildren(
     el('div', { className: 'franja' }, ...Object.entries(por).map(([k, v]) => el('div', { className: 'k' },
-      el('small', { textContent: `${TIPO_OP[k] || k} · ${v.n}` }), el('b', { textContent: pesos(v.t) })))),
+      el('small', { textContent: `${TIPO_PORTAL[k] || k} · ${v.n}` }), el('b', { textContent: pesos(v.t) })))),
     ops.length ? el('p', { className: 'ayuda', textContent: [sinVenta ? `${sinVenta} sin venta en el sistema` : 'Todas cruzadas con su venta',
       otroTipo ? `${otroTipo} cargada(s) en el sistema de venta con otro medio o tipo` : ''].filter(Boolean).join(' · ') + '.' } )
       : el('p', { className: 'ayuda', textContent: 'No hay operaciones traídas en ese rango. "Traer del portal" las baja con su detalle.' }));
   const hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
   $('#oLista').replaceChildren(...ops.map(o => {
     const costo = (o.costos || []).reduce((a, c) => a + Number(c.importe || 0), 0);
-    const forma = [TIPO_OP[o.tipo_operacion] || o.forma_pago || '', o.tarjeta ? o.tarjeta.replace(/^(Credito|Debito)\s*>\s*/i, '') : '',
+    const forma = [TIPO_PORTAL[o.tipo_operacion] || o.forma_pago || '', o.tarjeta ? o.tarjeta.replace(/^(Credito|Debito)\s*>\s*/i, '') : '',
       o.cuotas > 1 ? `${o.cuotas} cuotas` : ''].filter(Boolean).join(' ');
     const estado = o.acreditado ? ['ok', 'Acreditada'] : o.en_extracto ? ['ok', 'En el extracto'] : o.liquida_el ? [o.liquida_el < hoy ? 'aviso' : '', `Acredita el ${corta(o.liquida_el)}`] : ['', ''];
     const otro = o.pago_id && (!o.medio_propio || (o.medio_tipo && o.tipo_operacion && o.medio_tipo !== o.tipo_operacion));
     const venta = !o.pago_id ? el('small', { className: 'op-mal', textContent: 'Sin venta en el sistema con ese importe y hora.' })
       : el('small', { className: otro ? 'op-aviso' : '', textContent: `Venta ${o.venta} del ${corta(o.venta_dia)} ${o.venta_hora} · cargada como ${o.medio}`
-          + (otro ? (o.medio_propio ? ` (${TIPO_OP[o.medio_tipo] || o.medio_tipo}, en el portal es ${(TIPO_OP[o.tipo_operacion] || '').toLowerCase()})` : ` (${o.medio_procesador})`) : '') });
+          + (otro ? (o.medio_propio ? ` (${TIPO_PORTAL[o.medio_tipo] || o.medio_tipo}, en el portal es ${(TIPO_PORTAL[o.tipo_operacion] || '').toLowerCase()})` : ` (${o.medio_procesador})`) : '') });
     return el('div', { className: 'op' },
       el('div', { className: 'op-l1' }, el('b', { textContent: `${corta(o.momento.slice(0, 10))} ${o.momento.slice(11, 16)} · ${pesos(o.importe)}` }),
         estado[1] ? el('span', { className: `tag ${estado[0]}`, textContent: estado[1] }) : ''),
