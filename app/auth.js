@@ -142,7 +142,7 @@ async function sesionDe(req) {
   if (!t) return null;
   const { rows: [s] } = await pool.query(
     `SELECT s.id AS sesion_id, s.metodo, s.dispositivo_id, now() - s.usada_en > interval '1 minute' AS tocar,
-            u.id, u.usuario, u.nombre, u.es_admin, u.finanzas, u.debe_cambiar_clave, u.pin_hash IS NOT NULL AS tiene_pin,
+            u.id, u.usuario, u.nombre, u.es_admin, u.finanzas, u.fin_ingresos_ver, u.fin_proveedores, u.debe_cambiar_clave, u.pin_hash IS NOT NULL AS tiene_pin,
             COALESCE((SELECT json_agg(json_build_object('sede_id', se.id, 'sede', se.nombre, 'tipo', se.tipo, 'rol', x.rol)
                                       ORDER BY se.nombre)
                         FROM org.usuario_sede x JOIN org.sede se ON se.id = x.sede_id
@@ -198,7 +198,10 @@ function puede(u, permiso) {
     case 'gestionar': return roles.some(r => r.rol === 'encargado');
     case 'catalogo': return roles.some(r => r.rol === 'encargado' && r.tipo === 'centro');
     case 'finanzas': return !!u.finanzas;
-    case 'proveedor': return puede(u, 'catalogo') || puede(u, 'finanzas');
+    // Finanzas en partes (30/11/2026): ver el proceso de ingresos sin ejecutarlo; facturas y pagos a proveedores desde cajas.
+    case 'fin_ingresos': return !!u.finanzas || !!u.fin_ingresos_ver;
+    case 'fin_proveedores': return !!u.finanzas || !!u.fin_proveedores;
+    case 'proveedor': return puede(u, 'catalogo') || puede(u, 'fin_proveedores');
     case 'medios': return puede(u, 'admin') || puede(u, 'finanzas');
     case 'anular_pos': return puede(u, 'operar') || puede(u, 'finanzas');
     default: return false;
@@ -291,6 +294,21 @@ const POLITICA = [
 ];
 const SOLO_ADMIN_LECTURA = /^\/(usuarios|dispositivos|accesos)(\/|$)/;
 
+// Finanzas en partes (pedido de Fer, 30/11/2026). Una ruta que pide finanzas se abre a quien tiene una parte si es de esa parte:
+//   · proveedores: facturas, órdenes de pago, cuenta corriente y lo que esas pantallas leen. Lo que mueve plata lo vuelve a
+//     controlar la base (sólo órdenes de pago, sólo desde una caja).
+//   · ingresos (sólo ver): lo que lee el proceso de ingresos, únicamente con GET.
+const FIN_PROVEEDORES = /^\/(fin\/(comprobantes|ordenes-pago|cuenta-corriente|pendientes|facturas|sociedad-sugerida|proveedores\/resumen|compras|cuentas-por-pagar)(\/|$)|abastecimiento\/[^/]+\/comprobante$)/;
+const FIN_PROVEEDORES_LECTURA = /^\/fin\/(cuentas|rubros|cheques|pagos-sin-factura|procesadores)$/;
+const FIN_INGRESOS_LECTURA = /^\/(fin\/(procesadores\/resumen|procesadores\/[^/]+\/operaciones|conciliacion|tesoreria\/por-cobrar|cuentas|liquidaciones|rubros)|pos\/peya\/pendientes|pos\/ventas\/pagos\/[^/]+\/medios)$/;
+function parteFinanzas(req) {
+  const u = req.usuario, lee = req.method === 'GET' || req.method === 'HEAD';
+  if (u.fin_proveedores && (FIN_PROVEEDORES.test(req.path) || (lee && FIN_PROVEEDORES_LECTURA.test(req.path)))) return 'proveedores';
+  // La conciliación, sólo del lado de los ingresos (la de egresos muestra a quién se pagó).
+  if (u.fin_ingresos_ver && lee && FIN_INGRESOS_LECTURA.test(req.path) && (req.path !== '/fin/conciliacion' || req.query.lado === 'ingresos')) return 'ingresos';
+  return null;
+}
+
 function permisoDe(req) {
   // Comprobantes, deuda y libro IVA: ni siquiera se miran sin permiso de finanzas.
   if (/^\/fin\//.test(req.path)) return 'finanzas';
@@ -311,7 +329,18 @@ const exigirSesion = h(async (req, res, next) => {
   req.usuario = s;
   if (s.debe_cambiar_clave && !/^\/cuenta\/clave$/.test(req.path))
     return res.status(403).json({ ok: false, error: 'Antes de seguir, cambiá la clave temporal.', cambiar_clave: true });
-  if (!/^\/cuenta\//.test(req.path)) exigir(req, permisoDe(req));
+  if (!/^\/cuenta\//.test(req.path)) {
+    const permiso = permisoDe(req);
+    // Con una parte de finanzas, la ruta de esa parte corre como finanzas (los handlers que lo vuelven a preguntar lo ven así);
+    // fuera de su parte, el mismo rechazo de siempre. Ver el proceso de ingresos sin ejecutarlo: lo demás de ingresos dice por qué.
+    const parte = permiso === 'finanzas' && !puede(s, 'finanzas') ? parteFinanzas(req) : null;
+    if (parte) req.usuario = { ...s, finanzas: true, finanzas_parte: parte };
+    // Traer o importar las ventas es de quien opera en el local, pero es el paso 1 del proceso: quien sólo lo ve, tampoco.
+    else if (s.fin_ingresos_ver && !s.finanzas && !s.es_admin && !['GET', 'HEAD'].includes(req.method)
+             && (permiso === 'finanzas' || /^\/pos\/integraciones\/[^/]+\/(sincronizar|importar|correr|sin-ventas)$/.test(req.path)))
+      throw new ErrorUsuario('Tu usuario puede ver el proceso de ingresos, pero no ejecutarlo.', 403);
+    else exigir(req, permiso);
+  }
   contexto.run({ usuario: s.usuario }, next);
 });
 
@@ -319,10 +348,11 @@ const exigirSesion = h(async (req, res, next) => {
 const r = express.Router();
 
 function publico(u) {
-  return { id: u.id, usuario: u.usuario, nombre: u.nombre, es_admin: u.es_admin, finanzas: u.finanzas, roles: u.roles,
+  return { id: u.id, usuario: u.usuario, nombre: u.nombre, es_admin: u.es_admin, finanzas: u.finanzas,
+           fin_ingresos_ver: u.fin_ingresos_ver, fin_proveedores: u.fin_proveedores, roles: u.roles,
            tiene_pin: u.tiene_pin, metodo: u.metodo, en_dispositivo: !!u.dispositivo_id,
            debe_cambiar_clave: u.debe_cambiar_clave,
-           puede: Object.fromEntries(['ver', 'operar', 'gestionar', 'catalogo', 'admin', 'finanzas'].map(p => [p, puede(u, p)])) };
+           puede: Object.fromEntries(['ver', 'operar', 'gestionar', 'catalogo', 'admin', 'finanzas', 'fin_ingresos', 'fin_proveedores'].map(p => [p, puede(u, p)])) };
 }
 
 // Estado: quién está adentro y, en un dispositivo de cocina, quiénes pueden entrar con PIN.

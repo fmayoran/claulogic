@@ -126,6 +126,10 @@
 .op small{color:var(--mut);}
 .op small.op-aviso{color:var(--aviso);}
 .op small.op-mal{color:var(--mal);}
+/* Sólo ver (30/11/2026): quien tiene "Ver el proceso de ingresos" sin finanzas ve los pasos y lo que falta, sin las acciones. Lo que se
+   escape igual lo rechaza el servidor. */
+body.solo-ver main button.prim, body.solo-ver main input[type=file], body.solo-ver main details.mas-acc, body.solo-ver #dlgOps #oTraer{display:none !important;}
+.solo-ver-aviso{margin:0 0 12px;padding:8px 12px;border-radius:var(--r-ctl);background:var(--info-bg);color:var(--fg);}
 </style>
 </head>
 <body>
@@ -1303,6 +1307,12 @@ window.addEventListener('hashchange', () => { const k = location.hash.slice(1); 
 const PINTAR = { ventas: pintarVentas, efectivo: pintarEfectivo, extractos: pintarExtractos, conciliar: pintarConciliar, resultado: pintarResultado };
 (async () => {
   try {
+    const { usuario: yo } = await cargarSesion();
+    if (!yo.puede.finanzas) {
+      document.body.classList.add('solo-ver');
+      $('#pasos').before(el('p', { className: 'solo-ver-aviso',
+        textContent: 'Modo consulta: ves qué se hizo y qué falta en cada paso. Las acciones (traer ventas, rendir, importar, conciliar) las ejecuta finanzas.' }));
+    }
     await cargarDatos();
     const e = estadoPasos(), pedido = location.hash.slice(1), desdePortal = pedido === 'peya';
     await irPaso(desdePortal ? 'ventas' : PASOS.includes(pedido) ? pedido : PASOS.find(k => e[k][0] === false) || 'resultado');

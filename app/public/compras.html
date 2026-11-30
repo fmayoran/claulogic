@@ -358,7 +358,7 @@ function verCompra() {
 // compra, y a pagarla con la orden de pago ya armada.
 async function verFinanzas() {
   const recibida = compra.estado === 'recibida';
-  $('#vFin').hidden = !recibida || !yo.puede.finanzas; $('#vSinFin').hidden = !recibida || yo.puede.finanzas;
+  $('#vFin').hidden = !recibida || !yo.puede.fin_proveedores; $('#vSinFin').hidden = !recibida || yo.puede.fin_proveedores;
   if ($('#vFin').hidden) return;
   const { comprobantes } = await api(`fin/compras/${compra.id}/comprobantes`);
   const ESTADO = { borrador: ['borrador', 'aviso'], registrado: ['registrado', 'ok'], anulado: ['anulado', ''] };

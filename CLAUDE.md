@@ -184,6 +184,14 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   rechaza: falla cerrado. Desde psql no se verifica.
 - Permiso por ruta en `app/auth.js` (`POLITICA`): una ruta que modifica y no está en la lista exige
   `catalogo`. Una ruta nueva arranca cerrada.
+- **Finanzas en partes** (pedido de Fer, 30/11/2026; migración 20261185): además de `finanzas` (todo), `org.usuario.fin_ingresos_ver`
+  (ve el proceso de ingresos sin ejecutarlo) y `fin_proveedores` (facturas de proveedor, órdenes de pago y cuenta corriente), con sus
+  casillas en Usuarios. `parteFinanzas` en `auth.js` abre a cada parte sólo sus rutas (`FIN_PROVEEDORES`, `FIN_INGRESOS_LECTURA`, ésta sólo
+  GET y la conciliación sólo con `lado=ingresos`) y el pedido corre como finanzas; quien sólo ve ingresos tampoco trae ni importa ventas
+  aunque sea operador del local. En la base, `org.exigir_finanzas_proveedores()` en comprobantes y órdenes de pago, y
+  `fin.movimiento_tes_firma` deja a `fin_proveedores` asentar sólo movimientos de una orden de pago en una caja. En el navegador,
+  `puede.fin_ingresos` y `puede.fin_proveedores`; Ingresos en modo consulta (`body.solo-ver`: aviso y sin botones de acción) y el pago
+  rápido ofrece sólo cajas.
 - Entrada con **usuario y clave** (scrypt N=2^15, ojo con la RAM antes de subirlo). Cookie HttpOnly,
   SameSite=Lax, en la base sólo el sha256 del token. Las mutaciones exigen `application/json` (CSRF).
   12 h de inactividad, 7 días como máximo. Al quinto fallo, 15 min de bloqueo; además, freno por IP.

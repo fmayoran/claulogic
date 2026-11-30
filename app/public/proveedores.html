@@ -132,7 +132,7 @@ const f = $('#f');
 const CAMPOS = ['nombre', 'razon_social', 'cuit', 'contacto', 'telefono', 'email', 'notas', 'condicion_iva', 'plazo_pago_dias', 'cbu', 'alias', 'banco', 'titular'];
 const IVA = { responsable_inscripto: 'Responsable inscripto', monotributo: 'Monotributo', exento: 'Exento', no_categorizado: 'No categorizado' };
 const cuitFmt = c => c && c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c || '';
-const fin = () => yo && yo.puede.finanzas;
+const fin = () => yo && yo.puede.fin_proveedores;
 const cero = v => v == null || /^-?0+(\.0+)?$/.test(String(v));
 
 async function cargar() {

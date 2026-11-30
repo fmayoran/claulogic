@@ -191,9 +191,9 @@ const OCULTAS = [['compras.html', 'Compras', 'Abastecimiento'], ['comprobantes.h
 const PROCESOS = ['ingresos.html', 'abastecimiento.html', 'egresos.html', 'operaciones-tesoreria.html'];
 // Secciones que sólo tienen sentido con cierto permiso. El servidor lo exige igual; esto es para
 // no mostrar puertas que no abren.
-const PERMISO_SECCION = { 'ingresos.html': 'finanzas', 'cuentas-pagar.html': 'finanzas', 'abastecimiento.html': 'catalogo', 'medios-pago.html': 'finanzas', 'almacenes.html': 'gestionar', 'unidades.html': 'catalogo', 'categorias.html': 'catalogo', 'usuarios.html': 'admin',
+const PERMISO_SECCION = { 'ingresos.html': 'fin_ingresos', 'cuentas-pagar.html': 'fin_proveedores', 'abastecimiento.html': 'catalogo', 'medios-pago.html': 'finanzas', 'almacenes.html': 'gestionar', 'unidades.html': 'catalogo', 'categorias.html': 'catalogo', 'usuarios.html': 'admin',
   'sedes.html': 'admin', 'organizacion.html': 'admin', 'unidades-productivas.html': 'gestionar',
-  'comprobantes.html': 'finanzas', 'pagos-sin-factura.html': 'finanzas', 'exportaciones.html': 'finanzas', 'tablero-compras.html': 'finanzas', 'cuenta-corriente.html': 'finanzas', 'ordenes-pago.html': 'finanzas',
+  'comprobantes.html': 'fin_proveedores', 'pagos-sin-factura.html': 'finanzas', 'exportaciones.html': 'finanzas', 'tablero-compras.html': 'finanzas', 'cuenta-corriente.html': 'fin_proveedores', 'ordenes-pago.html': 'fin_proveedores',
   'tesoreria.html': 'finanzas', 'operaciones-tesoreria.html': 'finanzas', 'cuentas.html': 'finanzas', 'egresos.html': 'finanzas', 'cheques.html': 'finanzas', 'conciliacion.html': 'finanzas', 'resultados.html': 'finanzas', 'rubros.html': 'finanzas', 'colaboradores.html': 'finanzas', 'legajos.html': 'finanzas' };
 const ICONOS = {
   panel: '<path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/>',
@@ -292,7 +292,7 @@ function navegacion() {
     // El tablero: encargados (sus sedes) y finanzas (todas, con el flujo de caja).
     if (!u.puede.gestionar && !u.puede.finanzas) $$('a[href="tablero.html"]').forEach(a => a.remove());
     // Las compras son del centro: quien sólo tiene rol en locales no las ve.
-    if (!u.es_admin && !u.finanzas && !u.roles.some(r => r.tipo === 'centro')) $$('a[href="compras.html"]').forEach(a => a.remove());
+    if (!u.es_admin && !u.puede.fin_proveedores && !u.roles.some(r => r.tipo === 'centro')) $$('a[href="compras.html"]').forEach(a => a.remove());
     $$('.grupo').forEach(g => { if (!g.querySelector('a')) g.remove(); });
     // Barra del celular según quién entra (Fer, 14/11/2026: no encontraba los tableros): quien mira tableros o lleva procesos
     // (finanzas, encargados) tiene Inicio, Tableros, Escanear, Procesos y Más; el resto, Stock y Productos como siempre.
@@ -359,7 +359,7 @@ const cargarSesion = () => _sesion ||= api('sesion');
 function describirRoles(u) {
   if (u.es_admin) return 'Administrador';
   const R = { encargado: 'encargado', operador: 'operador', consulta: 'consulta' };
-  return [u.finanzas ? 'Finanzas' : null, ...u.roles.map(r => `${r.sede}: ${R[r.rol]}`)].filter(Boolean).join(' · ') || 'Sin sedes asignadas';
+  return [u.finanzas ? 'Finanzas' : null, !u.finanzas && u.fin_ingresos_ver ? 'Ve ingresos' : null, !u.finanzas && u.fin_proveedores ? 'Proveedores y pagos' : null, ...u.roles.map(r => `${r.sede}: ${R[r.rol]}`)].filter(Boolean).join(' · ') || 'Sin sedes asignadas';
 }
 async function salir() {
   await api('sesion/salir', { method: 'POST' }).catch(() => {});
@@ -628,7 +628,9 @@ async function pagarComprobante({ proveedor_id, comprobante_id, cuenta, importe,
   }
 }
 // Se paga desde una cuenta de la sociedad del comprobante o del grupo (la caja mayor): lo controla también la base.
-const cuentasParaPagar = (cuentas, sociedad) => cuentas.filter(c => c.activa && (c.tipo === 'banco' || c.tipo === 'caja') && (!c.sociedad_id || c.sociedad_id === sociedad));
+// Con "Proveedores y pagos" sin finanzas completo (30/11/2026), sólo las cajas: la base rechaza pagar desde un banco.
+const cuentasParaPagar = (cuentas, sociedad) => cuentas.filter(c => c.activa && (c.tipo === 'caja' || (c.tipo === 'banco' && (!sesion || sesion.puede.finanzas)))
+  && (!c.sociedad_id || c.sociedad_id === sociedad));
 async function pagoRapido({ proveedor_id, comprobante_id, pendiente, nro, alPagar }) {
   const [{ cuentas }, { comprobante: cp }, { proveedores: provs }] = await Promise.all([api('fin/cuentas'), api('fin/comprobantes/' + comprobante_id),
     api('proveedores?inactivos=1').catch(() => ({ proveedores: [] }))]);

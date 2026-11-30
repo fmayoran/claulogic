@@ -57,6 +57,10 @@
     <h3>Acceso por sede</h3>
     <label class="check"><input type="checkbox" name="es_admin"> Administrador (todo, en todas las sedes)</label>
     <label class="check"><input type="checkbox" name="finanzas"> Finanzas (proceso de ingresos, tesorería y conciliación, proveedores y pagos, colaboradores, estado de resultados: toda la plata del grupo)</label>
+    <div id="finParcial" style="margin-left:26px">
+      <label class="check"><input type="checkbox" name="fin_ingresos_ver"> Ver el proceso de ingresos (sin ejecutarlo: no trae ventas, no rinde ni concilia)</label>
+      <label class="check"><input type="checkbox" name="fin_proveedores"> Proveedores y pagos (facturas de proveedor, órdenes de pago desde las cajas, cuenta corriente)</label>
+    </div>
     <div class="roles" id="roles"></div>
     <label class="check" id="activoWrap" style="margin-top:14px"><input type="checkbox" name="activo" checked> Activo</label>
     <div id="extra" hidden>
@@ -100,7 +104,7 @@ const f = $('#f');
 
 function acceso(u) {
   if (u.es_admin) return 'Administrador';
-  return [u.finanzas ? 'Finanzas' : null,
+  return [u.finanzas ? 'Finanzas' : null, u.fin_ingresos_ver ? 'Ve ingresos' : null, u.fin_proveedores ? 'Proveedores y pagos' : null,
           ...u.roles.map(r => `${(sedes.find(s => s.id === r.sede_id) || {}).nombre || '?'}: ${ROL[r.rol].toLowerCase()}`)].filter(Boolean).join(' · ');
 }
 function estados(u) {
@@ -160,7 +164,8 @@ function abrir(u = null) {
   $('#titulo').textContent = u ? u.nombre : 'Nuevo usuario';
   f.usuario.disabled = !!u; $('#ayudaUsuario').hidden = !!u;
   $('#activoWrap').hidden = !u; $('#extra').hidden = !u;
-  if (u) { f.nombre.value = u.nombre; f.usuario.value = u.usuario; f.es_admin.checked = u.es_admin; f.activo.checked = u.activo; f.finanzas.checked = u.finanzas; }
+  if (u) { f.nombre.value = u.nombre; f.usuario.value = u.usuario; f.es_admin.checked = u.es_admin; f.activo.checked = u.activo; f.finanzas.checked = u.finanzas; f.fin_ingresos_ver.checked = !!u.fin_ingresos_ver; f.fin_proveedores.checked = !!u.fin_proveedores; }
+  parcial();
   pintarRoles(u); f.es_admin.onchange();
   $('#desbloquear').hidden = !(u && (u.bloqueado || u.pin_inhabilitado));
   $('#quitarPin').hidden = !(u && u.tiene_pin);
@@ -173,12 +178,16 @@ function mostrarClave(nombre, clave) {
   $('#dlgClave').showModal();
 }
 
+// Las partes de finanzas sólo tienen sentido sin finanzas completo.
+function parcial() { $('#finParcial').hidden = f.finanzas.checked || f.es_admin.checked; }
+f.finanzas.addEventListener('change', parcial); f.es_admin.addEventListener('change', parcial);
 $('#nuevo').onclick = () => abrir();
 $('#cerrar').onclick = () => $('#dlg').close();
 f.onsubmit = async e => {
   e.preventDefault();
   const roles = f.es_admin.checked ? [] : $$('#roles select').filter(s => s.value).map(s => ({ sede_id: s.dataset.sede, rol: s.value }));
   const body = { nombre: f.nombre.value, usuario: f.usuario.value, es_admin: f.es_admin.checked, finanzas: f.finanzas.checked,
+                 fin_ingresos_ver: f.fin_ingresos_ver.checked, fin_proveedores: f.fin_proveedores.checked,
                  activo: actual ? f.activo.checked : true, roles };
   if (actual && actual.activo && !body.activo && !confirm(`¿Desactivar a ${actual.nombre}? Sale en el momento de todas sus sesiones.`)) return;
   $('#guardar').disabled = true;

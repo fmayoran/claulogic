@@ -308,6 +308,11 @@ function atajos() {
   if (u.puede.catalogo) xs.push(ir('Necesito comprar', 'abastecimiento.html#lista'), ir('Llegó mercadería', 'abastecimiento.html#nuevo/llegada'));
   if (u.puede.finanzas) xs.push(ir('Cargar factura', 'comprobantes.html'), ir('Proceso de ingresos', 'ingresos.html'),
     ir('Conciliar egresos', 'egresos.html'), ir('Operaciones de tesorería', 'operaciones-tesoreria.html'));
+  else {
+    // Finanzas en partes (30/11/2026).
+    if (u.puede.fin_proveedores) xs.push(ir('Cargar factura', 'comprobantes.html'), ir('Proveedores', 'proveedores.html'));
+    if (u.puede.fin_ingresos) xs.push(ir('Proceso de ingresos', 'ingresos.html'));
+  }
   return xs;
 }
 async function cargar() {
