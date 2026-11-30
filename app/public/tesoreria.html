@@ -338,6 +338,18 @@ const filialDe = c => c.sociedad_id || SIN;
 // Lo por acreditar de una sociedad: sus cuentas de cobro (las usan los stores de la sociedad).
 const acreditarDe = (todas, id) => todas.filter(c => c.tipo === 'cobranza' && filialDe(c) === id);
 const disponiblesDe = cs => cs.filter(c => ['banco', 'caja'].includes(c.tipo) && !c.punto_venta);
+// De lo que hay en estas cuentas "a acreditar", lo que pasó por otro procesador (por su portal): procesador con que se cargó →
+// procesador que lo deposita, con el importe.
+function otroProc(cs) {
+  const ids = new Set(cs.map(c => c.id)), out = new Map();
+  for (const r of (datos && datos.pa) || []) {
+    if (!r.procesador_carga || r.procesador_carga_id === r.procesador_id || !ids.has(r.cuenta_id)) continue;
+    const k = r.procesador_carga + '|' + r.procesador, x = out.get(k) || { desde: r.procesador_carga, hacia: r.procesador, importe: 0n };
+    x.importe += centavos(r.importe); out.set(k, x);
+  }
+  for (const x of out.values()) x.importe = deCentavos(x.importe);
+  return out;
+}
 
 // ── Período ──
 const DIAS_SEM = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
@@ -435,7 +447,8 @@ function pintarHoy() {
   };
   $('#hoyCuentas').replaceChildren(...[
     bloque('Disponible', disponibles.filter(c => !cero(c.saldo) || c.procesador_deposita), c => [c.tipo === 'banco' ? 'Banco' : 'Caja', c.procesador_deposita && `deposita ${c.procesador_deposita}`, tagSinConc(c)]),
-    bloque('Por acreditar', aAcreditar.filter(c => !cero(c.saldo)), c => [c.procesador_pendiente ? `de ${c.procesador_pendiente}` : 'Cobranza']),
+    bloque('Por acreditar', aAcreditar.filter(c => !cero(c.saldo)), c => [c.procesador_pendiente ? `de ${c.procesador_pendiente}` : 'Cobranza',
+      ...[...otroProc([c])].map(([, x]) => `${pesos(x.importe)} los deposita ${x.hacia} (cargado como ${x.desde})`)]),
     bloque('Efectivo en los locales', efectivoPV.filter(c => !cero(c.saldo)), c => [c.punto_venta ? `a rendir de ${c.punto_venta}` : 'Efectivo']),
   ].filter(Boolean));
 
@@ -456,6 +469,12 @@ function pintarHoy() {
   // tiene el mismo color en los dos gráficos (mismo orden; desde el sexto, "Otros").
   const MAX_P = 6, porProc = new Map();
   for (const c of aAcreditar) { const k = c.procesador_pendiente || c.nombre; porProc.set(k, (porProc.get(k) || 0) + n(c.saldo)); }
+  // Lo que el sistema de venta cargó con un procesador y pasó por otro (su portal lo dice: "Pago24 Acepto" se carga en Fudo como
+  // Pago24) está en el "a acreditar" del primero, pero va en la dona con el que lo va a depositar.
+  for (const [, x] of otroProc(aAcreditar)) {
+    porProc.set(x.desde, (porProc.get(x.desde) || 0) - n(x.importe));
+    porProc.set(x.hacia, (porProc.get(x.hacia) || 0) + n(x.importe));
+  }
   const EFE = 'Efectivo a rendir', efeTot = efectivoPV.reduce((t, c) => t + Math.max(0, n(c.saldo)), 0);
   if (efeTot > 0) porProc.set(EFE, efeTot);
   const enPlan = new Map();

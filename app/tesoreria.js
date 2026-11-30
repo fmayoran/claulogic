@@ -94,15 +94,21 @@ async function liquidacionesEsperadas(pagos) {
 
 r.get('/fin/tesoreria/por-acreditar', h(async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT pr.id AS procesador_id, pr.nombre AS procesador, pr.cuenta_id, i.id AS integracion_id, i.nombre AS punto_venta, i.sede_id,
+    `SELECT COALESCE(po.id, pr.id) AS procesador_id, COALESCE(po.nombre, pr.nombre) AS procesador, pr.cuenta_id, pr.id AS procesador_carga_id,
+            pr.nombre AS procesador_carga, i.id AS integracion_id, i.nombre AS punto_venta, i.sede_id,
             (SELECT s.sociedad_id FROM org.sede s WHERE s.id = i.sede_id) AS sociedad_id,
             COUNT(*)::int AS pagos, SUM(CASE WHEN p.costos IS NOT NULL THEN p.neto ELSE p.importe END)::text AS importe, to_char(MIN(t.dia), 'YYYY-MM-DD') AS desde,
             COUNT(*) FILTER (WHERE p.lote_id IS NOT NULL)::int AS en_lote
        FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.integracion i ON i.id = t.integracion_id
        JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id JOIN fin.procesador pr ON pr.id = mp.procesador_id
+       -- El procesador por el que pasó según su portal (lo de "Pago24 Acepto" se carga en Fudo como Pago24): la plata está en el
+       -- "a acreditar" del procesador con que se cargó (cuenta_id), pero llega a la cuenta del otro.
+       LEFT JOIN fin.operacion_portal o ON o.ticket_pago_id = p.id
+             AND (o.procesador_id = pr.id OR (SELECT x.cobros_de FROM fin.procesador x WHERE x.id = o.procesador_id) = pr.id)
+       LEFT JOIN fin.procesador po ON po.id = o.procesador_id
       WHERE p.cobro_id IS NOT NULL AND NOT p.anulado AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
         AND (p.lote_id IS NULL OR EXISTS (SELECT 1 FROM fin.lote l WHERE l.id = p.lote_id AND l.movimiento_id IS NULL))
-      GROUP BY pr.id, pr.nombre, pr.cuenta_id, i.id, i.nombre ORDER BY pr.nombre, i.nombre`);
+      GROUP BY 1, 2, 3, 4, 5, i.id, i.nombre ORDER BY 2, i.nombre`);
   // Las semanas de PedidosYa ya liquidadas: lo que va a llegar es lo de la liquidación, no el neto por pedido.
   const { rows: enLiq } = await pool.query(
     `SELECT p.id AS pago_id, p.lote_id, p.importe::text, p.neto::text, i.sede_id, i.id AS integracion_id, mp.procesador_id
@@ -142,7 +148,7 @@ async function porCobrar({ porSede = false, detalle = false } = {}) {
   const [{ rows: [{ hoy }] }, { rows: pagos }, { rows: demoras }, { rows: procs }, { rows: exts }] = await Promise.all([
     pool.query(`SELECT to_char(current_date, 'YYYY-MM-DD') AS hoy`),
     pool.query(
-      `SELECT pr.id AS procesador_id, pr.nombre AS procesador, pr.marca, COALESCE(po.cuenta_acredita_id, pr.cuenta_acredita_id) AS cuenta_acredita_id, i.nombre AS punto_venta, i.sede_id,
+      `SELECT COALESCE(po.id, pr.id) AS procesador_id, COALESCE(po.nombre, pr.nombre) AS procesador, pr.id AS procesador_carga, pr.marca, COALESCE(po.cuenta_acredita_id, pr.cuenta_acredita_id) AS cuenta_acredita_id, i.nombre AS punto_venta, i.sede_id,
               (SELECT s.sociedad_id FROM org.sede s WHERE s.id = i.sede_id) AS sociedad_id, COALESCE(o.tipo_operacion, mp.tipo_operacion) AS tipo_operacion, to_char(t.dia, 'YYYY-MM-DD') AS dia,
               to_char(o.liquida_el, 'YYYY-MM-DD') AS op_liquida, o.neto::text AS op_neto,
               p.importe::text, p.neto::text, to_char(COALESCE(l.fecha, p.liquida_el), 'YYYY-MM-DD') AS liquida_el, l.id IS NOT NULL AS en_lote,
@@ -202,8 +208,9 @@ async function porCobrar({ porSede = false, detalle = false } = {}) {
     if (p.liquida_el && p.neto != null) { fecha = p.liquida_el; neto = centavos(p.neto); fuente = 'informado'; }
     else if (p.op_liquida && p.op_neto != null) { fecha = p.op_liquida; neto = centavos(p.op_neto); fuente = 'informado'; }
     else {
-      const dm = demora.get(p.procesador_id + '|' + p.tipo_operacion) || demora.get(p.procesador_id + '|');
-      const cp = costo.get(p.procesador_id + '|' + p.tipo_operacion) ?? costo.get(p.procesador_id + '|') ?? null;
+      // La demora y el costo, de la historia del procesador con que se cargó el cobro.
+      const dm = demora.get(p.procesador_carga + '|' + p.tipo_operacion) || demora.get(p.procesador_carga + '|');
+      const cp = costo.get(p.procesador_carga + '|' + p.tipo_operacion) ?? costo.get(p.procesador_carga + '|') ?? null;
       // PedidosYa liquida por semana (lunes a domingo) y procesa el pago el viernes de la semana siguiente a la próxima (12 días
       // después del domingo); el banco puede tardar hasta 72 h hábiles (portal de CORTAFUEGO, 08/11/2026: 26/10 al 01/11 → 13/11).
       const peya = p.marca === 'pedidosya' && !p.liquida_el;

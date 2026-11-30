@@ -978,7 +978,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   los procesadores de la cuenta, si no cualquier medio de la sociedad pero sólo dentro de la venta). Con eso: lo por acreditar sale
   **informado** (fecha y neto del portal) y en la cuenta del procesador del portal (los "Pago 24 Débito" de Acepto van a PAGO 24 ACEPTO);
   "para revisar" cuenta desde la fecha de liquidación informada y en esa cuenta; la conciliación automática parea la línea con su venta
-  por el número de operación (y ninguna otra venta con esa línea); y `aprobada_en` de la línea toma la hora de la operación. Se trae sola
+  por el número de operación (y ninguna otra venta con esa línea); y `aprobada_en` de la línea toma la hora de la operación. La plata sigue en el "a acreditar" del procesador con que se cargó (BLUE), pero `porCobrar` y `/fin/tesoreria/por-acreditar` lo atribuyen al del portal (`procesador_carga` = el de la carga), y el tablero de tesorería lo muestra con ése en la dona de por acreditar y en cuándo entra; en la lista de cuentas, la de BLUE dice cuánto deposita Acepto (30/11/2026). Se trae sola
   con "Traer del portal" (la última semana del rango; si falla, el extracto igual se concilia) o a mano en el paso 3 de Ingresos,
   botón **Operaciones** de la tarjeta de la cuenta (`GET|POST /fin/procesadores/:id/operaciones`): cada operación con su forma de pago,
   cargos, neto, cuándo acredita y la venta, marcando las cargadas con otro medio o tipo (QR y transferencia cuentan igual) y las que no
