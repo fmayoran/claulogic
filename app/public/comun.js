@@ -194,7 +194,7 @@ const PROCESOS = ['ingresos.html', 'abastecimiento.html', 'egresos.html', 'opera
 const PERMISO_SECCION = { 'ingresos.html': 'fin_ingresos', 'cuentas-pagar.html': 'fin_proveedores', 'abastecimiento.html': 'catalogo', 'medios-pago.html': 'finanzas', 'almacenes.html': 'gestionar', 'unidades.html': 'catalogo', 'categorias.html': 'catalogo', 'usuarios.html': 'admin',
   'sedes.html': 'admin', 'organizacion.html': 'admin', 'unidades-productivas.html': 'gestionar',
   'comprobantes.html': 'fin_proveedores', 'pagos-sin-factura.html': 'finanzas', 'exportaciones.html': 'finanzas', 'tablero-compras.html': 'finanzas', 'cuenta-corriente.html': 'fin_proveedores', 'ordenes-pago.html': 'fin_proveedores',
-  'tesoreria.html': 'finanzas', 'operaciones-tesoreria.html': 'finanzas', 'cuentas.html': 'finanzas', 'egresos.html': 'finanzas', 'cheques.html': 'finanzas', 'conciliacion.html': 'finanzas', 'resultados.html': 'finanzas', 'rubros.html': 'finanzas', 'colaboradores.html': 'finanzas', 'legajos.html': 'finanzas' };
+  'tesoreria.html': 'fin_ingresos', 'operaciones-tesoreria.html': 'finanzas', 'cuentas.html': 'finanzas', 'egresos.html': 'finanzas', 'cheques.html': 'finanzas', 'conciliacion.html': 'finanzas', 'resultados.html': 'finanzas', 'rubros.html': 'finanzas', 'colaboradores.html': 'finanzas', 'legajos.html': 'finanzas' };
 const ICONOS = {
   panel: '<path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/>',
   stock: '<path d="M3 8l9-4 9 4-9 4-9-4z"/><path d="M3 12l9 4 9-4"/><path d="M3 16l9 4 9-4"/>',

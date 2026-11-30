@@ -185,7 +185,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
 - Permiso por ruta en `app/auth.js` (`POLITICA`): una ruta que modifica y no está en la lista exige
   `catalogo`. Una ruta nueva arranca cerrada.
 - **Finanzas en partes** (pedido de Fer, 30/11/2026; migración 20261185): además de `finanzas` (todo), `org.usuario.fin_ingresos_ver`
-  (ve el proceso de ingresos sin ejecutarlo) y `fin_proveedores` (facturas de proveedor, órdenes de pago y cuenta corriente), con sus
+  (ve el proceso de ingresos con sus datos, el tablero de tesorería y la jornada de Inicio, sin ejecutar nada: todas las lecturas de `/pos/` y las de tesorería corren como finanzas) y `fin_proveedores` (facturas de proveedor, órdenes de pago y cuenta corriente), con sus
   casillas en Usuarios. `parteFinanzas` en `auth.js` abre a cada parte sólo sus rutas (`FIN_PROVEEDORES`, `FIN_INGRESOS_LECTURA`, ésta sólo
   GET y la conciliación sólo con `lado=ingresos`) y el pedido corre como finanzas; quien sólo ve ingresos tampoco trae ni importa ventas
   aunque sea operador del local. En la base, `org.exigir_finanzas_proveedores()` en comprobantes y órdenes de pago, y

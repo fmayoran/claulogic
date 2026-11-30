@@ -300,7 +300,9 @@ const SOLO_ADMIN_LECTURA = /^\/(usuarios|dispositivos|accesos)(\/|$)/;
 //   · ingresos (sólo ver): lo que lee el proceso de ingresos, únicamente con GET.
 const FIN_PROVEEDORES = /^\/(fin\/(comprobantes|ordenes-pago|cuenta-corriente|pendientes|facturas|sociedad-sugerida|proveedores\/resumen|compras|cuentas-por-pagar)(\/|$)|abastecimiento\/[^/]+\/comprobante$)/;
 const FIN_PROVEEDORES_LECTURA = /^\/fin\/(cuentas|rubros|cheques|pagos-sin-factura|procesadores)$/;
-const FIN_INGRESOS_LECTURA = /^\/(fin\/(procesadores\/resumen|procesadores\/[^/]+\/operaciones|conciliacion|tesoreria\/por-cobrar|cuentas|liquidaciones|rubros)|pos\/peya\/pendientes|pos\/ventas\/pagos\/[^/]+\/medios)$/;
+// Ver ingresos y el tablero de tesorería (Fer, 30/11/2026: controlar que todo se ejecutó y avisar si algo falla): sus lecturas de
+// finanzas, y todas las de ventas (/pos/, que sin finanzas recortan importes o se niegan, como el cierre).
+const FIN_INGRESOS_LECTURA = /^\/(fin\/(procesadores\/resumen|procesadores\/[^/]+\/operaciones|conciliacion(\/(ingresos-libres|medios-para\/[^/]+))?|tesoreria\/[a-z-]+(\/movimientos)?|cuentas(\/[^/]+\/(movimientos|cuadre|sin-conciliar))?|liquidaciones|rubros)|pos\/.+)$/;
 function parteFinanzas(req) {
   const u = req.usuario, lee = req.method === 'GET' || req.method === 'HEAD';
   if (u.fin_proveedores && (FIN_PROVEEDORES.test(req.path) || (lee && FIN_PROVEEDORES_LECTURA.test(req.path)))) return 'proveedores';
@@ -333,12 +335,12 @@ const exigirSesion = h(async (req, res, next) => {
     const permiso = permisoDe(req);
     // Con una parte de finanzas, la ruta de esa parte corre como finanzas (los handlers que lo vuelven a preguntar lo ven así);
     // fuera de su parte, el mismo rechazo de siempre. Ver el proceso de ingresos sin ejecutarlo: lo demás de ingresos dice por qué.
-    const parte = permiso === 'finanzas' && !puede(s, 'finanzas') ? parteFinanzas(req) : null;
+    const parte = (permiso === 'finanzas' || (permiso === 'ver' && /^\/pos\//.test(req.path))) && !puede(s, 'finanzas') ? parteFinanzas(req) : null;
     if (parte) req.usuario = { ...s, finanzas: true, finanzas_parte: parte };
     // Traer o importar las ventas es de quien opera en el local, pero es el paso 1 del proceso: quien sólo lo ve, tampoco.
     else if (s.fin_ingresos_ver && !s.finanzas && !s.es_admin && !['GET', 'HEAD'].includes(req.method)
              && (permiso === 'finanzas' || /^\/pos\/integraciones\/[^/]+\/(sincronizar|importar|correr|sin-ventas)$/.test(req.path)))
-      throw new ErrorUsuario('Tu usuario puede ver el proceso de ingresos, pero no ejecutarlo.', 403);
+      throw new ErrorUsuario('Tu usuario puede ver el proceso de ingresos y la tesorería, pero no ejecutar acciones: avisale al administrador.', 403);
     else exigir(req, permiso);
   }
   contexto.run({ usuario: s.usuario }, next);

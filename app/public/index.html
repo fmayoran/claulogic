@@ -319,8 +319,8 @@ async function cargar() {
   const u = usuario;
   alertas.length = 0; alDia.length = 0;
   const [cierre, procs] = await Promise.all([
-    u.puede.finanzas ? api('pos/cierre?dias=14') : null,
-    u.puede.finanzas ? api('fin/procesadores/resumen').catch(() => ({ procesadores: [] })) : null,
+    u.puede.fin_ingresos ? api('pos/cierre?dias=14') : null,
+    u.puede.fin_ingresos ? api('fin/procesadores/resumen').catch(() => ({ procesadores: [] })) : null,
     abastecimiento(u).catch(e => alertas.push({ nivel: 'mal', n: '!', titulo: 'No se pudo consultar abastecimiento', detalle: e.message, href: 'abastecimiento.html' })),
     almacen().catch(e => alertas.push({ nivel: 'mal', n: '!', titulo: 'No se pudo consultar el almacén', detalle: e.message, href: 'stock.html' })),
   ]);
@@ -393,7 +393,7 @@ async function indicadores(u) {
   };
 
   const partes = [ventas()];
-  if (u.puede.finanzas) partes.push(tesoreria());
+  if (u.puede.fin_ingresos) partes.push(tesoreria());
   if (u.puede.gestionar || u.puede.finanzas) partes.push(foodCost());
   if (u.puede.finanzas) partes.push(resultado());
   const tarjetas = (await Promise.allSettled(partes)).filter(x => x.status === 'fulfilled' && x.value).map(x => x.value);
