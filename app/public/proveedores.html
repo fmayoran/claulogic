@@ -161,18 +161,21 @@ function pintar() {
         el('span', { className: 'pie' + (sinCuit ? ' aviso' : ''), textContent: sinCuit ? 'completalos para las facturas A' : 'todos completos' })));
     $('#cifras').hidden = false;
   }
-  // Sin condición IVA ni contacto en la grilla (Fer, 30/11/2026): están en la ficha.
-  const cols = ['Proveedor', ...(fin() ? ['Último comprobante', 'Comprado 30 días', 'Saldo'] : []), ''];
-  $('#cab').replaceChildren(el('tr', {}, ...cols.map((t, i) => el('th', { className: fin() && (i === 2 || i === 3) ? 'num' : '', textContent: t }))));
+  // Proveedor, alias, saldo, si está vencido y las acciones (Fer, 30/11/2026); condición IVA, contacto, último comprobante y lo
+  // comprado en 30 días están en la ficha.
+  const cols = ['Proveedor', 'Alias', ...(fin() ? ['Saldo', 'Estado'] : []), ''];
+  $('#cab').replaceChildren(el('tr', {}, ...cols.map((t, i) => el('th', { className: fin() && i === 2 ? 'num' : '', textContent: t }))));
   filas($('#lista'), xs, p => {
     const r = rs(p.id), venc = centavos(r.vencido || '0') > 0n;
     const tr = el('tr', { className: 'ir' + (p.activo ? '' : ' inactivo') },
       el('td', { className: 'prov' }, el('b', { textContent: p.nombre }), el('span', { className: 'cuit' },
         p.razon_social && p.razon_social.toLowerCase() !== p.nombre.toLowerCase() ? p.razon_social + ' · ' : '',
         p.cuit ? 'CUIT ' + cuitFmt(p.cuit) : el('span', { className: 'tag aviso', textContent: 'Sin CUIT' }))),
-      ...(fin() ? [td(r.ultimo ? fecha(r.ultimo) : '—'), td(centavos(r.comprado_30 || '0') ? pesos(r.comprado_30) : '—', 'num'),
-        el('td', { className: 'num' }, centavos(r.saldo || '0') ? pesos(r.saldo) : '—', venc ? el('span', { className: 'tag mal', style: 'margin-left:6px', textContent: 'vencido' }) : '')] : []),
+      td(p.alias || '—'),
+      ...(fin() ? [td(centavos(r.saldo || '0') ? pesos(r.saldo) : '—', 'num'),
+        el('td', {}, venc ? el('span', { className: 'tag mal', textContent: 'vencido' }) : '')] : []),
       el('td', { className: 'acc' },
+        fin() ? el('button', { type: 'button', className: 'chico', textContent: 'Cargar factura', onclick: e => { e.stopPropagation(); location.href = 'comprobantes.html?proveedor=' + p.id; } }) : '',
         el('button', { type: 'button', className: 'chico', textContent: 'Editar', onclick: e => { e.stopPropagation(); editar(p); } }),
         el('button', { type: 'button', className: 'chico', textContent: 'Ver', onclick: e => { e.stopPropagation(); location.hash = 'p/' + p.id; } })));
     tr.onclick = () => { location.hash = 'p/' + p.id; };
