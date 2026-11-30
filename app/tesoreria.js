@@ -136,6 +136,11 @@ const INMEDIATOS = ['qr', 'transferencia', 'online', 'otro'];
 // (`cobros_de`; 29/11/2026: lo cobrado por "Pago24 Acepto" se carga en Fudo como Pago24).
 const PROCS_CUENTA = `(SELECT x.id FROM fin.procesador x WHERE x.cuenta_acredita_id = $1::uuid
                        UNION SELECT x.cobros_de FROM fin.procesador x WHERE x.cuenta_acredita_id = $1::uuid AND x.cobros_de IS NOT NULL)`;
+// Un cobro cuya operación del portal es de un procesador que deposita en otra cuenta (lo de "Pago24 Acepto" cargado en Fudo como
+// Pago24) no se parea con una línea de la cuenta del parámetro n, aunque coincida el importe (30/11/2026: una transferencia del
+// 29/11 en la 210973 tomó el crédito de Acepto #2625 del mismo importe).
+const SIN_OP_AJENA = n => `NOT EXISTS (SELECT 1 FROM fin.operacion_portal oa JOIN fin.procesador xa ON xa.id = oa.procesador_id
+                 WHERE oa.ticket_pago_id = p.id AND xa.cuenta_acredita_id IS DISTINCT FROM $` + n + `::uuid)`;
 // Mercado Pago: un QR (o un cobro online, o un crédito en el Point) puede pagarse con una tarjeta de crédito cargada en la app, y
 // entonces Mercado Pago lo libera a plazo, no en el momento (pedido de Fer, 18/11/2026: en SORELLE se liberaron QR hasta 10 días
 // después, y tres que se dieron por perdidos llegaron después). Esos cobros esperan 12 días antes de pasar a "para revisar".
@@ -1732,8 +1737,8 @@ async function conciliarAutomatica(req, cuenta) {
           AND p.liquida_el IS NULL AND p.lote_id IS NULL
           -- PedidosYa deposita la liquidación de varios días junta: sus pedidos no se parean uno a uno (un ingreso cualquiera del
           -- mismo importe que un pedido se tomaría por él).
-          AND pr.marca <> 'pedidosya'
-        ORDER BY t.dia, t.cerrado_en FOR UPDATE OF p`, [deCuenta.map(x => x.id)]);
+          AND pr.marca <> 'pedidosya' AND ${SIN_OP_AJENA(2)}
+        ORDER BY t.dia, t.cerrado_en FOR UPDATE OF p`, [deCuenta.map(x => x.id), cuenta]);
     const libres = new Set(pagos.map(p => p.id));
     // Operación del procesador -> pago de la venta, con lo acreditado antes (para atar costos que llegan después).
     const { rows: previos } = await c.query(
@@ -1877,7 +1882,7 @@ const OTRO_POR_FECHA_SQL = `
      AND (opr.cuenta_acredita_id = $1::uuid
           OR EXISTS (SELECT 1 FROM fin.extracto_linea x WHERE x.cuenta_id = opr.cuenta_acredita_id AND x.fecha >= t.dia + 1))
      AND NOT p.anulado AND t.estado = 'cerrado' AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
-     AND p.liquida_el IS NULL AND p.lote_id IS NULL
+     AND p.liquida_el IS NULL AND p.lote_id IS NULL AND ${SIN_OP_AJENA(1)}
      AND i.id IN (SELECT pm.integracion_id FROM pos.medio pm JOIN fin.medio_pago pmp ON pmp.id = pm.medio_pago_id JOIN fin.procesador pp ON pp.id = pmp.procesador_id
                    WHERE pp.cuenta_acredita_id = $1::uuid)`;
 const DIAS_OTRO_POR_FECHA = 7;
@@ -1962,7 +1967,7 @@ async function sugerenciasProcesador(cuenta) {
                   JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
                  WHERE mp.procesador_id IN (SELECT x.id FROM fin.procesador x WHERE x.id IN ${PROCS_CUENTA} AND x.marca <> 'pedidosya') AND NOT p.anulado AND t.estado = 'cerrado'
                    AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
-                   AND p.liquida_el IS NULL AND p.lote_id IS NULL
+                   AND p.liquida_el IS NULL AND p.lote_id IS NULL AND ${SIN_OP_AJENA(1)}
                  ORDER BY t.dia`, [cuenta]),
   ]);
   // Contra el día de la venta que dice el extracto ("venta del", Mercado Pago libera el crédito del Point a los ~10 días):
