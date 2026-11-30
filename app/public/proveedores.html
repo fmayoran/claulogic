@@ -67,7 +67,7 @@
  </div>
 
  <div id="vFicha" hidden>
-  <a href="#" class="volver-p" id="fVolver">‹ Proveedores</a>
+  <button type="button" class="chico volver-p" id="fVolver">‹ Volver a la lista de proveedores</button>
   <div class="cab-f">
     <h1 id="fNombre"></h1>
     <div class="acc" id="fAcc"></div>
@@ -333,7 +333,8 @@ function rutear() {
   fichaId = null; fd = null; $('#vFicha').hidden = true; $('#vLista').hidden = false;
   if (h === 'nuevo') editar(null);
 }
-$('#fVolver').onclick = e => { e.preventDefault(); history.length > 1 && document.referrer.includes('proveedores.html') ? history.back() : ruta(''); };
+// Siempre a la grilla (Fer, 30/11/2026: al volver de pagar una factura, "atrás" llevaba de nuevo a Facturas y no se salía de la ficha).
+$('#fVolver').onclick = e => { e.preventDefault(); ruta(''); };
 window.addEventListener('hashchange', rutear);
 
 // Buscar una factura por número sin saber el proveedor: con 4 dígitos o más, los comprobantes que lo tienen.
