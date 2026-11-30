@@ -631,8 +631,12 @@ async function pagarComprobante({ proveedor_id, comprobante_id, cuenta, importe,
 }
 // Se paga desde una cuenta de la sociedad del comprobante o del grupo (la caja mayor): lo controla también la base.
 // Con "Proveedores y pagos" sin finanzas completo (30/11/2026), sólo las cajas: la base rechaza pagar desde un banco.
-const cuentasParaPagar = (cuentas, sociedad) => cuentas.filter(c => c.activa && (c.tipo === 'caja' || (c.tipo === 'banco' && (!sesion || sesion.puede.finanzas)))
-  && (!c.sociedad_id || c.sociedad_id === sociedad));
+// Desde el 30/11/2026 (Fer): todas las cuentas con saldo, de cualquier sociedad; primero las de la sociedad del comprobante y las del
+// grupo. Sin el efectivo de los locales, que no es disponible (lo que se paga con él va en la rendición).
+const cuentasParaPagar = (cuentas, sociedad) => cuentas
+  .filter(c => c.activa && !c.punto_venta && (c.tipo === 'caja' || (c.tipo === 'banco' && (!sesion || sesion.puede.finanzas))) && centavos(c.saldo || '0') > 0n)
+  .sort((a, b) => ((a.sociedad_id && a.sociedad_id !== sociedad) - (b.sociedad_id && b.sociedad_id !== sociedad)) || a.nombre.localeCompare(b.nombre));
+const etiquetaCuentaPago = c => `${c.nombre}${c.sociedad ? ' (' + c.sociedad + ')' : ' (grupo)'} · ${c.tipo === 'caja' ? 'efectivo' : 'transferencia'} · saldo ${pesos(c.saldo)}`;
 // Varias facturas juntas (Fer, 30/11/2026: sacar el pago completo de un proveedor): `comprobantes` = [{ id, pendiente, nro }], del
 // mismo proveedor y la misma sociedad, en una sola orden de pago. Si se paga menos que el total, se aplica de la más vieja a la más nueva.
 async function pagoRapido({ proveedor_id, comprobante_id, pendiente, nro, alPagar, comprobantes }) {
@@ -654,7 +658,7 @@ async function pagoRapido({ proveedor_id, comprobante_id, pendiente, nro, alPaga
   const f = el('form', { novalidate: true });
   const cuenta = el('select', { name: 'cuenta' }), importe = el('input', { name: 'importe', inputMode: 'decimal', value: miles(pendiente) });
   const fechaI = el('input', { name: 'fecha', type: 'date', value: hoy() }), ref = el('input', { name: 'ref', placeholder: 'nº de transferencia (opcional)' });
-  opciones(cuenta, usables.map(c => [c.id, `${c.nombre} · ${c.tipo === 'caja' ? 'efectivo' : 'transferencia'} · saldo ${pesos(c.saldo)}`]));
+  opciones(cuenta, usables.map(c => [c.id, etiquetaCuentaPago(c)]));
   const m = el('span', { className: 'msg' });
   const btn = el('button', { type: 'submit', className: 'prim', textContent: 'Registrar pago' });
   const dlg = el('dialog', {}, el('h2', { textContent: 'Pagar ' + nro }),

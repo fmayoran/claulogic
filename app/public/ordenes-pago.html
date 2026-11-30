@@ -105,7 +105,8 @@ const IMP = { ganancias: 'Ganancias', iva: 'IVA', iibb: 'Ingresos Brutos', suss:
 let ordenes = [], proveedores = [], cuentas = [], cartera = [], sociedades = [], actual = null, orden = null, conTerceros = false;
 const llenarSociedad = valor => opciones(f.sociedad_id, sociedades.filter(s => s.activa || s.id === valor).map(s => [s.id, s.nombre]), valor, 'Elegir…');
 // Las cuentas desde las que paga la orden: las de su sociedad y las del grupo.
-const deLaOrden = c => !c.sociedad_id || c.sociedad_id === f.sociedad_id.value;
+// Cualquier cuenta con saldo, de cualquier sociedad (Fer, 30/11/2026); sin el efectivo de los locales.
+const deLaOrden = c => !c.punto_venta && centavos(c.saldo || '0') > 0n;
 const f = $('#f');
 const vista = id => { $('#vEditar').hidden = id !== 'editar'; $('#vVer').hidden = id !== 'ver'; };
 const pesosC = c => pesos(deCentavos(c));
@@ -185,8 +186,8 @@ function filaVal(x = {}) {
     const m = medio.value;
     cuenta.hidden = m === 'cheque_tercero'; cheque.hidden = m !== 'cheque_tercero';
     const tipo = m === 'efectivo' ? 'caja' : 'banco';
-    const usables = cuentas.filter(c => c.tipo === tipo && deLaOrden(c)), ant = cuenta.value || x.cuenta_id;
-    opciones(cuenta, usables.map(c => [c.id, c.nombre + (c.sociedad ? '' : ' (grupo)') + ` · ${pesos(c.saldo)}`]),
+    const usables = cuentas.filter(c => c.tipo === tipo && (deLaOrden(c) || c.id === x.cuenta_id)), ant = cuenta.value || x.cuenta_id;
+    opciones(cuenta, usables.map(c => [c.id, c.nombre + (c.sociedad ? ` (${c.sociedad})` : ' (grupo)') + ` · ${pesos(c.saldo)}`]),
       usables.some(c => c.id === ant) ? ant : null, 'Elegir…');
     // Un cheque de tercero ya elegido en otro renglón no se ofrece de nuevo.
     const usados = new Set($$('#vals tbody tr').filter(t => t !== tr && t.leer).map(t => t.leer().cheque_id).filter(Boolean));

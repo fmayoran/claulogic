@@ -699,7 +699,7 @@ function verPago() {
   if (!pagado()) {
     const usables = cuentasParaPagar(cuentas, comp.sociedad_id);
     $('#leyC').textContent = `Pagar ${comp.nro} · debe ${pesos(comp.pendiente)}`;
-    opciones(f4.cuenta, usables.map(c => [c.id, `${c.nombre} · ${c.tipo === 'caja' ? 'efectivo' : 'transferencia'} · saldo ${pesos(c.saldo)}`]), null, usables.length ? undefined : 'No hay cajas ni bancos: cargalos en Tesorería');
+    opciones(f4.cuenta, usables.map(c => [c.id, etiquetaCuentaPago(c)]), null, usables.length ? undefined : 'No hay cajas ni bancos con saldo');
     f4.importe.value = miles(comp.pendiente); f4.fecha.value = hoy(); f4.referencia.value = '';
     $('#opCompleta').href = `ordenes-pago.html?proveedor=${compra.proveedor_id}&comprobante=${comp.id}`;
     f4.hidden = false;

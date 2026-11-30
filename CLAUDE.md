@@ -73,7 +73,11 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   toma la sociedad de lo que la mueve (trigger); `fin.saldo_proveedor_sociedad` da el saldo por proveedor y sociedad
   (`fin.saldo_proveedor` sigue siendo el total con el grupo). **Libro IVA compras y retenciones practicadas, uno por sociedad** (su
   CUIT): con "Todas las sociedades" se baja un archivo por cada una. Facturas, Órdenes de pago y Cuenta corriente filtran por sociedad;
-  el pago rápido y el asistente de abastecimiento ofrecen sólo las cuentas de la sociedad del comprobante y las del grupo.
+  el pago rápido y el asistente de abastecimiento ofrecían sólo las cuentas de la sociedad del comprobante y las del grupo. **Desde el
+  30/11/2026 (Fer) se paga desde cualquier cuenta con saldo, de cualquier sociedad** (migración 20261187 sacó el trigger
+  `orden_pago_valor_sociedad`; la orden de pago sigue siendo de la sociedad de sus comprobantes y no se lleva deuda entre sociedades):
+  `cuentasParaPagar` lista bancos y cajas con saldo, primero los de la sociedad y el grupo, con la sociedad entre paréntesis, sin el
+  efectivo de los locales.
 
 ### Las cuatro decisiones del modelo (no las deshagas sin entender por qué están)
 
