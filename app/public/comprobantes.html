@@ -12,6 +12,8 @@
   .compras label{display:flex;gap:8px;align-items:center;color:var(--fg);font-size:.92rem;}
   .compras .item-compra{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--line);}
   .dif{color:var(--mal);font-weight:600;} .dif.ok{color:var(--acento);}
+  /* Sin la lista de comprobantes al costado (Fer, 30/11/2026); queda sólo en "Comprobantes sin detalle". */
+  .grid.sin-lista{grid-template-columns:1fr;} .grid.sin-lista > aside{display:none;}
 </style>
 </head>
 <body>
@@ -27,6 +29,7 @@
     <div class="lista" id="lista"></div>
   </aside>
   <main>
+    <button type="button" class="chico" id="aProv" style="margin:0 0 10px">‹ Volver a la lista de proveedores</button>
     <section id="vEditar">
       <h1 id="titulo">Nuevo comprobante</h1>
       <p class="sub" id="subtitulo">Factura, nota de crédito o de débito de un proveedor. En borrador no mueve nada; al registrarla entra en la cuenta corriente.</p>
@@ -507,6 +510,11 @@ $('#registrar').onclick = async () => {
     if (!$('#pagar').hidden) $('#pagar').click();
   } catch (e) { msg(e.message, 'mal'); }
 };
+// Volver a la grilla de proveedores (Fer, 30/11/2026), preguntando si hay algo cargado sin guardar.
+$('#aProv').onclick = () => {
+  if (!$('#vEditar').hidden && !f.classList.contains('sin-cambios') && !confirm('¿Descartar lo cargado?')) return;
+  location.href = 'proveedores.html';
+};
 // Cancelar (Fer, 30/11/2026: desde un comprobante nuevo no había cómo volver): a la pantalla de la que se vino; si se entró directo,
 // a Proveedores. Con cambios sin guardar, pregunta.
 $('#cancelar').onclick = () => {
@@ -539,6 +547,7 @@ $('#anular').onclick = async () => {
 $('#nuevo').onclick = nuevo;
 let tq; $('#q').oninput = () => { clearTimeout(tq); tq = setTimeout(cargarLista, 250); };
 $('#fest').onchange = $('#fsoc').onchange = cargarLista;
+if (new URLSearchParams(location.search).get('sin_detalle') !== '1') $('.grid').classList.add('sin-lista');
 (async () => {
   try {
     let rs, cats;
@@ -551,7 +560,7 @@ $('#fest').onchange = $('#fsoc').onchange = cargarLista;
     $('#dlProductos').replaceChildren(...productos.filter(p => p.activo).map(p => el('option', { value: etiquetaProducto(p) })));
     await cargarLista();
     const id = location.hash.slice(1), q = new URLSearchParams(location.search);
-    // Abastecimiento > Comprobantes sin detalle: la lista filtrada.
+    // Abastecimiento > Comprobantes sin detalle: la lista filtrada. Si no, sin la lista del costado.
     if (q.get('sin_detalle') === '1') { $('#fest').value = 'sin_detalle'; await cargarLista(); }
     if (id) await abrir(id);
     else if (q.get('compra')) await desdeCompra(q.get('compra'), q.get('proveedor'));
