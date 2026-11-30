@@ -96,6 +96,7 @@
           <button type="button" id="registrar" hidden>Registrar</button>
           <button type="button" id="recibirE" hidden>Guardar y recibir mercadería</button>
           <button type="button" class="peligro" id="borrar" hidden>Borrar</button>
+          <button type="button" id="cancelar">Cancelar</button>
           <a id="volverCompra" hidden>Volver a la compra</a>
           <span class="msg" id="msg"></span>
         </div>
@@ -502,7 +503,18 @@ $('#registrar').onclick = async () => {
       pagoOrigen = null;
     }
     await abrir(id); msg(aviso, aviso.includes('no se pudo') ? 'mal' : 'ok', '#msgV');
+    // Registrado y con algo por pagar (Fer, 30/11/2026): el pago rápido se abre solo; si se cierra, queda el botón "Pagar".
+    if (!$('#pagar').hidden) $('#pagar').click();
   } catch (e) { msg(e.message, 'mal'); }
+};
+// Cancelar (Fer, 30/11/2026: desde un comprobante nuevo no había cómo volver): a la pantalla de la que se vino; si se entró directo,
+// a Proveedores. Con cambios sin guardar, pregunta.
+$('#cancelar').onclick = () => {
+  if (!f.classList.contains('sin-cambios') && !confirm('¿Descartar lo cargado?')) return;
+  let previa = false;
+  try { const u = new URL(document.referrer); previa = u.origin === location.origin && !u.pathname.endsWith('/comprobantes.html'); } catch {}
+  if (previa && history.length > 1) history.back();
+  else location.href = 'proveedores.html';
 };
 // Recibir mercadería: arma la compra con los renglones de producto, la vincula y abre la recepción.
 async function recibirMercaderia(id) {
