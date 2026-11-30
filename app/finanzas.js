@@ -25,7 +25,7 @@ const nro = c => `${CORTO[c.tipo]} ${c.letra} ${String(c.punto_venta).padStart(5
 // ── Listado y detalle ────────────────────────────────────────────────────────────────────────
 r.get('/fin/comprobantes', h(async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT c.id, c.tipo, c.letra, c.punto_venta, c.numero, c.fecha, c.vencimiento, c.estado,
+    `SELECT c.id, c.tipo, c.letra, c.punto_venta, c.numero, c.fecha, c.vencimiento, c.estado, c.sin_detalle,
             c.proveedor_id, pv.nombre AS proveedor, c.sociedad_id, so.nombre AS sociedad,
             COALESCE(c.total, t.neto_gravado + t.iva + t.no_gravado + t.tributos)::text AS total
        FROM fin.comprobante c
@@ -38,9 +38,11 @@ r.get('/fin/comprobantes', h(async (req, res) => {
         AND ($3::date IS NULL OR c.fecha >= $3)
         AND ($4::date IS NULL OR c.fecha <= $4)
         AND ($5::text IS NULL OR pv.nombre ILIKE '%' || $5 || '%' OR c.numero::text LIKE '%' || $5 || '%')
+        -- Comprobantes sin detalle (30/11/2026): los cargados sólo por el total, sin los anulados.
+        AND (NOT $7::boolean OR (c.sin_detalle AND c.estado <> 'anulado'))
       ORDER BY c.fecha DESC, c.creado_en DESC LIMIT 500`,
     [texto(req.query.proveedor), texto(req.query.estado), fecha(req.query.desde, { campo: 'Desde' }),
-     fecha(req.query.hasta, { campo: 'Hasta' }), texto(req.query.q), texto(req.query.sociedad)]);
+     fecha(req.query.hasta, { campo: 'Hasta' }), texto(req.query.q), texto(req.query.sociedad), req.query.sin_detalle === '1']);
   res.json({ ok: true, comprobantes: rows.map(c => ({ ...c, nro: nro(c) })) });
 }));
 
@@ -144,8 +146,10 @@ function leerComprobante(b) {
   if (noFiscal) { c.cae = null; if (c.numero === null) c.punto_venta = null; else if (c.punto_venta === null) c.punto_venta = '0'; }
   if (c.cae && !/^\d{14}$/.test(c.cae)) throw new ErrorUsuario('El CAE tiene 14 dígitos.');
   if (c.tipo === 'factura') c.asociado_id = null;
-  c.items = leerItems(b, c.letra);
-  c.tributos = leerTributos(b);
+  // Sin detalle (temporal, 30/11/2026): sólo el total, que se carga al registrar; sin renglones ni percepciones.
+  c.sin_detalle = !!b.sin_detalle;
+  c.items = c.sin_detalle ? [] : leerItems(b, c.letra);
+  c.tributos = c.sin_detalle ? [] : leerTributos(b);
   c.compras = (Array.isArray(b.compras) ? b.compras : []).map(String);
   return c;
 }
@@ -180,9 +184,9 @@ const VENCIMIENTO = `COALESCE($7::date, $6::date + (SELECT plazo_pago_dias FROM 
 // estas rutas y el proceso de abastecimiento.
 async function insertarComprobante(cn, c) {
   const { rows: [n] } = await cn.query(
-    `INSERT INTO fin.comprobante (proveedor_id, tipo, letra, punto_venta, numero, fecha, vencimiento, cae, asociado_id, notas, sociedad_id)
-     VALUES ($1,$2,$3,$4,$5,$6,${VENCIMIENTO},$8,$9,$10,$11) RETURNING id`,
-    [c.proveedor_id, c.tipo, c.letra, c.punto_venta, c.numero, c.fecha, c.vencimiento, c.cae, c.asociado_id, c.notas, c.sociedad_id]);
+    `INSERT INTO fin.comprobante (proveedor_id, tipo, letra, punto_venta, numero, fecha, vencimiento, cae, asociado_id, notas, sociedad_id, sin_detalle)
+     VALUES ($1,$2,$3,$4,$5,$6,${VENCIMIENTO},$8,$9,$10,$11,$12) RETURNING id`,
+    [c.proveedor_id, c.tipo, c.letra, c.punto_venta, c.numero, c.fecha, c.vencimiento, c.cae, c.asociado_id, c.notas, c.sociedad_id, !!c.sin_detalle]);
   await guardarDetalle(cn, n.id, c);
   return n.id;
 }
@@ -195,8 +199,8 @@ async function actualizarComprobante(cn, id, c) {
   await cn.query('DELETE FROM fin.comprobante_item WHERE comprobante_id = $1', [id]);
   await cn.query(
     `UPDATE fin.comprobante SET proveedor_id=$1, tipo=$2, letra=$3, punto_venta=$4, numero=$5, fecha=$6,
-            vencimiento=${VENCIMIENTO}, cae=$8, asociado_id=$9, notas=$10, sociedad_id=$12 WHERE id=$11`,
-    [c.proveedor_id, c.tipo, c.letra, c.punto_venta, c.numero, c.fecha, c.vencimiento, c.cae, c.asociado_id, c.notas, id, c.sociedad_id]);
+            vencimiento=${VENCIMIENTO}, cae=$8, asociado_id=$9, notas=$10, sociedad_id=$12, sin_detalle=$13 WHERE id=$11`,
+    [c.proveedor_id, c.tipo, c.letra, c.punto_venta, c.numero, c.fecha, c.vencimiento, c.cae, c.asociado_id, c.notas, id, c.sociedad_id, !!c.sin_detalle]);
   await guardarDetalle(cn, id, c);
 }
 
@@ -623,7 +627,8 @@ r.get('/fin/libro-iva', h(async (req, res) => {
     `WITH c AS (
        SELECT c.*, COALESCE(pv.razon_social, pv.nombre) AS proveedor, pv.cuit, CASE WHEN c.tipo = 'nota_credito' THEN -1 ELSE 1 END AS signo
          FROM fin.comprobante c JOIN logic.proveedor pv ON pv.id = c.proveedor_id
-        WHERE c.estado = 'registrado' AND c.letra <> 'X' AND to_char(c.fecha, 'YYYY-MM') = $1 AND c.sociedad_id = $2)
+        -- Sin detalle no se sabe el neto ni el IVA: queda fuera hasta completarlo.
+        WHERE c.estado = 'registrado' AND c.letra <> 'X' AND NOT c.sin_detalle AND to_char(c.fecha, 'YYYY-MM') = $1 AND c.sociedad_id = $2)
      SELECT to_char(c.fecha, 'DD/MM/YYYY') AS fecha, c.tipo, c.letra, c.punto_venta, c.numero, c.cuit, c.proveedor, c.signo,
             ${['21', '10.5', '27', '5', '2.5', '0'].map(a =>
               `COALESCE((SELECT neto FROM fin.comprobante_iva v WHERE v.comprobante_id = c.id AND v.alicuota = ${a}), 0) * c.signo AS "neto_${a}",

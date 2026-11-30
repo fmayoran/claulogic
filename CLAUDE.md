@@ -323,6 +323,12 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   precios: último costo por unidad de referencia de cada producto recibido contra la compra anterior) y **Pagos realizados** (`/pagos`:
   valores de las órdenes de pago, retenciones y egresos vinculados a facturas por `fin.pago_previo`, por medio y por proveedor). Los
   270 comprobantes X armados desde los pagos recibieron el rubro de su egreso en el renglón (migración 20261156).
+- **Comprobantes sin detalle** (pedido de Fer, 30/11/2026, temporal: avanzar con la cuenta corriente de proveedores sin cargar los
+  renglones; migración 20261186): tilde "Sin detalle" en Facturas (`fin.comprobante.sin_detalle`): se registra sólo por el total impreso,
+  sin renglones, compras ni percepciones, y sin el control contra lo calculado (`fin.registrar_comprobante`). Entra en la cuenta corriente,
+  se paga y se aplica como cualquier otro; queda **fuera del libro IVA** (no se sabe el neto ni el IVA) y su pago no se reparte por rubros.
+  En el menú, Abastecimiento > "Comprobantes sin detalle" (`comprobantes.html?sin_detalle=1`, filtro "Sin detalle" de la lista).
+  Pendiente: completar el detalle de uno registrado (hoy, anularlo y volver a cargarlo si no tiene pagos).
 - **Proveedor nuevo** desde la factura o la compra (`nuevoProveedor` en `comun.js`): lo mínimo, el resto en
   Proveedores. Alta y edición de proveedores: permiso `proveedor` = catálogo o finanzas.
 - **Nombre comercial y razón social** (pedido de Fer, 25/11/2026; migración 20261174): `logic.proveedor.nombre` es el nombre comercial,
