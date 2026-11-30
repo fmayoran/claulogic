@@ -161,16 +161,15 @@ function pintar() {
         el('span', { className: 'pie' + (sinCuit ? ' aviso' : ''), textContent: sinCuit ? 'completalos para las facturas A' : 'todos completos' })));
     $('#cifras').hidden = false;
   }
-  const cols = ['Proveedor', 'Condición IVA', 'Contacto', ...(fin() ? ['Último comprobante', 'Comprado 30 días', 'Saldo'] : []), ''];
-  $('#cab').replaceChildren(el('tr', {}, ...cols.map((t, i) => el('th', { className: i >= 3 && i <= 5 && fin() && i > 3 ? 'num' : '', textContent: t }))));
+  // Sin condición IVA ni contacto en la grilla (Fer, 30/11/2026): están en la ficha.
+  const cols = ['Proveedor', ...(fin() ? ['Último comprobante', 'Comprado 30 días', 'Saldo'] : []), ''];
+  $('#cab').replaceChildren(el('tr', {}, ...cols.map((t, i) => el('th', { className: fin() && (i === 2 || i === 3) ? 'num' : '', textContent: t }))));
   filas($('#lista'), xs, p => {
     const r = rs(p.id), venc = centavos(r.vencido || '0') > 0n;
     const tr = el('tr', { className: 'ir' + (p.activo ? '' : ' inactivo') },
       el('td', { className: 'prov' }, el('b', { textContent: p.nombre }), el('span', { className: 'cuit' },
         p.razon_social && p.razon_social.toLowerCase() !== p.nombre.toLowerCase() ? p.razon_social + ' · ' : '',
         p.cuit ? 'CUIT ' + cuitFmt(p.cuit) : el('span', { className: 'tag aviso', textContent: 'Sin CUIT' }))),
-      td(IVA[p.condicion_iva] || '—'),
-      td([p.contacto, p.telefono].filter(Boolean).join(' · ') || '—', 'wrap'),
       ...(fin() ? [td(r.ultimo ? fecha(r.ultimo) : '—'), td(centavos(r.comprado_30 || '0') ? pesos(r.comprado_30) : '—', 'num'),
         el('td', { className: 'num' }, centavos(r.saldo || '0') ? pesos(r.saldo) : '—', venc ? el('span', { className: 'tag mal', style: 'margin-left:6px', textContent: 'vencido' }) : '')] : []),
       el('td', { className: 'acc' },
