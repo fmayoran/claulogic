@@ -169,11 +169,11 @@ const GRUPOS = [
                 ['tablero-compras.html', 'Compras'], ['colaboradores.html', 'Colaboradores'], ['resultados.html', 'Estado de resultados']]],
   // Cada área arranca por su tablero, que también está en Tableros (Fer, 24/11/2026).
   // Finanzas, entre Tableros y Ventas (Fer, 29/11/2026).
-  ['Finanzas', [['tesoreria.html', 'Tablero de tesorería'], ['egresos.html', 'Conciliación de egresos'], ['operaciones-tesoreria.html', 'Operaciones de tesorería'], ['conciliacion.html', 'Conciliación'],
+  ['Finanzas', [['tesoreria.html', 'Tablero de tesorería'], ['cuentas-pagar.html', 'Cuentas por pagar'], ['egresos.html', 'Conciliación de egresos'], ['operaciones-tesoreria.html', 'Operaciones de tesorería'], ['conciliacion.html', 'Conciliación'],
                 ['cheques.html', 'Cheques'], ['exportaciones.html', 'Exportaciones para el contador']]],
   ['Ventas', [['ventas.html', 'Tablero de ventas'], ['ingresos.html', 'Proceso de ingresos'], ['procesar-ventas.html', 'Ventas importadas']]],
   // Centrado en el proveedor (Fer, 24/11/2026): facturas, pagos, cuenta corriente y compras se ven y se operan desde su ficha.
-  ['Abastecimiento', [['tablero-compras.html', 'Tablero de compras'], ['abastecimiento.html', 'Proceso de abastecimiento'], ['proveedores.html', 'Proveedores'], ['cuentas-pagar.html', 'Cuentas por pagar'],
+  ['Abastecimiento', [['tablero-compras.html', 'Tablero de compras'], ['abastecimiento.html', 'Proceso de abastecimiento'], ['proveedores.html', 'Proveedores'],
                       ['pagos-sin-factura.html', 'Pagos sin factura'],
                       // Temporal (Fer, 30/11/2026): las facturas cargadas sólo por el total, para completarlas después.
                       ['comprobantes.html?sin_detalle=1', 'Comprobantes sin detalle']]],
@@ -616,11 +616,11 @@ for (const p of $$('h1 + p.sub:not([id])')) {
 // retenciones, la orden de pago completa.
 // Registra el pago de un comprobante desde una caja (efectivo) o un banco (transferencia): arma la
 // orden de pago y la registra; si no se puede registrar, no deja el borrador suelto. Devuelve su id.
-async function pagarComprobante({ proveedor_id, comprobante_id, cuenta, importe, fecha, referencia }) {
+async function pagarComprobante({ proveedor_id, comprobante_id, cuenta, importe, fecha, referencia, aplicaciones }) {
   let id = null;
   try {
     ({ id } = await api('fin/ordenes-pago', { method: 'POST', body: { proveedor_id, fecha,
-      aplicaciones: [{ comprobante_id, importe }],
+      aplicaciones: aplicaciones || [{ comprobante_id, importe }],
       valores: [{ medio: cuenta.tipo === 'caja' ? 'efectivo' : 'transferencia', cuenta_id: cuenta.id, importe, referencia }] } }));
     await api(`fin/ordenes-pago/${id}/registrar`, { method: 'POST' });
     return id;
@@ -633,7 +633,15 @@ async function pagarComprobante({ proveedor_id, comprobante_id, cuenta, importe,
 // Con "Proveedores y pagos" sin finanzas completo (30/11/2026), sólo las cajas: la base rechaza pagar desde un banco.
 const cuentasParaPagar = (cuentas, sociedad) => cuentas.filter(c => c.activa && (c.tipo === 'caja' || (c.tipo === 'banco' && (!sesion || sesion.puede.finanzas)))
   && (!c.sociedad_id || c.sociedad_id === sociedad));
-async function pagoRapido({ proveedor_id, comprobante_id, pendiente, nro, alPagar }) {
+// Varias facturas juntas (Fer, 30/11/2026: sacar el pago completo de un proveedor): `comprobantes` = [{ id, pendiente, nro }], del
+// mismo proveedor y la misma sociedad, en una sola orden de pago. Si se paga menos que el total, se aplica de la más vieja a la más nueva.
+async function pagoRapido({ proveedor_id, comprobante_id, pendiente, nro, alPagar, comprobantes }) {
+  const varias = Array.isArray(comprobantes) && comprobantes.length > 1;
+  if (Array.isArray(comprobantes) && comprobantes.length) {
+    comprobante_id = comprobantes[0].id;
+    pendiente = deCentavos(comprobantes.reduce((t, c) => t + centavos(c.pendiente), 0n));
+    if (varias) nro = `${comprobantes.length} facturas`; else nro = comprobantes[0].nro;
+  }
   const [{ cuentas }, { comprobante: cp }, { proveedores: provs }] = await Promise.all([api('fin/cuentas'), api('fin/comprobantes/' + comprobante_id),
     api('proveedores?inactivos=1').catch(() => ({ proveedores: [] }))]);
   const prov = provs.find(x => x.id === proveedor_id);
@@ -669,8 +677,23 @@ async function pagoRapido({ proveedor_id, comprobante_id, pendiente, nro, alPaga
   f.onsubmit = async e => {
     e.preventDefault(); btn.disabled = true; m.textContent = 'Registrando…'; m.className = 'msg';
     try {
+      // Varias: lo pagado (en pesos enteros) se reparte de la más vieja a la más nueva, cada una hasta su pendiente (sin pasarlo:
+      // al peso, para abajo). Lo que sobre queda a cuenta en la orden de pago.
+      let aplicaciones = null;
+      if (varias) {
+        const t = importe.value.trim().replace(/\./g, '');
+        if (!/^\d+$/.test(t)) { m.textContent = 'El importe va en pesos enteros (por ejemplo 20.000).'; m.className = 'msg mal'; btn.disabled = false; return; }
+        let resto = BigInt(t);
+        aplicaciones = [];
+        for (const c of comprobantes) {
+          if (resto <= 0n) break;
+          const tope = centavos(c.pendiente) / 100n, a = resto < tope ? resto : tope;
+          if (a > 0n) aplicaciones.push({ comprobante_id: c.id, importe: String(a) });
+          resto -= a;
+        }
+      }
       const id = await pagarComprobante({ proveedor_id, comprobante_id, cuenta: usables.find(x => x.id === cuenta.value),
-        importe: importe.value, fecha: fechaI.value, referencia: ref.value });
+        importe: importe.value, fecha: fechaI.value, referencia: ref.value, aplicaciones });
       dlg.close(); if (alPagar) alPagar(id);
     } catch (err) { m.textContent = err.message; m.className = 'msg mal'; }
     finally { btn.disabled = false; }

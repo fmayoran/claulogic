@@ -17,7 +17,7 @@ srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = 'http://127.0.0.1:%d/' % srv.server_address[1]
 SES = {'usuario': {'id': 1, 'usuario': 'fer', 'nombre': 'Fernando Mayorano', 'es_admin': True, 'finanzas': True, 'roles': [],
-                   'puede': {'finanzas': True, 'catalogo': True, 'gestionar': True, 'admin': True, 'proveedor': True}}, 'dispositivo': None}
+                   'puede': {'finanzas': True, 'catalogo': True, 'gestionar': True, 'admin': True, 'proveedor': True, 'fin_ingresos': True, 'fin_proveedores': True, 'operar': True, 'ver': True}}, 'dispositivo': None}
 
 FIJOS = json.load(open(os.environ['VER_DATOS'])) if os.environ.get('VER_DATOS') else {}
 

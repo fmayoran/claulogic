@@ -317,6 +317,11 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   **mercadería por recibir** (compras pedidas o en borrador, "Recibir"/"Seguir" en el asistente), **recibido sin factura** (compras
   recibidas sin comprobante registrado, "Cargar factura"), notas de crédito a favor y cheques propios por debitar. No guarda nada. Las
   compras son del centro y no se filtran por sociedad.
+  **En Finanzas, debajo del Tablero de tesorería** (Fer, 30/11/2026): las cifras de arriba filtran (vencido y vence en 7 días, las
+  facturas; por recibir y recibido sin factura, sólo su lista), sin el cuadro de antigüedad (las facturas a todo el ancho), y **varias
+  facturas en un pago**: se tildan las de un mismo proveedor y sociedad (tildar una de otro empieza otra selección) y "Pagar juntas", o
+  "Pagar todo" en la vista por proveedor (agrupada por proveedor y sociedad). `pagoRapido({ comprobantes })` arma una sola orden de
+  pago y aplica lo pagado, en pesos enteros, de la más vieja a la más nueva, cada una hasta su pendiente; lo que sobra queda a cuenta.
   Pestañas (mismo día): **Calendario de pagos** (`/fin/cuentas-por-pagar/calendario?semanas=`: lo que vence por semana de lunes a domingo,
   lo vencido en la semana en curso, cheques por fecha de pago, contra el disponible de hoy en bancos y cajas de la sociedad y del grupo;
   no suma lo que entra), **Compras del período** (`/compras`: por proveedor contra el período anterior, por rubro de los renglones, y

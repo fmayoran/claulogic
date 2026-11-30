@@ -14,6 +14,11 @@
   .cab-p select{width:auto;min-width:200px;}
   .cxp-g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:16px;align-items:start;margin:0 0 16px;}
   @media (max-width:900px){ .cxp-g{grid-template-columns:minmax(0,1fr);} }
+  /* Las cifras de arriba filtran (Fer, 30/11/2026). */
+  #cifras .k{cursor:pointer;} #cifras .k.sel{outline:2px solid var(--acento);outline-offset:-2px;}
+  /* Pagar varias facturas juntas: la barra con lo elegido. */
+  .sel-pago{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 12px;margin:0 0 10px;border-radius:var(--r-ctl);background:var(--sel);}
+  td.chk{width:32px;}
   .card h2{margin:0 0 4px;font-size:1.05rem;} .card .cap{margin:0 0 12px;}
   .sec-cab{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin:0 0 10px;}
   .sec-cab h2{margin:0;}
@@ -37,7 +42,8 @@
     <a href="comprobantes.html">Cargar factura</a>
   </div>
   <p class="sub">Lo que se debe a los proveedores y lo que se va a deber: facturas pendientes por vencimiento, mercadería pedida que
-    no llegó, mercadería recibida sin factura, notas de crédito a favor y cheques sin debitar. Cada cosa con su acción.</p>
+    no llegó, mercadería recibida sin factura, notas de crédito a favor y cheques sin debitar. Cada cosa con su acción. Tocá una cifra de
+    arriba para ver sólo eso. Para pagar varias facturas de un proveedor en un solo pago, tildalas, o usá "Pagar todo" en la vista por proveedor.</p>
   <div class="segm tabs-cxp" id="tabs" role="tablist" aria-label="Consulta">
     <button type="button" data-t="pend" class="act">Pendiente</button>
     <button type="button" data-t="cal">Calendario de pagos</button>
@@ -54,13 +60,8 @@
   <div id="tPend">
   <div class="franja" id="cifras"></div>
 
-  <div class="cxp-g">
-    <div class="card">
-      <h2>Antigüedad</h2>
-      <p class="cap">Lo pendiente de las facturas según su vencimiento. Tocá un tramo para ver esas facturas.</p>
-      <div id="gTramos"></div>
-    </div>
-    <div class="card">
+  <div>
+    <div class="card" id="cFact" style="margin:0 0 16px">
       <div class="sec-cab">
         <h2 id="tFact">Facturas por pagar</h2>
         <div class="segm" id="vista" role="group" aria-label="Agrupar">
@@ -69,18 +70,19 @@
         </div>
       </div>
       <div class="filtro-act" id="filtroAct" hidden></div>
+      <div class="sel-pago" id="selBar" hidden></div>
       <div class="tabla-wrap"><table class="datos movil"><thead id="cabF"></thead><tbody id="listaF"><tr><td class="vacio">Consultando…</td></tr></tbody></table></div>
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="cRecibir">
     <h2>Mercadería por recibir</h2>
     <p class="cap">Pedidos hechos que todavía no llegaron. El importe es el estimado del pedido, sin IVA.</p>
     <div class="tabla-wrap"><table class="datos movil"><thead><tr><th>Proveedor</th><th>Pedido</th><th>Productos</th><th class="num">Estimado</th><th></th></tr></thead>
       <tbody id="listaR"></tbody></table></div>
   </div>
 
-  <div class="card">
+  <div class="card" id="cSinFact">
     <h2>Recibido sin factura</h2>
     <p class="cap">Mercadería que ya entró y todavía no tiene su factura registrada: es deuda que falta documentar.</p>
     <div class="tabla-wrap"><table class="datos movil"><thead><tr><th>Proveedor</th><th>Recibida</th><th class="num">Importe</th><th></th></tr></thead>
@@ -152,6 +154,13 @@
 <script src="graficos.js"></script>
 <script>
 let d = null, tramo = null, vista = 'factura', sociedades = [];
+// Las cifras de arriba filtran (Fer, 30/11/2026): vencido y vence en 7 días, las facturas; por recibir y recibido sin factura, su lista.
+let filtro = null;
+const FILTROS = { pagar: 'Todas las facturas por pagar', vencido: 'Vencidas', prox7: 'Vencen en los próximos 7 días',
+  recibir: 'Mercadería por recibir', sinfact: 'Recibido sin factura' };
+const pasaFiltro = f => filtro === 'vencido' ? f.dias > 0 : filtro === 'prox7' ? f.dias <= 0 && f.dias >= -7 : true;
+// Facturas elegidas para pagar juntas: del mismo proveedor y la misma sociedad (una orden de pago).
+const elegidas = new Map();
 const SUMA = xs => xs.reduce((t, x) => t + centavos(x || '0'), 0n);
 const plural = (n, s, p = s + 's') => `${n} ${n === 1 ? s : p}`;
 // Tramos por días desde el vencimiento (positivo = vencido).
@@ -175,29 +184,31 @@ async function cargar() {
   d = await api('fin/cuentas-por-pagar' + (s ? '?sociedad=' + s : ''));
   pintar();
 }
-function k(et, va, pie, clase = '') {
-  return el('div', { className: 'k' }, el('span', { className: 'et', textContent: et }), el('span', { className: 'va', textContent: va }),
+function k(et, va, pie, clase = '', clave = null) {
+  const x = el('div', { className: 'k' + (clave && filtro === clave ? ' sel' : ''), role: clave ? 'button' : null, tabIndex: clave ? 0 : null },
+    el('span', { className: 'et', textContent: et }), el('span', { className: 'va', textContent: va }),
     el('span', { className: 'pie' + (clase ? ' ' + clase : ''), textContent: pie }));
+  if (clave) {
+    x.onclick = () => { filtro = filtro === clave || clave === 'pagar' ? null : clave; pintar(); };
+    x.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); x.onclick(); } };
+  }
+  return x;
 }
 function pintar() {
   const F = d.facturas, venc = F.filter(f => f.dias > 0), prox = F.filter(f => f.dias <= 0 && f.dias >= -7);
   const conPrecio = d.por_recibir.filter(c => c.importe);
   $('#cifras').replaceChildren(
-    k('A pagar', pesos(deCentavos(SUMA(F.map(f => f.pendiente)))), F.length ? plural(F.length, 'factura') + ' pendiente' + (F.length === 1 ? '' : 's') : 'nada pendiente'),
-    k('Vencido', pesos(deCentavos(SUMA(venc.map(f => f.pendiente)))), venc.length ? plural(venc.length, 'factura') : 'al día', venc.length ? 'mal' : 'ok'),
-    k('Vence en 7 días', pesos(deCentavos(SUMA(prox.map(f => f.pendiente)))), prox.length ? plural(prox.length, 'factura') : 'nada esta semana'),
+    k('A pagar', pesos(deCentavos(SUMA(F.map(f => f.pendiente)))), F.length ? plural(F.length, 'factura') + ' pendiente' + (F.length === 1 ? '' : 's') : 'nada pendiente', '', 'pagar'),
+    k('Vencido', pesos(deCentavos(SUMA(venc.map(f => f.pendiente)))), venc.length ? plural(venc.length, 'factura') : 'al día', venc.length ? 'mal' : 'ok', 'vencido'),
+    k('Vence en 7 días', pesos(deCentavos(SUMA(prox.map(f => f.pendiente)))), prox.length ? plural(prox.length, 'factura') : 'nada esta semana', '', 'prox7'),
     k('Por recibir', pesos(deCentavos(SUMA(conPrecio.map(c => c.importe)))), d.por_recibir.length ? plural(d.por_recibir.length, 'pedido') + ' sin llegar' : 'nada pedido',
-      d.por_recibir.some(c => c.dias > 7) ? 'aviso' : ''),
+      d.por_recibir.some(c => c.dias > 7) ? 'aviso' : '', 'recibir'),
     k('Recibido sin factura', pesos(deCentavos(SUMA(d.sin_factura.map(c => c.importe)))), d.sin_factura.length ? plural(d.sin_factura.length, 'compra') : 'todo facturado',
-      d.sin_factura.length ? 'aviso' : 'ok'));
-
-  // Antigüedad
-  const items = TRAMOS.map(([clave, etiqueta]) => {
-    const xs = F.filter(f => tramoDe(f) === clave);
-    return { clave, etiqueta, valor: Number(deCentavos(SUMA(xs.map(f => f.pendiente)))), n: xs.length };
-  });
-  Graf.ranking($('#gTramos'), { items, elegido: tramo, nota: it => it.n ? plural(it.n, 'factura') : '',
-    alElegir: c => { tramo = tramo === c ? null : c; pintar(); } });
+      d.sin_factura.length ? 'aviso' : 'ok', 'sinfact'));
+  // Con "por recibir" o "recibido sin factura", sólo esa lista; si no, las facturas arriba y lo demás debajo.
+  $('#cFact').hidden = ['recibir', 'sinfact'].includes(filtro);
+  $('#cRecibir').hidden = filtro && filtro !== 'recibir';
+  $('#cSinFact').hidden = filtro && filtro !== 'sinfact';
 
   pintarFacturas();
 
@@ -218,47 +229,85 @@ function pintar() {
     el('td', { className: 'acc' }, el('button', { type: 'button', className: 'chico', textContent: c.borrador_id ? 'Registrar factura' : 'Cargar factura', onclick: () => { location.href = `abastecimiento.html#${c.id}/comprobante`; } }))),
     'Toda la mercadería recibida tiene su factura.', 4);
 
-  $('#cCred').hidden = !d.creditos.length;
+  $('#cCred').hidden = !d.creditos.length || !!filtro;
   filas($('#listaC'), d.creditos, c => el('tr', {}, td(c.proveedor), el('td', {}, el('a', { href: 'comprobantes.html#' + c.id, textContent: c.nro }), ' · ', fecha(c.fecha)),
     td(pesos(c.disponible), 'num')), '', 3);
-  $('#cCheq').hidden = !d.cheques.length;
+  $('#cCheq').hidden = !d.cheques.length || !!filtro;
   filas($('#listaQ'), d.cheques, c => el('tr', {}, td(c.proveedor || '—'), td(`${c.banco} Nº ${c.numero} · ${c.cuenta}`, 'wrap'),
     el('td', {}, fecha(c.fecha_pago), c.dias > 0 ? el('span', { className: 'tag aviso', style: 'margin-left:6px', textContent: 'ya debería haberse debitado' }) : ''),
     td(pesos(c.importe), 'num')), '', 4);
   etiquetarTodas();
 }
 function pintarFacturas() {
-  const F = d.facturas.filter(f => !tramo || tramoDe(f) === tramo), todas = !$('#soc').value;
-  const t = TRAMOS.find(x => x[0] === tramo);
-  $('#filtroAct').hidden = !t;
-  $('#filtroAct').replaceChildren(...(t ? [el('span', { className: 'chip' }, t[1], el('button', { type: 'button', className: 'icono', 'aria-label': 'Quitar el filtro', textContent: '✕',
-    onclick: () => { tramo = null; pintar(); } }))] : []));
+  const F = d.facturas.filter(pasaFiltro), todas = !$('#soc').value;
+  // Lo elegido que ya no está (pagado, o fuera del filtro), sale de la selección.
+  for (const id of [...elegidas.keys()]) if (!F.some(f => f.id === id)) elegidas.delete(id);
+  const fl = filtro && FILTROS[filtro] && !['recibir', 'sinfact'].includes(filtro) ? FILTROS[filtro] : null;
+  $('#filtroAct').hidden = !fl;
+  $('#filtroAct').replaceChildren(...(fl ? [el('span', { className: 'chip' }, fl, el('button', { type: 'button', className: 'icono', 'aria-label': 'Quitar el filtro', textContent: '✕',
+    onclick: () => { filtro = null; pintar(); } }))] : []));
+  // Pagar varias juntas: una orden de pago, de la más vieja a la más nueva.
+  const pagarJuntas = xs => {
+    const orden = [...xs].sort((a, b) => String(a.vencimiento || a.fecha).localeCompare(String(b.vencimiento || b.fecha)) || String(a.fecha).localeCompare(String(b.fecha)));
+    return pagoRapido({ proveedor_id: orden[0].proveedor_id, comprobantes: orden.map(f => ({ id: f.id, pendiente: f.pendiente, nro: f.nro })),
+      alPagar: () => { elegidas.clear(); msg(orden.length > 1 ? `Pago de ${orden.length} facturas registrado.` : 'Pago registrado.', 'ok'); cargar(); } });
+  };
+  const pintarSel = () => {
+    const xs = [...elegidas.values()];
+    $('#selBar').hidden = !xs.length;
+    if (!xs.length) return $('#selBar').replaceChildren();
+    $('#selBar').replaceChildren(
+      el('span', {}, el('b', { textContent: plural(xs.length, 'factura') + ' de ' + xs[0].proveedor }), todas && xs[0].sociedad ? ' · ' + xs[0].sociedad : ''),
+      el('span', { textContent: pesos(deCentavos(SUMA(xs.map(f => f.pendiente)))) }),
+      el('button', { type: 'button', className: 'prim chico', textContent: xs.length > 1 ? 'Pagar juntas' : 'Pagar', onclick: () => pagarJuntas(xs) }),
+      el('button', { type: 'button', className: 'chico', textContent: 'Quitar la selección', onclick: () => { elegidas.clear(); pintarFacturas(); etiquetarTodas(); } }));
+  };
   if (vista === 'proveedor') {
+    // Por proveedor y sociedad: una orden de pago es de una sola sociedad.
     const g = new Map();
     for (const f of F) {
-      const x = g.get(f.proveedor_id) || { proveedor: f.proveedor, proveedor_id: f.proveedor_id, n: 0, pendiente: 0n, vencido: 0n, prox: null };
-      x.n++; x.pendiente += centavos(f.pendiente); if (f.dias > 0) x.vencido += centavos(f.pendiente);
+      const key = f.proveedor_id + '|' + (f.sociedad_id || '');
+      const x = g.get(key) || { proveedor: f.proveedor, proveedor_id: f.proveedor_id, sociedad: f.sociedad, fs: [], pendiente: 0n, vencido: 0n, prox: null };
+      x.fs.push(f); x.pendiente += centavos(f.pendiente); if (f.dias > 0) x.vencido += centavos(f.pendiente);
       if (f.vencimiento && (!x.prox || f.vencimiento < x.prox)) x.prox = f.vencimiento;
-      g.set(f.proveedor_id, x);
+      g.set(key, x);
     }
     const xs = [...g.values()].sort((a, b) => (b.vencido > a.vencido ? 1 : b.vencido < a.vencido ? -1 : 0) || (b.pendiente > a.pendiente ? 1 : -1));
     $('#cabF').replaceChildren(el('tr', {}, ...['Proveedor', 'Facturas', 'Primer vencimiento', 'Vencido', 'Pendiente', ''].map((h, i) => el('th', { className: i === 3 || i === 4 ? 'num' : '', textContent: h }))));
-    filas($('#listaF'), xs, x => el('tr', {}, el('td', { className: 'prov' }, el('b', { textContent: x.proveedor })), td(String(x.n)), td(x.prox ? fecha(x.prox) : '—'),
+    filas($('#listaF'), xs, x => el('tr', {},
+      el('td', { className: 'prov' }, el('b', { textContent: x.proveedor }), todas && x.sociedad ? el('small', { textContent: x.sociedad }) : ''),
+      td(String(x.fs.length)), td(x.prox ? fecha(x.prox) : '—'),
       td(x.vencido ? pesos(deCentavos(x.vencido)) : '—', 'num'), td(pesos(deCentavos(x.pendiente)), 'num'),
-      el('td', { className: 'acc' }, el('button', { type: 'button', className: 'chico', textContent: 'Orden de pago', onclick: () => { location.href = `ordenes-pago.html?proveedor=${x.proveedor_id}`; } }),
+      el('td', { className: 'acc' },
+        el('button', { type: 'button', className: 'chico prim', textContent: x.fs.length > 1 ? `Pagar todo` : 'Pagar', onclick: () => pagarJuntas(x.fs) }),
+        el('button', { type: 'button', className: 'chico', textContent: 'Orden de pago', onclick: () => { location.href = `ordenes-pago.html?proveedor=${x.proveedor_id}`; } }),
         ' ', el('a', { href: 'cuenta-corriente.html#' + x.proveedor_id, textContent: 'Cuenta corriente' }))),
       'No hay facturas pendientes.', 6);
+    $('#selBar').hidden = true;
   } else {
-    $('#cabF').replaceChildren(el('tr', {}, ...['Proveedor', 'Comprobante', 'Vence', 'Pendiente', ''].map((h, i) => el('th', { className: i === 3 ? 'num' : '', textContent: h }))));
-    filas($('#listaF'), F, f => el('tr', {},
-      el('td', { className: 'prov' }, el('b', { textContent: f.proveedor }), todas && f.sociedad ? el('small', { textContent: f.sociedad }) : ''),
-      el('td', {}, el('a', { href: 'comprobantes.html#' + f.id, textContent: f.nro }), el('small', { style: 'display:block;color:var(--mut)', textContent: `${fecha(f.fecha)} · total ${pesos(f.total)}` })),
-      el('td', {}, venceTxt(f)),
-      td(pesos(f.pendiente), 'num'),
-      el('td', { className: 'acc' }, el('button', { type: 'button', className: 'chico', textContent: 'Pagar',
-        onclick: () => pagoRapido({ proveedor_id: f.proveedor_id, comprobante_id: f.id, pendiente: f.pendiente, nro: f.nro,
-          alPagar: () => { msg('Pago registrado.', 'ok'); cargar(); } }) }))),
-      tramo ? 'No hay facturas en ese tramo.' : 'No hay facturas pendientes de pago.', 5);
+    // Tildar varias del mismo proveedor y sociedad para pagarlas juntas; tildar una de otro proveedor empieza otra selección.
+    $('#cabF').replaceChildren(el('tr', {}, ...['', 'Proveedor', 'Comprobante', 'Vence', 'Pendiente', ''].map((h, i) => el('th', { className: i === 4 ? 'num' : '', textContent: h }))));
+    filas($('#listaF'), F, f => {
+      const chk = el('input', { type: 'checkbox', checked: elegidas.has(f.id), 'aria-label': 'Elegir ' + f.nro });
+      chk.onchange = () => {
+        const primera = [...elegidas.values()][0];
+        if (chk.checked && primera && (primera.proveedor_id !== f.proveedor_id || primera.sociedad_id !== f.sociedad_id)) elegidas.clear();
+        if (chk.checked) elegidas.set(f.id, f); else elegidas.delete(f.id);
+        $$('#listaF input[type=checkbox]').forEach(c => { c.checked = elegidas.has(c.dataset.id); });
+        pintarSel();
+      };
+      chk.dataset.id = f.id;
+      return el('tr', {},
+        el('td', { className: 'chk' }, chk),
+        el('td', { className: 'prov' }, el('b', { textContent: f.proveedor }), todas && f.sociedad ? el('small', { textContent: f.sociedad }) : ''),
+        el('td', {}, el('a', { href: 'comprobantes.html#' + f.id, textContent: f.nro }), el('small', { style: 'display:block;color:var(--mut)', textContent: `${fecha(f.fecha)} · total ${pesos(f.total)}` })),
+        el('td', {}, venceTxt(f)),
+        td(pesos(f.pendiente), 'num'),
+        el('td', { className: 'acc' }, el('button', { type: 'button', className: 'chico', textContent: 'Pagar',
+          onclick: () => pagoRapido({ proveedor_id: f.proveedor_id, comprobante_id: f.id, pendiente: f.pendiente, nro: f.nro,
+            alPagar: () => { msg('Pago registrado.', 'ok'); cargar(); } }) })));
+    }, filtro ? 'No hay facturas con ese filtro.' : 'No hay facturas pendientes de pago.', 6);
+    pintarSel();
   }
   $('#tFact').textContent = `Facturas por pagar${F.length ? ' (' + F.length + ')' : ''}`;
 }
