@@ -505,9 +505,10 @@ $('#registrar').onclick = async () => {
       }
       pagoOrigen = null;
     }
-    await abrir(id); msg(aviso, aviso.includes('no se pudo') ? 'mal' : 'ok', '#msgV');
-    // Registrado y con algo por pagar (Fer, 30/11/2026): el pago rápido se abre solo; si se cierra, queda el botón "Pagar".
-    if (!$('#pagar').hidden) $('#pagar').click();
+    await abrir(id);
+    // Pagar es opcional (Fer, 30/11/2026: no abrir el pago solo): el aviso dice que está el botón.
+    if (!$('#pagar').hidden && !aviso.includes('no se pudo')) aviso += ' Si ya lo vas a pagar, tocá "Pagar".';
+    msg(aviso, aviso.includes('no se pudo') ? 'mal' : 'ok', '#msgV');
   } catch (e) { msg(e.message, 'mal'); }
 };
 // Volver a la grilla de proveedores (Fer, 30/11/2026), preguntando si hay algo cargado sin guardar.
