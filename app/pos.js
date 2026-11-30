@@ -18,7 +18,7 @@ const fudo = require('./fudo');
 const maxirest = require('./maxirest');
 // Sistemas que se traen por API (el resto, por archivo).
 const POR_API = ['fudo', 'maxirest'];
-const { MEDIOS_SQL, acreditarLotes } = require('./tesoreria');
+const { MEDIOS_SQL, acreditarLotes, conciliarTrasCobrar } = require('./tesoreria');
 
 const r = express.Router();
 const esCero = v => /^-?0+(\.0+)?$/.test(String(v));
@@ -1655,7 +1655,7 @@ r.post('/pos/jornadas/:integracion/:dia/cobros', h(async (req, res) => {
   if (!puede(req.usuario, 'finanzas')) throw new ErrorUsuario('Procesar cobros es de finanzas.', 403);
   const dia = fecha(req.params.dia, { campo: 'El día', requerido: true });
   const out = await enTransaccion(async c => procesarJornada(c, await integracion(c, req, req.params.integracion), dia, texto(req.body.motivo)));
-  res.status(201).json({ ok: true, ...out });
+  res.status(201).json({ ok: true, ...out, conciliado: await conciliarTrasCobrar(req, [out.cobro_id]) });
 }));
 
 // Los días sin observaciones se procesan solos (decisión de Fer, 25/10/2026): medios todos asignados, lo cobrado
@@ -1667,7 +1667,7 @@ async function procesarListos(req, integ, desde = null, hasta = null) {
   const { rows } = await pool.query(
     `${JORNADA_SQL} WHERE j.integracion_id = $1 AND ($2::date IS NULL OR j.dia >= $2) AND ($3::date IS NULL OR j.dia <= $3)
       ORDER BY j.dia`, [integ.id, desde, hasta]);
-  const procesados = [], revisar = [];
+  const procesados = [], revisar = [], cobros = [];
   for (const j of rows.map(estadoJornada)) {
     if (!j.pagos_pendientes || j.historico) continue;
     if (j.estado !== 'listo' || j.abiertas) {
@@ -1676,13 +1676,13 @@ async function procesarListos(req, integ, desde = null, hasta = null) {
     }
     try {
       const o = await enTransaccion(c => procesarJornada(c, integ, j.dia, null));
-      procesados.push({ dia: j.dia, pagos: o.pagos, importe: j.por_cobrar });
+      procesados.push({ dia: j.dia, pagos: o.pagos, importe: j.por_cobrar }); cobros.push(o.cobro_id);
     } catch (e) {
       if (!(e instanceof ErrorUsuario)) throw e;
       revisar.push({ dia: j.dia, estado: j.estado, motivo: e.message });
     }
   }
-  return { procesados, revisar };
+  return { procesados, revisar, conciliado: await conciliarTrasCobrar(req, cobros) };
 }
 
 r.post('/pos/jornadas/:integracion/procesar', h(async (req, res) => {

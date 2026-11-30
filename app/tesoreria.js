@@ -1693,6 +1693,33 @@ const normImp = v => { let [e, d = ''] = String(v).split('.'); return e + '.' + 
 const opuesto = v => String(v).startsWith('-') ? String(v).slice(1) : '-' + v;
 
 // La conciliación automática de una cuenta (botón de la pantalla, y después de importar el extracto del portal de Pago24).
+// Al cobrar días de venta, se concilian en el acto las cuentas donde depositan esos cobros, si ya tienen ingresos del extracto sin
+// conciliar desde el primer día cobrado (30/11/2026: la corrida del portal de las 05:02 trajo el extracto del 29/11 y los cobros de
+// ese día se procesaron a mano a las 06:41; quedaron $1.228.000 sin acreditar hasta conciliar de nuevo). Así el orden entre traer
+// el extracto y cobrar los días no importa. Una falla no deshace el cobro: se registra y la conciliación queda para "Conciliar de nuevo".
+async function conciliarTrasCobrar(req, cobroIds) {
+  if (!cobroIds || !cobroIds.length) return [];
+  const { rows: cuentas } = await pool.query(
+    `WITH pr AS (
+       SELECT mp.procesador_id, MIN(t.dia) AS desde
+         FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.medio m ON m.id = p.medio_id
+         JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
+        WHERE p.cobro_id = ANY($1::uuid[]) GROUP BY 1),
+     cu AS (
+       SELECT x.cuenta_acredita_id AS cuenta, pr.desde FROM pr JOIN fin.procesador x ON x.id = pr.procesador_id OR x.cobros_de = pr.procesador_id
+        WHERE x.cuenta_acredita_id IS NOT NULL AND x.marca <> 'pedidosya')
+     SELECT cu.cuenta, MIN(cu.desde) AS desde FROM cu
+      WHERE EXISTS (SELECT 1 FROM fin.extracto_linea l WHERE l.cuenta_id = cu.cuenta AND l.importe > 0 AND l.fecha >= cu.desde
+                       AND l.compensa_a IS NULL AND l.descartada IS NULL AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id))
+      GROUP BY cu.cuenta`, [cobroIds]);
+  const out = [];
+  for (const { cuenta } of cuentas) {
+    try { const r = await conciliarAutomatica(req, cuenta); out.push({ cuenta, procesador: r.procesador, acreditadas: r.acreditadas, acreditado: r.acreditado }); }
+    catch (e) { console.error('conciliar tras cobrar', cuenta, e.message); out.push({ cuenta, error: e.message }); }
+  }
+  return out;
+}
+
 async function conciliarAutomatica(req, cuenta) {
   // Si el procesador liquida por lotes, primero se liquidan los que ya llegaron a su fecha. Una cuenta que no es de un
   // procesador sólo pasa por las reglas de clasificación.
@@ -2903,5 +2930,5 @@ async function asentarLote(c, loteId, fecha) {
   return ent.id;
 }
 
-Object.assign(r, { MEDIOS_SQL, sugerenciasProcesador, acreditarLotes, asentarLote, porCobrar, traerPortalesAutomaticos, traerPortal, deshacerConciliacion });
+Object.assign(r, { MEDIOS_SQL, sugerenciasProcesador, acreditarLotes, conciliarTrasCobrar, asentarLote, porCobrar, traerPortalesAutomaticos, traerPortal, deshacerConciliacion });
 module.exports = r;
