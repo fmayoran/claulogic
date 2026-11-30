@@ -329,6 +329,11 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   se paga y se aplica como cualquier otro; queda **fuera del libro IVA** (no se sabe el neto ni el IVA) y su pago no se reparte por rubros.
   En el menú, Abastecimiento > "Comprobantes sin detalle" (`comprobantes.html?sin_detalle=1`, filtro "Sin detalle" de la lista).
   Pendiente: completar el detalle de uno registrado (hoy, anularlo y volver a cargarlo si no tiene pagos).
+- **Eliminar un proveedor** (pedido de Fer, 30/11/2026: duplicados inactivos que tenían el CUIT tomado): en su ficha, "Eliminar" sólo
+  si está inactivo (`DELETE /proveedores/:id`, permiso `proveedor`); si tiene compras, lotes, lista de compras, comprobantes, cuenta
+  corriente, órdenes de pago o cheques, lo rechaza diciendo qué tiene y queda inactivo. Ese día se unificaron DISVAL en Disval S.A. (su
+  pedido pasó a ésta y el CUIT 33710873939 también) y el SanExpedito duplicado (CUIT 27405094814 al activo); copias de sus filas en
+  `/root/claulogic_respaldos/proveedor_*_20261130.json`.
 - **Proveedor nuevo** desde la factura o la compra (`nuevoProveedor` en `comun.js`): lo mínimo, el resto en
   Proveedores. Alta y edición de proveedores: permiso `proveedor` = catálogo o finanzas.
 - **Nombre comercial y razón social** (pedido de Fer, 25/11/2026; migración 20261174): `logic.proveedor.nombre` es el nombre comercial,

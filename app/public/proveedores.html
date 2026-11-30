@@ -231,6 +231,13 @@ async function verFicha(id) {
   if (fin()) acc.push(cargarF, pagar);
   if (yo.puede.catalogo) acc.push(el('button', { type: 'button', textContent: 'Hacer un pedido', onclick: ir(`abastecimiento.html?proveedor=${id}#nuevo`) }));
   acc.push(el('button', { type: 'button', textContent: 'Editar', onclick: () => editar(p) }));
+  // Baja definitiva de un inactivo sin nada cargado (Fer, 30/11/2026: duplicados con el CUIT tomado). Si tiene algo, el servidor dice qué.
+  if (!p.activo && (yo.puede.catalogo || yo.puede.fin_proveedores))
+    acc.push(el('button', { type: 'button', className: 'peligro', textContent: 'Eliminar', onclick: async () => {
+      if (!confirm(`¿Eliminar definitivamente a ${p.nombre}? No se puede deshacer.`)) return;
+      try { await api('proveedores/' + id, { method: 'DELETE', body: {} }); await cargar(); ruta(''); msg(`${p.nombre} eliminado.`, 'ok'); }
+      catch (e) { alert(e.message); }
+    } }));
   $('#fAcc').replaceChildren(...acc);
   if (fin()) {
     const k = (t, v, pie, cl) => el('div', { className: 'k' }, el('span', { className: 'et', textContent: t }), el('span', { className: 'va', textContent: v }),

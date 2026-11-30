@@ -254,4 +254,28 @@ r.put('/proveedores/:id', h(async (req, res) => {
   res.json({ ok: true, id: req.params.id });
 }));
 
+// Baja definitiva (pedido de Fer, 30/11/2026: duplicados que quedaron inactivos con el CUIT tomado): sólo un proveedor inactivo y sin
+// nada cargado (compras, lotes, lista de compras, comprobantes, cuenta corriente, órdenes de pago, cheques). Lo que tiene historia
+// queda inactivo; esas referencias las controla también la base (claves foráneas).
+r.delete('/proveedores/:id', h(async (req, res) => {
+  const { rows: [p] } = await pool.query(
+    `SELECT p.nombre, p.activo,
+            (SELECT count(*) FROM logic.compra x WHERE x.proveedor_id = p.id)::int AS compras,
+            (SELECT count(*) FROM logic.lote x WHERE x.proveedor_id = p.id)::int AS lotes,
+            (SELECT count(*) FROM logic.necesidad x WHERE x.proveedor_id = p.id)::int AS necesidades,
+            (SELECT count(*) FROM fin.comprobante x WHERE x.proveedor_id = p.id)::int AS comprobantes,
+            (SELECT count(*) FROM fin.movimiento_cc x WHERE x.proveedor_id = p.id)::int AS cc,
+            (SELECT count(*) FROM fin.orden_pago x WHERE x.proveedor_id = p.id)::int AS ordenes,
+            (SELECT count(*) FROM fin.cheque x WHERE x.proveedor_id = p.id)::int AS cheques
+       FROM logic.proveedor p WHERE p.id = $1::uuid`, [texto(req.params.id, { campo: 'el proveedor', requerido: true })]);
+  if (!p) throw new ErrorUsuario('No existe ese proveedor.', 404);
+  if (p.activo) throw new ErrorUsuario('Sólo se elimina un proveedor inactivo: primero desactivalo.');
+  const tiene = [[p.compras, 'compras'], [p.lotes, 'lotes'], [p.necesidades, 'renglones en la lista de compras'], [p.comprobantes, 'comprobantes'],
+    [p.cc, 'movimientos en la cuenta corriente'], [p.ordenes, 'órdenes de pago'], [p.cheques, 'cheques']].filter(([n]) => n).map(([n, t]) => `${n} ${t}`);
+  if (tiene.length) throw new ErrorUsuario(`${p.nombre} tiene ${tiene.join(', ')}: no se elimina, queda inactivo.`);
+  try { await pool.query('DELETE FROM logic.proveedor WHERE id = $1::uuid AND NOT activo', [req.params.id]); }
+  catch (e) { if (e.code === '23503') throw new ErrorUsuario(`${p.nombre} tiene registros cargados: no se elimina, queda inactivo.`); throw e; }
+  res.json({ ok: true });
+}));
+
 module.exports = r;
