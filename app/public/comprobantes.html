@@ -115,7 +115,7 @@
       <div class="resumen" id="vResumen"></div>
       <div id="vPrevios" hidden>
         <h3>Pagado con</h3>
-        <div class="tabla-wrap"><table class="datos"><thead><tr><th>Fecha</th><th>Pago</th><th>Cuenta</th><th class="num">Aplicado</th><th></th></tr></thead>
+        <div class="tabla-wrap"><table class="datos"><thead><tr><th>Fecha</th><th>Pago</th><th>Cómo y desde dónde</th><th class="num">Aplicado</th><th></th></tr></thead>
           <tbody id="vPreviosT"></tbody></table></div>
       </div>
       <h3>Cuenta corriente</h3>
@@ -421,12 +421,17 @@ function ver() {
     el('span', { className: 'tot', textContent: 'Total' }), el('span', { className: 'tot', textContent: pesos(c.total || c.calculado) }));
   filas($('#vMovs'), c.movimientos, m => el('tr', {}, td(fechaHora(m.ocurrido_en)), td(m.detalle, 'wrap'),
     td(!cero(m.debe) ? pesos(m.debe) : '', 'num'), td(!cero(m.haber) ? pesos(m.haber) : '', 'num'), td(m.registrado_por)), 'Sin movimientos.', 5);
-  $('#vPrevios').hidden = !c.pagos_previos.length;
-  filas($('#vPreviosT'), c.pagos_previos, x => el('tr', {}, td(fecha(x.fecha)), td(x.concepto || '', 'wrap'), td(x.cuenta), td(pesos(x.importe), 'num'),
-    el('td', {}, el('button', { type: 'button', className: 'chico', textContent: 'Desvincular', onclick: async () => {
-      if (!confirm('La factura vuelve a quedar pendiente por ese importe y el pago, sin factura. ¿Desvincular?')) return;
-      try { await api(`fin/comprobantes/${c.id}/pago-previo/${x.movimiento_id}`, { method: 'DELETE' }); await abrir(c.id); msg('Pago desvinculado.', 'ok', '#msgV'); }
-      catch (e) { msg(e.message, 'mal', '#msgV'); } } }))), '', 5);
+  // "Pagado con": las órdenes de pago que la aplicaron (desde dónde salió la plata) y los pagos de tesorería vinculados a mano.
+  const ops = c.ordenes_pago || [];
+  $('#vPrevios').hidden = !c.pagos_previos.length && !ops.length;
+  $('#vPreviosT').replaceChildren(
+    ...ops.map(o => el('tr', {}, td(fecha(o.fecha)), el('td', { className: 'wrap' }, el('a', { href: 'ordenes-pago.html#' + o.id, textContent: o.nro })),
+      td(o.valores || '—', 'wrap'), td(pesos(o.aplicado), 'num'), td(''))),
+    ...c.pagos_previos.map(x => el('tr', {}, td(fecha(x.fecha)), td(x.concepto || '', 'wrap'), td(x.cuenta), td(pesos(x.importe), 'num'),
+      el('td', {}, el('button', { type: 'button', className: 'chico', textContent: 'Desvincular', onclick: async () => {
+        if (!confirm('La factura vuelve a quedar pendiente por ese importe y el pago, sin factura. ¿Desvincular?')) return;
+        try { await api(`fin/comprobantes/${c.id}/pago-previo/${x.movimiento_id}`, { method: 'DELETE' }); await abrir(c.id); msg('Pago desvinculado.', 'ok', '#msgV'); }
+        catch (e) { msg(e.message, 'mal', '#msgV'); } } })))));
   $('#yaPagado').hidden = $('#pagar').hidden = !(c.estado === 'registrado' && c.tipo !== 'nota_credito' && c.pendiente && alPeso(c.pendiente) > 0n);
   $('#yaPagado').onclick = () => elegirPagoPrevio(c);
   $('#verCC').href = 'cuenta-corriente.html#' + c.proveedor_id;

@@ -61,7 +61,7 @@ r.get('/fin/comprobantes/:id', h(async (req, res) => {
        JOIN org.sociedad so ON so.id = c.sociedad_id
       WHERE c.id = $1::uuid`, [req.params.id]);
   if (!c) throw new ErrorUsuario('No existe ese comprobante.', 404);
-  const [items, tributos, compras, iva, movs, previos] = await Promise.all([
+  const [items, tributos, compras, iva, movs, previos, ops] = await Promise.all([
     pool.query(
       `SELECT i.id, i.producto_id, i.compra_item_id, i.descripcion, i.unidad, trim_scale(i.cantidad)::text AS cantidad,
               trim_scale(i.precio_unitario)::text AS precio, trim_scale(i.descuento_pct)::text AS descuento,
@@ -82,10 +82,17 @@ r.get('/fin/comprobantes/:id', h(async (req, res) => {
     pool.query(`SELECT pp.movimiento_id, pp.importe::text, to_char(m.fecha, 'YYYY-MM-DD') AS fecha, m.concepto, cu.nombre AS cuenta
                   FROM fin.pago_previo pp JOIN fin.movimiento_tes m ON m.id = pp.movimiento_id JOIN fin.cuenta cu ON cu.id = m.cuenta_id
                  WHERE pp.comprobante_id = $1 ORDER BY m.fecha`, [c.id]),
+    // Las órdenes de pago que la aplicaron (Fer, 01/12/2026: "no se ven detalles del pago"): cuándo, cuánto y desde dónde.
+    pool.query(`SELECT o.id, o.numero, to_char(o.fecha, 'YYYY-MM-DD') AS fecha, a.importe::text AS aplicado,
+                       (SELECT string_agg(initcap(replace(v.medio, '_', ' ')) || COALESCE(' · ' || cu.nombre, '') || COALESCE(' · ' || v.referencia, ''), ', ' ORDER BY v.importe DESC)
+                          FROM fin.orden_pago_valor v LEFT JOIN fin.cuenta cu ON cu.id = v.cuenta_id WHERE v.orden_pago_id = o.id) AS valores
+                  FROM fin.orden_pago_aplicacion a JOIN fin.orden_pago o ON o.id = a.orden_pago_id
+                 WHERE a.comprobante_id = $1 AND o.estado = 'registrada' ORDER BY o.fecha, o.numero`, [c.id]),
   ]);
   const asociado = c.asociado_id ? nro({ tipo: c.asociado_tipo, letra: c.asociado_letra, punto_venta: c.asociado_pv, numero: c.asociado_numero }) : null;
   res.json({ ok: true, comprobante: { ...c, nro: nro(c), asociado, items: items.rows, tributos: tributos.rows,
-    compras: compras.rows, alicuotas: iva.rows, movimientos: movs.rows, pagos_previos: previos.rows } });
+    compras: compras.rows, alicuotas: iva.rows, movimientos: movs.rows, pagos_previos: previos.rows,
+    ordenes_pago: ops.rows.map(o => ({ ...o, nro: 'OP-' + String(o.numero).padStart(6, '0') })) } });
 }));
 
 // ── Carga ────────────────────────────────────────────────────────────────────────────────────

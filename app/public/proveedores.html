@@ -304,11 +304,13 @@ function pintarTab() {
     const anulados = new Set(fd.cc.movimientos.filter(m => m.tipo === 'anulacion' && m.anula_a).map(m => m.anula_a));
     const pagos = fd.cc.movimientos.filter(m => m.tipo === 'pago').reverse();
     const opNro = new Map(fd.ordenes.map(o => [o.id, o]));
-    c.replaceChildren(tabla([['Fecha'], ['Pago'], ['Sociedad'], ['Importe', 'num']],
+    // Con el detalle de cada pago (Fer, 01/12/2026): cómo y desde qué cuenta salió, y qué facturas pagó.
+    c.replaceChildren(tabla([['Fecha'], ['Pago'], ['Cómo y desde dónde'], ['Facturas que pagó'], ['Sociedad'], ['Importe', 'num']],
       pagos.map(m => {
         const op = m.orden_pago_id && opNro.get(m.orden_pago_id);
         const tr = el('tr', { className: (op ? 'ir' : '') + (anulados.has(m.id) ? ' anulado' : '') }, td(fecha(m.fecha)),
-          el('td', { className: 'wrap' }, op ? `${op.nro} · ` : '', m.detalle || 'Pago', anulados.has(m.id) ? el('span', { className: 'tag', style: 'margin-left:6px', textContent: 'anulado' }) : ''),
+          el('td', { className: 'wrap' }, op ? op.nro : (m.detalle || 'Pago'), anulados.has(m.id) ? el('span', { className: 'tag', style: 'margin-left:6px', textContent: 'anulado' }) : ''),
+          td(op ? op.valores || '—' : (m.detalle || '—'), 'wrap'), td(op ? op.aplica || 'a cuenta' : '—', 'wrap'),
           td(m.sociedad), td(pesos(m.debe), 'num'));
         if (op) tr.onclick = () => { location.href = 'ordenes-pago.html#' + op.id; };
         return tr;

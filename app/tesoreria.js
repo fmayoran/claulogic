@@ -722,7 +722,13 @@ r.get('/fin/ordenes-pago', h(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT o.id, o.numero, o.fecha, o.estado, o.proveedor_id, pv.nombre AS proveedor, o.sociedad_id, so.nombre AS sociedad,
             COALESCE(o.total_valores + o.total_retenciones,
-                     (SELECT SUM(importe) FROM fin.orden_pago_valor v WHERE v.orden_pago_id = o.id), 0)::text AS total
+                     (SELECT SUM(importe) FROM fin.orden_pago_valor v WHERE v.orden_pago_id = o.id), 0)::text AS total,
+            -- Desde dónde salió y qué pagó (Fer, 01/12/2026: en la ficha del proveedor no se veía el detalle del pago).
+            (SELECT string_agg(initcap(replace(v.medio, '_', ' ')) || COALESCE(' · ' || cu.nombre, '') || COALESCE(' · ' || v.referencia, ''), ', ' ORDER BY v.importe DESC)
+               FROM fin.orden_pago_valor v LEFT JOIN fin.cuenta cu ON cu.id = v.cuenta_id WHERE v.orden_pago_id = o.id) AS valores,
+            (SELECT string_agg(CASE c.tipo WHEN 'factura' THEN 'Factura' WHEN 'nota_debito' THEN 'ND' ELSE 'NC' END || ' ' || c.letra || ' '
+                               || lpad(c.punto_venta::text, 5, '0') || '-' || lpad(c.numero::text, 8, '0'), ', ' ORDER BY c.fecha)
+               FROM fin.orden_pago_aplicacion a JOIN fin.comprobante c ON c.id = a.comprobante_id WHERE a.orden_pago_id = o.id) AS aplica
        FROM fin.orden_pago o JOIN logic.proveedor pv ON pv.id = o.proveedor_id JOIN org.sociedad so ON so.id = o.sociedad_id
       WHERE ($1::uuid IS NULL OR o.proveedor_id = $1) AND ($2::text IS NULL OR o.estado = $2) AND ($3::uuid IS NULL OR o.sociedad_id = $3)
       ORDER BY o.fecha DESC, o.numero DESC LIMIT 300`, [texto(req.query.proveedor), texto(req.query.estado), texto(req.query.sociedad)]);
