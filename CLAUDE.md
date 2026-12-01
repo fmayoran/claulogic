@@ -710,6 +710,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
      procesador (`extracto_linea.operacion`, sacado de la referencia: "#1580009466", "Pago Cliente - …");
   4. lo demás queda pendiente (la **Recaudación** de Pago24 son pagos que salen de esa cuenta: se conciliarán con
      las órdenes de pago a proveedores, decisión de Fer).
+  **Egresos ya registrados** (Fer, 01/12/2026: un pago a Disval hecho con orden de pago desde MERCADO PAGO SORELLE quedaba en la
+  conciliación de egresos): `parearEgresosDelSistema`, antes de las reglas y en cualquier cuenta, concilia una línea de egreso con un
+  movimiento sin conciliar de la cuenta (pago de una orden, egreso manual, transferencia o débito de cheque) del mismo importe y hasta 5
+  días de distancia, si la referencia del valor de la orden aparece en la operación o el concepto, o si es el único candidato de los dos lados.
   El resumen muestra saldo del sistema contra el del extracto (la diferencia la explican las líneas pendientes), lo
   vendido sin acreditar por día y el **costo real por tipo de operación** (en la prueba con el extracto real:
   transferencia 4,23%, débito 6,5%, crédito 10,2%). Deshacer una línea conciliada así anula su movimiento (las dos

@@ -1726,6 +1726,44 @@ async function conciliarTrasCobrar(req, cobroIds) {
   return out;
 }
 
+// Egresos del extracto que ya están registrados en el sistema (Fer, 01/12/2026: el pago a Disval de $1.113.132, hecho con una orden de
+// pago desde MERCADO PAGO SORELLE, quedó en la conciliación de egresos aunque la orden ya había asentado la salida). Un egreso de la
+// cuenta sin conciliar (pago de una orden, egreso manual, transferencia o débito de cheque, no anulado) se concilia con la línea del
+// mismo importe hasta 5 días de distancia si la referencia del pago aparece en la operación o el concepto de la línea, o si es el único
+// candidato de los dos lados. Si hay dudas (dos pagos iguales sin referencia), queda para resolver a mano.
+async function parearEgresosDelSistema(c, cuenta) {
+  const { rows: pares } = await c.query(
+    `WITH l AS (
+       SELECT l.id, l.fecha, -l.importe AS importe, coalesce(l.operacion, '') || ' ' || l.concepto || ' ' || l.referencia AS texto
+         FROM fin.extracto_linea l
+        WHERE l.cuenta_id = $1::uuid AND l.importe < 0 AND l.compensa_a IS NULL AND l.descartada IS NULL
+          AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)),
+     m AS (
+       SELECT m.id, m.fecha, m.salida AS importe,
+              (SELECT string_agg(v.referencia, ' ') FROM fin.orden_pago_valor v
+                WHERE v.orden_pago_id = m.orden_pago_id AND v.cuenta_id = m.cuenta_id AND length(v.referencia) >= 4) AS refs
+         FROM fin.movimiento_tes m
+        WHERE m.cuenta_id = $1::uuid AND m.salida > 0 AND m.anula_a IS NULL
+          AND m.tipo IN ('pago', 'egreso', 'transferencia', 'debito_cheque')
+          AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id)
+          AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id))
+     SELECT l.id AS linea, m.id AS mov, abs(l.fecha - m.fecha) AS dias,
+            (m.refs IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(string_to_array(m.refs, ' ')) r WHERE r <> '' AND l.texto LIKE '%' || r || '%')) AS por_ref
+       FROM l JOIN m ON m.importe = l.importe AND abs(l.fecha - m.fecha) <= 5
+      ORDER BY 4 DESC, 3, l.id, m.id`, [cuenta]);
+  const nL = new Map(), nM = new Map();
+  for (const p of pares) { nL.set(p.linea, (nL.get(p.linea) || 0) + 1); nM.set(p.mov, (nM.get(p.mov) || 0) + 1); }
+  const usL = new Set(), usM = new Set();
+  let n = 0;
+  for (const p of pares) {
+    if (usL.has(p.linea) || usM.has(p.mov)) continue;
+    if (!p.por_ref && (nL.get(p.linea) > 1 || nM.get(p.mov) > 1)) continue;
+    await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [p.linea, p.mov]);
+    usL.add(p.linea); usM.add(p.mov); n++;
+  }
+  return n;
+}
+
 async function conciliarAutomatica(req, cuenta) {
   // Si el procesador liquida por lotes, primero se liquidan los que ya llegaron a su fecha. Una cuenta que no es de un
   // procesador sólo pasa por las reglas de clasificación.
@@ -1740,7 +1778,8 @@ async function conciliarAutomatica(req, cuenta) {
     // uno a uno; los lotes y el costo, del principal.
     const { rows: deCuenta } = await c.query(`SELECT id, nombre FROM fin.procesador WHERE id IN ${PROCS_CUENTA}`, [cuenta]);
     // Una cuenta que no es de un procesador (un banco): sólo las reglas de clasificación.
-    if (!pr) return { procesador: null, compensadas: 0, acreditadas: 0, acreditado: '0.00', lotes_confirmados: 0, gastos: {}, reglas: await aplicarReglas(c, cuenta),
+    if (!pr) return { procesador: null, compensadas: 0, acreditadas: 0, acreditado: '0.00', lotes_confirmados: 0, gastos: {},
+      egresos_registrados: await parearEgresosDelSistema(c, cuenta), reglas: await aplicarReglas(c, cuenta),
       quedan: Number((await c.query(`SELECT COUNT(*) AS n FROM fin.extracto_linea l WHERE l.cuenta_id = $1 AND l.compensa_a IS NULL AND l.descartada IS NULL
                                        AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)`, [cuenta])).rows[0].n) };
     const { rows: todas } = await c.query(
@@ -1869,10 +1908,13 @@ async function conciliarAutomatica(req, cuenta) {
       await conciliar(l.id, mov.id);
       usadas.add(l.id); gastos[g] = (gastos[g] || 0n) + centavos(l.importe.slice(1));
     }
-    // 4. Lo que quedó y reconoce una regla (VEP, mantenimiento de cuenta, transferencias propias…): se clasifica y concilia.
+    // 4. Egresos que ya están registrados en el sistema (pagos a proveedores, egresos manuales, transferencias): se concilian con ellos.
+    const egresosRegistrados = await parearEgresosDelSistema(c, cuenta);
+    // 5. Lo que quedó y reconoce una regla (VEP, mantenimiento de cuenta, transferencias propias…): se clasifica y concilia.
     const reglas = await aplicarReglas(c, cuenta);
-    const quedan = pend.filter(l => !usadas.has(l.id)).length - reglas;
+    const quedan = pend.filter(l => !usadas.has(l.id)).length - reglas - egresosRegistrados;
     return { procesador: pr.nombre, compensadas, acreditadas, acreditado: deCentavos(acreditado), quedan, lotes_confirmados: lotesConfirmados, reglas,
+             egresos_registrados: egresosRegistrados,
              gastos: Object.fromEntries(Object.entries(gastos).map(([k, v]) => [k, deCentavos(v)])) };
   });
   return { ...out, lotes_liquidados: liquidados ? liquidados.lotes.length : 0 };
