@@ -714,6 +714,11 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   conciliación de egresos): `parearEgresosDelSistema`, antes de las reglas y en cualquier cuenta, concilia una línea de egreso con un
   movimiento sin conciliar de la cuenta (pago de una orden, egreso manual, transferencia o débito de cheque) del mismo importe y hasta 5
   días de distancia, si la referencia del valor de la orden aparece en la operación o el concepto, o si es el único candidato de los dos lados.
+  **Pago registrado desde otra cuenta** (Fer, 02/12/2026: OP-000016 y OP-000017 quedaron desde BRUBANK y salieron de MERCADO PAGO SORELLE):
+  `pagosEnOtraCuenta` (`pagos_otra_cuenta` en `/fin/conciliacion`) propone una línea de egreso cuya operación o concepto contiene la
+  referencia de un valor (transferencia o efectivo) de una orden registrada desde otra cuenta, mismo importe, hasta 5 días, con el pago sin
+  conciliar (sólo por referencia, y si hay una sola orden posible). En la grilla de Conciliación de egresos se marca y se registra como las
+  demás: `POST /fin/conciliacion/mover-pago` anula la orden y registra otra igual con ese valor desde la cuenta de la línea, conciliada.
   El resumen muestra saldo del sistema contra el del extracto (la diferencia la explican las líneas pendientes), lo
   vendido sin acreditar por día y el **costo real por tipo de operación** (en la prueba con el extracto real:
   transferencia 4,23%, débito 6,5%, crédito 10,2%). Deshacer una línea conciliada así anula su movimiento (las dos

@@ -207,7 +207,10 @@ async function pintarGrilla() {
   }
   // Las transferencias a cuentas propias que propone la conciliación (por importe en las dos cuentas, o por el CBU de destino).
   const transf = new Map(cuentas.flatMap(({ d }) => (d.transferencias || []).map(t => [String(t.linea_id), t])));
-  const lineas = cuentas.flatMap(({ c, d }) => d.lineas.filter(l => String(l.importe).startsWith('-')).map(l => ({ ...l, cuenta: c.nombre, cuenta_id: c.id, transf: transf.get(String(l.id)) })))
+  // Un pago a proveedor que se registró desde otra cuenta (la referencia del pago está en la línea; Fer, 02/12/2026).
+  const otra = new Map(cuentas.flatMap(({ d }) => (d.pagos_otra_cuenta || []).map(t => [String(t.linea_id), t])));
+  const lineas = cuentas.flatMap(({ c, d }) => d.lineas.filter(l => String(l.importe).startsWith('-')).map(l => ({ ...l, cuenta: c.nombre, cuenta_id: c.id,
+      transf: transf.get(String(l.id)), pagoOtra: otra.get(String(l.id)) })))
     .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
   if (!lineas.length) { $('#grilla').replaceChildren(el('p', { className: 'vacio', textContent: 'No quedan egresos sin identificar.' })); $('#todas').disabled = true; return; }
   const central = sedes.find(x => x.es_central);
@@ -235,6 +238,14 @@ async function pintarGrilla() {
       el('span', { className: 'c' }, pp.nombre || l.concepto || 'Egreso', el('small', { textContent: det })),
       el('span', { className: 'i', textContent: pesos(String(l.importe).slice(1)) })];
     const f = { l, rub, sede, prov, ok, acc, chk, hecha: false };
+    if (l.pagoOtra) {
+      // Se registró el pago desde otra cuenta: al registrar se anula esa orden y se vuelve a registrar desde ésta.
+      const p = l.pagoOtra;
+      f.fila = el('div', { className: 'eg' }, ...celdas,
+        el('span', { className: 'tr' }, `Es el pago ${p.orden} a ${p.proveedor} (ref. ${p.referencia}), registrado desde ${p.cuenta}: pasarlo a esta cuenta`), acc);
+      f.mover = true;
+      return f;
+    }
     if (l.transf) {
       // Una transferencia a otra cuenta nuestra no lleva proveedor ni rubro: se registra como transferencia.
       const t = l.transf;
@@ -310,6 +321,15 @@ function quitar(f, nota) {
   setTimeout(() => { f.fila.classList.add('sale'); setTimeout(() => { f.fila.remove(); totalesG(); }, 350); }, 1200);
 }
 const visibles = () => filasG.filter(f => !cuentaG || f.l.cuenta === cuentaG);
+async function moverPago(f) {
+  if (f.hecha) return;
+  const p = f.l.pagoOtra;
+  f.ok.disabled = true;
+  try {
+    const r = await api('fin/conciliacion/mover-pago', { method: 'POST', body: { linea_id: f.l.id, orden_pago_id: p.orden_pago_id } });
+    quitar(f, `${r.anulada} anulada; ${r.nueva} desde esta cuenta`);
+  } finally { f.ok.disabled = false; contar(); }
+}
 async function registrarTransferencia(f) {
   if (f.hecha) return;
   const t = f.l.transf;
@@ -465,7 +485,8 @@ function abrirRevision() {
   const filas = fs.map(f => {
     const imp = pesos(String(f.l.importe).slice(1));
     let que;
-    if (f.transf) que = `Transferencia a ${f.l.transf.cuenta}`;
+    if (f.mover) que = `${f.l.pagoOtra.orden} a ${f.l.pagoOtra.proveedor}: se anula (estaba desde ${f.l.pagoOtra.cuenta}) y se registra otra igual desde esta cuenta`;
+    else if (f.transf) que = `Transferencia a ${f.l.transf.cuenta}`;
     else if (!f.rub.value) { faltan++; que = el('span', { className: 'falta-r', textContent: 'Falta elegir el rubro' }); }
     else if (f.rub.value.startsWith('tr:')) que = textoSel(f.rub);
     else que = [textoSel(f.prov).replace(/^Nuevo: (.*)$/, '$1 (proveedor nuevo)') || 'Sin proveedor', textoSel(f.rub), textoSel(f.sede) || 'Según la cuenta'].join(' · ');
@@ -487,7 +508,7 @@ $('#rvOk').onclick = async () => {
   $('#rvOk').disabled = true;
   let ok = 0; const errs = [];
   for (const f of fs) {
-    try { await (f.transf ? registrarTransferencia(f) : registrar(f)); ok++; }
+    try { await (f.mover ? moverPago(f) : f.transf ? registrarTransferencia(f) : registrar(f)); ok++; }
     catch (e) { errs.push(`${fecha(f.l.fecha)} ${pesos(String(f.l.importe).slice(1))}: ${e.message}`); }
     $('#rvOk').textContent = `Registrando… ${ok + errs.length} de ${fs.length}`;
   }

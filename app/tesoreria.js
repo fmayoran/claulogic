@@ -1244,7 +1244,73 @@ r.get('/fin/conciliacion', h(async (req, res) => {
     descartadas: descartadas.map(l => ({ ...l, lado: ladoDe(l) })).filter(l => !lado || l.lado === lado),
     sugerencias: lado === 'egresos' ? [] : await conDatosDeVenta(await sugerenciasProcesador(cuenta)), extractos, cobros,
     perdidos: lado === 'egresos' ? [] : (await pool.query(PERDIDO_SQL, [cuenta])).rows,
-    transferencias: (await transferenciasPropias(cuenta)).filter(x => !lado || ladoDe(x.linea) === lado) });
+    transferencias: (await transferenciasPropias(cuenta)).filter(x => !lado || ladoDe(x.linea) === lado),
+    pagos_otra_cuenta: lado === 'ingresos' ? [] : await pagosEnOtraCuenta(pool, cuenta) });
+}));
+
+// Un pago a proveedor registrado desde otra cuenta (pedido de Fer, 02/12/2026: OP-000016 de SanCayetano quedó desde BRUBANK y la plata
+// salió de MERCADO PAGO SORELLE). Una línea de egreso sin conciliar de esta cuenta cuyo número de operación, concepto o referencia
+// contiene la referencia de un valor (transferencia o efectivo) de una orden de pago registrada desde OTRA cuenta, por el mismo
+// importe, hasta 5 días de distancia, con el movimiento del pago sin conciliar. Sólo por referencia: el importe solo no alcanza.
+async function pagosEnOtraCuenta(c, cuenta, lineaId = null) {
+  const { rows } = await c.query(
+    `SELECT l.id AS linea_id, o.id AS orden_pago_id, 'OP-' || lpad(o.numero::text, 6, '0') AS orden, pv.nombre AS proveedor,
+            v.id AS valor_id, cu.id AS cuenta_id, cu.nombre AS cuenta, m.id AS movimiento_id, to_char(o.fecha, 'YYYY-MM-DD') AS fecha, v.referencia
+       FROM fin.extracto_linea l
+       JOIN fin.orden_pago_valor v ON v.importe = -l.importe AND v.medio IN ('transferencia', 'efectivo') AND length(v.referencia) >= 4
+            AND v.cuenta_id <> l.cuenta_id
+            AND (coalesce(l.operacion, '') || ' ' || coalesce(l.concepto, '') || ' ' || coalesce(l.referencia, '')) LIKE '%' || v.referencia || '%'
+       JOIN fin.orden_pago o ON o.id = v.orden_pago_id AND o.estado = 'registrada' AND abs(o.fecha - l.fecha) <= 5
+       JOIN logic.proveedor pv ON pv.id = o.proveedor_id
+       JOIN fin.cuenta cu ON cu.id = v.cuenta_id
+       JOIN fin.movimiento_tes m ON m.orden_pago_id = o.id AND m.cuenta_id = v.cuenta_id AND m.tipo = 'pago' AND m.salida = v.importe AND m.anula_a IS NULL
+      WHERE l.cuenta_id = $1::uuid AND l.importe < 0 AND l.compensa_a IS NULL AND l.descartada IS NULL
+        AND ($2::bigint IS NULL OR l.id = $2::bigint)
+        AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)
+        AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id)
+        AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id)
+        AND NOT EXISTS (SELECT 1 FROM fin.orden_pago_valor w WHERE w.orden_pago_id = o.id AND w.medio NOT IN ('transferencia', 'efectivo'))
+      ORDER BY l.id, abs(o.fecha - l.fecha)`, [cuenta, lineaId]);
+  // Una línea, una orden: si hay más de una posible, ninguna (que se resuelva a mano).
+  const porLinea = new Map();
+  for (const r of rows) porLinea.set(r.linea_id, porLinea.has(r.linea_id) ? null : r);
+  return [...porLinea.values()].filter(Boolean);
+}
+
+// Pasar el pago a la cuenta de la línea: se anula la orden de pago (vuelve lo pendiente de sus facturas y el movimiento de la otra
+// cuenta) y se registra otra igual, con ese valor desde esta cuenta, conciliada con la línea. Todo en una transacción.
+r.post('/fin/conciliacion/mover-pago', h(async (req, res) => {
+  const linea = numero(req.body.linea_id, { campo: 'la línea', requerido: true });
+  const out = await enTransaccion(async c => {
+    const { rows: [l] } = await c.query('SELECT id, cuenta_id FROM fin.extracto_linea WHERE id = $1 FOR UPDATE', [linea]);
+    if (!l) throw new ErrorUsuario('No existe esa línea.', 404);
+    const [p] = await pagosEnOtraCuenta(c, l.cuenta_id, linea);
+    if (!p || p.orden_pago_id !== texto(req.body.orden_pago_id, { campo: 'la orden de pago', requerido: true }))
+      throw new ErrorUsuario('La línea ya no corresponde a ese pago: volvé a cargar la pantalla.');
+    const { rows: [{ nombre: aca }] } = await c.query('SELECT nombre FROM fin.cuenta WHERE id = $1', [l.cuenta_id]);
+    await c.query('SELECT fin.anular_orden_pago($1::uuid, $2)', [p.orden_pago_id,
+      `Se pagó desde ${aca}, no desde ${p.cuenta}: se vuelve a registrar desde la conciliación`]);
+    const { rows: [n] } = await c.query(
+      `INSERT INTO fin.orden_pago (proveedor_id, fecha, notas, sociedad_id)
+       SELECT proveedor_id, fecha, concat_ws(' · ', notas, 'Reemplaza a ' || $2::text || ' (estaba desde ' || $3::text || ')'), sociedad_id
+         FROM fin.orden_pago WHERE id = $1::uuid RETURNING id, 'OP-' || lpad(numero::text, 6, '0') AS nro`, [p.orden_pago_id, p.orden, p.cuenta]);
+    for (const t of ['orden_pago_aplicacion', 'orden_pago_retencion']) {
+      const cols = t === 'orden_pago_aplicacion' ? 'comprobante_id, importe' : 'impuesto, jurisdiccion, regimen, certificado, importe';
+      await c.query(`INSERT INTO fin.${t} (orden_pago_id, ${cols}) SELECT $1, ${cols} FROM fin.${t} WHERE orden_pago_id = $2`, [n.id, p.orden_pago_id]);
+    }
+    await c.query(
+      `INSERT INTO fin.orden_pago_valor (orden_pago_id, medio, cuenta_id, importe, referencia)
+       SELECT $1, CASE WHEN id = $3 THEN 'transferencia' ELSE medio END, CASE WHEN id = $3 THEN $4::uuid ELSE cuenta_id END, importe, referencia
+         FROM fin.orden_pago_valor WHERE orden_pago_id = $2`, [n.id, p.orden_pago_id, p.valor_id, l.cuenta_id]);
+    await c.query('SELECT fin.registrar_orden_pago($1::uuid)', [n.id]);
+    const { rows: [m] } = await c.query(
+      `SELECT id FROM fin.movimiento_tes WHERE orden_pago_id = $1 AND cuenta_id = $2 AND tipo = 'pago' AND salida = (SELECT -importe FROM fin.extracto_linea WHERE id = $3)
+        ORDER BY id LIMIT 1`, [n.id, l.cuenta_id, linea]);
+    if (!m) throw new ErrorUsuario('No se encontró el movimiento del pago nuevo.');
+    await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [linea, m.id]);
+    return { anulada: p.orden, nueva: n.nro, nueva_id: n.id, desde: p.cuenta };
+  });
+  res.json({ ok: true, ...out });
 }));
 
 // Transferencias entre cuentas propias (pedido de Fer, 10/11/2026: "De una cuenta tuya - MercadoPago" en BRUBANK y "Transferencia
