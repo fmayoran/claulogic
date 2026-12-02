@@ -1416,8 +1416,8 @@ la guía y a `comun.css`, no a la pantalla.
   peso 600), texto normal, números tabulares. Radios: `--r` (8 px) en tarjetas, `--r-ctl` (6 px) en controles.
 - **Menú** (`FIJOS` y `GRUPOS` en `comun.js`; por área desde el 23/11/2026, Fer): todas las áreas desplegables, de a una abierta; cada área arranca por su tablero, que también está en Tableros (Fer, 24/11/2026): **Tableros** (Inicio, Ventas,
   Tesorería, Food cost y caja, Estado de resultados), **Finanzas** (entre Tableros y Ventas desde el 29/11/2026), **Ventas** (Proceso de ingresos, Ventas importadas),
-  **Abastecimiento** (Proceso de abastecimiento, Proveedores, Cuentas por pagar, Pagos sin factura), **Finanzas** (Conciliación de
-  egresos, Operaciones de tesorería, Conciliación, Cheques, Exportaciones para el contador), **Producción**
+  **Abastecimiento** (Tablero de compras, Proceso de abastecimiento, Pagos sin factura, Comprobantes sin detalle), **Finanzas** (Tablero de tesorería, Cuentas por pagar, Conciliación de egresos, Operaciones de tesorería, **Proveedores** (desde el 02/12/2026, Fer; con Facturas, Órdenes de pago y Cuenta corriente entre las ocultas),
+  Conciliación, Cheques, Exportaciones para el contador), **Producción**
   (stock, pedidos, remitos, recetas, producción, platos, frío, trazabilidad, etiquetas) y **Configuración** (el catálogo primero); abrir una cierra las otras. Cada
   área arranca por su proceso. Ya no hay "Procesos" ni "Registros"; la hoja "Procesos" del celular sale de `PROCESOS`. "Buscar o ir a…" (Ctrl+K, `buscarPantalla`)
   encuentra cualquier pantalla del menú. **En el celular** (Fer no encontraba los tableros): quien tiene finanzas o gestiona una

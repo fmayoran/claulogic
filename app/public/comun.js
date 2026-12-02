@@ -169,11 +169,13 @@ const GRUPOS = [
                 ['tablero-compras.html', 'Compras'], ['colaboradores.html', 'Colaboradores'], ['resultados.html', 'Estado de resultados']]],
   // Cada área arranca por su tablero, que también está en Tableros (Fer, 24/11/2026).
   // Finanzas, entre Tableros y Ventas (Fer, 29/11/2026).
-  ['Finanzas', [['tesoreria.html', 'Tablero de tesorería'], ['cuentas-pagar.html', 'Cuentas por pagar'], ['egresos.html', 'Conciliación de egresos'], ['operaciones-tesoreria.html', 'Operaciones de tesorería'], ['conciliacion.html', 'Conciliación'],
+  ['Finanzas', [['tesoreria.html', 'Tablero de tesorería'], ['cuentas-pagar.html', 'Cuentas por pagar'], ['egresos.html', 'Conciliación de egresos'], ['operaciones-tesoreria.html', 'Operaciones de tesorería'],
+                // Proveedores pasó de Abastecimiento a Finanzas (Fer, 02/12/2026): facturas, pagos, cuenta corriente y
+                // compras se ven y se operan desde su ficha.
+                ['proveedores.html', 'Proveedores'], ['conciliacion.html', 'Conciliación'],
                 ['cheques.html', 'Cheques'], ['exportaciones.html', 'Exportaciones para el contador']]],
   ['Ventas', [['ventas.html', 'Tablero de ventas'], ['ingresos.html', 'Proceso de ingresos'], ['procesar-ventas.html', 'Ventas importadas']]],
-  // Centrado en el proveedor (Fer, 24/11/2026): facturas, pagos, cuenta corriente y compras se ven y se operan desde su ficha.
-  ['Abastecimiento', [['tablero-compras.html', 'Tablero de compras'], ['abastecimiento.html', 'Proceso de abastecimiento'], ['proveedores.html', 'Proveedores'],
+  ['Abastecimiento', [['tablero-compras.html', 'Tablero de compras'], ['abastecimiento.html', 'Proceso de abastecimiento'],
                       ['pagos-sin-factura.html', 'Pagos sin factura'],
                       // Temporal (Fer, 30/11/2026): las facturas cargadas sólo por el total, para completarlas después.
                       ['comprobantes.html?sin_detalle=1', 'Comprobantes sin detalle']]],
@@ -187,8 +189,8 @@ const GRUPOS = [
                      ['rubros.html', 'Rubros y reglas'], ['almacenes.html', 'Almacenes'], ['unidades-productivas.html', 'Unidades productivas'], ['usuarios.html', 'Usuarios']]],
 ];
 // Fuera del menú, pero las encuentra "Buscar o ir a…" (se llega desde la ficha del proveedor y Cuentas por pagar).
-const OCULTAS = [['compras.html', 'Compras', 'Abastecimiento'], ['comprobantes.html', 'Facturas de proveedor', 'Abastecimiento'],
-                 ['ordenes-pago.html', 'Órdenes de pago', 'Abastecimiento'], ['cuenta-corriente.html', 'Cuenta corriente', 'Abastecimiento']];
+const OCULTAS = [['compras.html', 'Compras', 'Abastecimiento'], ['comprobantes.html', 'Facturas de proveedor', 'Finanzas'],
+                 ['ordenes-pago.html', 'Órdenes de pago', 'Finanzas'], ['cuenta-corriente.html', 'Cuenta corriente', 'Finanzas']];
 // Los procesos del día, para la hoja "Procesos" de la barra del celular: están repartidos en sus áreas.
 const PROCESOS = ['ingresos.html', 'abastecimiento.html', 'egresos.html', 'operaciones-tesoreria.html'];
 // Secciones que sólo tienen sentido con cierto permiso. El servidor lo exige igual; esto es para
