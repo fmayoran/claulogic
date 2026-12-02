@@ -270,27 +270,46 @@ r.post('/fin/comprobantes/:id/anular', h(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// Editar un comprobante registrado sin anularlo (pedido de Fer, 02/12/2026): lo que no mueve la cuenta corriente (número, vencimiento,
-// CAE, notas, renglones y percepciones) cambia; lo que la mueve (proveedor, sociedad, tipo, letra, fecha, total) lo controla la base, que
-// además exige que el total calculado siga dando el registrado (fin.abrir_edicion_registrado / fin.cerrar_edicion_registrado).
+// Editar un comprobante registrado (pedido de Fer, 02/12/2026). Lo que no mueve la cuenta corriente (número, vencimiento, CAE, notas,
+// renglones y percepciones con el mismo total) se cambia en el lugar: fin.abrir_edicion_registrado / fin.cerrar_edicion_registrado, y la
+// base exige que el total calculado siga dando el registrado. Si cambia algo de la deuda (proveedor, sociedad, tipo, letra, fecha, total,
+// "sin detalle" o el comprobante asociado) y no tiene pagos, en la misma transacción se anula el original ("Editado: cambió …") y se
+// registra el nuevo: el libro de la cuenta corriente queda con la reversa y el registro nuevo. Con pagos, eso no cambia.
 r.put('/fin/comprobantes/:id/registrado', h(async (req, res) => {
   const c = leerComprobante(req.body);
-  await enTransaccion(async cn => {
-    const { rows: [ant] } = await cn.query(`SELECT *, to_char(fecha, 'YYYY-MM-DD') AS fecha_txt FROM fin.comprobante WHERE id = $1::uuid FOR UPDATE`, [req.params.id]);
+  const out = await enTransaccion(async cn => {
+    const { rows: [ant] } = await cn.query(
+      `SELECT co.*, to_char(co.fecha, 'YYYY-MM-DD') AS fecha_txt, co.total::text AS total_txt,
+              (SELECT COUNT(*) FROM fin.pago_previo pp WHERE pp.comprobante_id = co.id) +
+              (SELECT COUNT(*) FROM fin.orden_pago_aplicacion a JOIN fin.orden_pago o ON o.id = a.orden_pago_id
+                WHERE a.comprobante_id = co.id AND o.estado <> 'anulada') +
+              (SELECT COUNT(*) FROM fin.liquidacion_comprobante l WHERE l.comprobante_id = co.id) AS pagos
+         FROM fin.comprobante co WHERE co.id = $1::uuid FOR UPDATE OF co`, [req.params.id]);
     if (!ant) throw new ErrorUsuario('No existe ese comprobante.', 404);
     if (ant.estado !== 'registrado') throw new ErrorUsuario('Sólo se edita así un comprobante registrado.');
-    if (c.proveedor_id !== ant.proveedor_id || c.sociedad_id !== ant.sociedad_id || c.tipo !== ant.tipo || c.letra !== ant.letra
-        || c.fecha !== ant.fecha_txt || !!c.sin_detalle !== ant.sin_detalle || (c.asociado_id || null) !== (ant.asociado_id || null))
-      throw new ErrorUsuario('En un comprobante registrado no cambian el proveedor, la sociedad, el tipo, la letra ni la fecha: usá Corregir.');
-    await cn.query('SELECT fin.abrir_edicion_registrado($1::uuid)', [ant.id]);
-    await cn.query(
-      `UPDATE fin.comprobante SET punto_venta = COALESCE($2::int, punto_venta), numero = COALESCE($3::bigint, numero),
-              vencimiento = COALESCE($4::date, fecha), cae = $5, notas = $6 WHERE id = $1`,
-      [ant.id, c.punto_venta, c.numero, c.vencimiento, c.cae, c.notas]);
-    if (!ant.sin_detalle) await guardarDetalle(cn, ant.id, c);
-    await cn.query('SELECT fin.cerrar_edicion_registrado($1::uuid)', [ant.id]);
+    const total = req.body.total == null || req.body.total === '' ? ant.total_txt : monto(req.body.total, { campo: 'El total impreso', requerido: true });
+    const cambios = [
+      c.proveedor_id !== ant.proveedor_id && 'el proveedor', c.sociedad_id !== ant.sociedad_id && 'la sociedad', c.tipo !== ant.tipo && 'el tipo',
+      c.letra !== ant.letra && 'la letra', c.fecha !== ant.fecha_txt && 'la fecha', !!c.sin_detalle !== ant.sin_detalle && 'el detalle',
+      (c.asociado_id || null) !== (ant.asociado_id || null) && 'el comprobante asociado', Number(total) !== Number(ant.total_txt) && 'el total',
+    ].filter(Boolean);
+    if (!cambios.length) {
+      await cn.query('SELECT fin.abrir_edicion_registrado($1::uuid)', [ant.id]);
+      await cn.query(
+        `UPDATE fin.comprobante SET punto_venta = COALESCE($2::int, punto_venta), numero = COALESCE($3::bigint, numero),
+                vencimiento = COALESCE($4::date, fecha), cae = $5, notas = $6 WHERE id = $1`,
+        [ant.id, c.punto_venta, c.numero, c.vencimiento, c.cae, c.notas]);
+      if (!ant.sin_detalle) await guardarDetalle(cn, ant.id, c);
+      await cn.query('SELECT fin.cerrar_edicion_registrado($1::uuid)', [ant.id]);
+      return { id: ant.id, cambios };
+    }
+    if (Number(ant.pagos)) throw new ErrorUsuario(`Tiene pagos aplicados: ${cambios.join(', ')} no cambia mientras tanto. Desvinculá el pago o anulá la orden de pago primero.`);
+    await cn.query('SELECT fin.anular_comprobante($1::uuid, $2)', [ant.id, `Editado: cambió ${cambios.join(', ')}`]);
+    const id = await insertarComprobante(cn, c);
+    await cn.query('SELECT fin.registrar_comprobante($1::uuid, $2::numeric)', [id, total]);
+    return { id, cambios, anulado: ant.id };
   });
-  res.json({ ok: true, id: req.params.id });
+  res.json({ ok: true, ...out });
 }));
 
 // Corregir un comprobante registrado que todavía no tiene pagos (pedido de Fer, 02/12/2026: "necesito editar una factura que aún no
