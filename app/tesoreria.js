@@ -106,7 +106,7 @@ r.get('/fin/tesoreria/por-acreditar', h(async (req, res) => {
        LEFT JOIN fin.operacion_portal o ON o.ticket_pago_id = p.id
              AND (o.procesador_id = pr.id OR (SELECT x.cobros_de FROM fin.procesador x WHERE x.id = o.procesador_id) = pr.id)
        LEFT JOIN fin.procesador po ON po.id = o.procesador_id
-      WHERE p.cobro_id IS NOT NULL AND NOT p.anulado AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
+      WHERE p.cobro_id IS NOT NULL AND NOT p.anulado AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL AND (p.importe <> 0 OR p.costos IS NOT NULL)
         AND (p.lote_id IS NULL OR EXISTS (SELECT 1 FROM fin.lote l WHERE l.id = p.lote_id AND l.movimiento_id IS NULL))
       GROUP BY 1, 2, 3, 4, 5, i.id, i.nombre ORDER BY 2, i.nombre`);
   // Las semanas de PedidosYa ya liquidadas: lo que va a llegar es lo de la liquidación, no el neto por pedido.
@@ -139,6 +139,8 @@ const PROCS_CUENTA = `(SELECT x.id FROM fin.procesador x WHERE x.cuenta_acredita
 // Un cobro cuya operación del portal es de un procesador que deposita en otra cuenta (lo de "Pago24 Acepto" cargado en Fudo como
 // Pago24) no se parea con una línea de la cuenta del parámetro n, aunque coincida el importe (30/11/2026: una transferencia del
 // 29/11 en la 210973 tomó el crédito de Acepto #2625 del mismo importe).
+// Un pago en $0 (un "SIN NOMBRE" vacío de Maxirest; Fer, 02/12/2026) no tiene nada que acreditar: no aparece como pendiente. Los de
+// PedidosYa en $0 con costos (cancelaciones) sí cuentan: llevan el cargo o la compensación a la liquidación.
 const SIN_OP_AJENA = n => `NOT EXISTS (SELECT 1 FROM fin.operacion_portal oa JOIN fin.procesador xa ON xa.id = oa.procesador_id
                  WHERE oa.ticket_pago_id = p.id AND xa.cuenta_acredita_id IS DISTINCT FROM $` + n + `::uuid)`;
 // Mercado Pago: un QR (o un cobro online, o un crédito en el Point) puede pagarse con una tarjeta de crédito cargada en la app, y
@@ -170,7 +172,7 @@ async function porCobrar({ porSede = false, detalle = false } = {}) {
          LEFT JOIN fin.operacion_portal o ON o.ticket_pago_id = p.id
                AND (o.procesador_id = pr.id OR (SELECT x.cobros_de FROM fin.procesador x WHERE x.id = o.procesador_id) = pr.id)
          LEFT JOIN fin.procesador po ON po.id = o.procesador_id
-        WHERE p.cobro_id IS NOT NULL AND NOT p.anulado AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL AND (p.lote_id IS NULL OR l.movimiento_id IS NULL)`),
+        WHERE p.cobro_id IS NOT NULL AND NOT p.anulado AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL AND (p.importe <> 0 OR p.costos IS NOT NULL) AND (p.lote_id IS NULL OR l.movimiento_id IS NULL)`),
     pool.query(
       `WITH h AS (
          SELECT mp.procesador_id, mp.tipo_operacion, (x.fecha - t.dia) AS d
@@ -1252,7 +1254,7 @@ r.get('/fin/conciliacion', h(async (req, res) => {
        FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.integracion i ON i.id = t.integracion_id
        JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
        JOIN fin.procesador pr ON pr.id = mp.procesador_id AND pr.id IN ${PROCS_CUENTA} AND pr.marca <> 'pedidosya'
-      WHERE NOT p.anulado AND t.estado = 'cerrado' AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
+      WHERE NOT p.anulado AND t.estado = 'cerrado' AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL AND (p.importe <> 0 OR p.costos IS NOT NULL)
         AND p.lote_id IS NULL
       ORDER BY t.dia, t.id_externo`, [cuenta, INMEDIATOS, A_PLAZO_MP, MARGEN_MP]);
   const { rows: descartadas } = await pool.query(
@@ -2143,7 +2145,7 @@ async function sugerenciasProcesador(cuenta) {
                   FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.medio m ON m.id = p.medio_id
                   JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
                  WHERE mp.procesador_id IN (SELECT x.id FROM fin.procesador x WHERE x.id IN ${PROCS_CUENTA} AND x.marca <> 'pedidosya') AND NOT p.anulado AND t.estado = 'cerrado'
-                   AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
+                   AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL AND (p.importe <> 0 OR p.costos IS NOT NULL)
                    AND p.liquida_el IS NULL AND p.lote_id IS NULL AND ${SIN_OP_AJENA(1)}
                  ORDER BY t.dia`, [cuenta]),
   ]);
@@ -2605,7 +2607,7 @@ async function resumenProcesador(cuenta) {
        FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id
        JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
        JOIN fin.procesador pr ON pr.id = mp.procesador_id AND pr.id IN ${PROCS_CUENTA} AND pr.marca <> 'pedidosya'
-      WHERE NOT p.anulado AND t.estado = 'cerrado' AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
+      WHERE NOT p.anulado AND t.estado = 'cerrado' AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL AND (p.importe <> 0 OR p.costos IS NOT NULL)
         AND p.lote_id IS NULL
         AND COALESCE((SELECT x.cuenta_acredita_id FROM fin.operacion_portal op JOIN fin.procesador x ON x.id = op.procesador_id
                        WHERE op.ticket_pago_id = p.id), pr.cuenta_acredita_id) = $1::uuid
@@ -2625,7 +2627,7 @@ async function resumenProcesador(cuenta) {
                        (current_date - t.dia)::int AS dias
                   FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.medio m ON m.id = p.medio_id
                   JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
-                 WHERE mp.procesador_id = $1 AND NOT p.anulado AND t.estado = 'cerrado' AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
+                 WHERE mp.procesador_id = $1 AND NOT p.anulado AND t.estado = 'cerrado' AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL AND (p.importe <> 0 OR p.costos IS NOT NULL)
                    AND p.liquida_el IS NULL AND p.lote_id IS NULL
                  GROUP BY t.dia, mp.tipo_operacion ORDER BY t.dia, mp.tipo_operacion`, [pr.id]),
     // Costo de cada cobro acreditado: los gastos conciliados de la misma operación del procesador (la de sus líneas
