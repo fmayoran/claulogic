@@ -245,7 +245,12 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   hasta $1 de diferencia se guarda como redondeo; más, no se registra.
 - Borrador → registrado → anulado. Registrado no se edita: se anula (movimiento inverso) y se recarga,
   o se hace nota de crédito. **"Corregir"** (Fer, 02/12/2026) lo hace en un paso para uno registrado sin pagos ni liquidación de PedidosYa:
-  `POST /fin/comprobantes/:id/corregir` lo anula y crea un borrador igual (renglones, percepciones y compras) que se abre para editar. No se anula una factura con notas registradas asociadas. Mismo número,
+  `POST /fin/comprobantes/:id/corregir` lo anula y crea un borrador igual (renglones, percepciones y compras) que se abre para editar.
+  **"Editar" sin anular** (Fer, 02/12/2026; migración 20261190): en uno registrado cambian el punto de venta, el número, el vencimiento, el
+  CAE, las notas, los renglones y las percepciones; no el proveedor, la sociedad, el tipo, la letra, la fecha ni el total (lo que mueve la
+  cuenta corriente). `PUT /fin/comprobantes/:id/registrado`: `fin.abrir_edicion_registrado` habilita la edición sólo en esa transacción
+  (`fin.edita_registrado`) y `fin.cerrar_edicion_registrado` exige que el total calculado siga dando el registrado (hasta $1, redondeo).
+  El renglón de la cuenta corriente conserva el número viejo en su texto. En pantalla, el formulario con esos campos fijos y sin el total. No se anula una factura con notas registradas asociadas. Mismo número,
   mismo proveedor: no se carga dos veces (salvo que el anterior esté anulado).
 - **Cuenta corriente** = libro mayor inmutable `fin.movimiento_cc` (haber: lo que se debe; debe: lo que
   lo baja). El saldo se deriva (`fin.saldo_proveedor`), como el stock. `fin.comprobante_pendiente`:

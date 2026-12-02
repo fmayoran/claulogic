@@ -270,6 +270,29 @@ r.post('/fin/comprobantes/:id/anular', h(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Editar un comprobante registrado sin anularlo (pedido de Fer, 02/12/2026): lo que no mueve la cuenta corriente (número, vencimiento,
+// CAE, notas, renglones y percepciones) cambia; lo que la mueve (proveedor, sociedad, tipo, letra, fecha, total) lo controla la base, que
+// además exige que el total calculado siga dando el registrado (fin.abrir_edicion_registrado / fin.cerrar_edicion_registrado).
+r.put('/fin/comprobantes/:id/registrado', h(async (req, res) => {
+  const c = leerComprobante(req.body);
+  await enTransaccion(async cn => {
+    const { rows: [ant] } = await cn.query(`SELECT *, to_char(fecha, 'YYYY-MM-DD') AS fecha_txt FROM fin.comprobante WHERE id = $1::uuid FOR UPDATE`, [req.params.id]);
+    if (!ant) throw new ErrorUsuario('No existe ese comprobante.', 404);
+    if (ant.estado !== 'registrado') throw new ErrorUsuario('Sólo se edita así un comprobante registrado.');
+    if (c.proveedor_id !== ant.proveedor_id || c.sociedad_id !== ant.sociedad_id || c.tipo !== ant.tipo || c.letra !== ant.letra
+        || c.fecha !== ant.fecha_txt || !!c.sin_detalle !== ant.sin_detalle || (c.asociado_id || null) !== (ant.asociado_id || null))
+      throw new ErrorUsuario('En un comprobante registrado no cambian el proveedor, la sociedad, el tipo, la letra ni la fecha: usá Corregir.');
+    await cn.query('SELECT fin.abrir_edicion_registrado($1::uuid)', [ant.id]);
+    await cn.query(
+      `UPDATE fin.comprobante SET punto_venta = COALESCE($2::int, punto_venta), numero = COALESCE($3::bigint, numero),
+              vencimiento = COALESCE($4::date, fecha), cae = $5, notas = $6 WHERE id = $1`,
+      [ant.id, c.punto_venta, c.numero, c.vencimiento, c.cae, c.notas]);
+    if (!ant.sin_detalle) await guardarDetalle(cn, ant.id, c);
+    await cn.query('SELECT fin.cerrar_edicion_registrado($1::uuid)', [ant.id]);
+  });
+  res.json({ ok: true, id: req.params.id });
+}));
+
 // Corregir un comprobante registrado que todavía no tiene pagos (pedido de Fer, 02/12/2026: "necesito editar una factura que aún no
 // está paga"). Registrado no se edita (la cuenta corriente es inmutable): se anula y nace un borrador igual, con sus renglones,
 // percepciones y compras, para cambiar lo que haga falta y volver a registrarlo. Todo en una transacción.

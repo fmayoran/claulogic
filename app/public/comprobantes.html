@@ -127,6 +127,7 @@
         <button type="button" id="recibirV" hidden>Recibir mercadería</button>
         <a id="verCC" href="cuenta-corriente.html">Ver cuenta corriente del proveedor</a>
         <span id="verCompras"></span>
+        <button type="button" id="editarReg" hidden title="Cambiar número, vencimiento, CAE, notas o renglones sin tocar el total">Editar</button>
         <button type="button" id="corregir" hidden title="Se anula y se abre una copia en borrador para editarla y volver a registrarla">Corregir</button>
         <button type="button" class="peligro" id="anular" hidden>Anular</button>
         <span class="msg" id="msgV"></span>
@@ -385,6 +386,7 @@ async function abrir(id) {
   try {
     ({ comprobante: comp } = await api('fin/comprobantes/' + id)); actual = id; msg(''); msg('', '', '#msgV');
     history.replaceState(null, '', 'comprobantes.html#' + id);
+    editandoReg = false; fijos(false);
     if (comp.estado === 'borrador') {
       $('#titulo').textContent = comp.nro + ' · ' + comp.proveedor;
       opcionesProveedor(f.proveedor_id, proveedores.filter(p => p.activo || p.id === comp.proveedor_id), comp.proveedor_id, undefined, p => proveedores.push(p));
@@ -398,10 +400,36 @@ async function abrir(id) {
       f.total.value = ''; f.sin_detalle.checked = !!comp.sin_detalle; aplicarSinDetalle();
       $('#registrar').hidden = false; $('#borrar').hidden = false;
       $('#recibirE').hidden = !yo.puede.catalogo || comp.compras.length > 0;
+      $('#guardar').textContent = 'Guardar borrador';
       vista('editar'); recalcular();
     } else ver();
     await cargarLista();
   } catch (e) { msg(e.message, 'mal'); }
+}
+// Editar uno registrado (Fer, 02/12/2026): el formulario con lo que mueve la cuenta corriente fijo (proveedor, sociedad, tipo, letra,
+// fecha, fiscal y sin detalle) y sin el total; al guardar, la base controla que el total calculado siga dando el registrado.
+let editandoReg = false;
+function fijos(on) {
+  for (const k of ['proveedor_id', 'sociedad_id', 'tipo', 'letra', 'fecha', 'fiscal', 'sin_detalle', 'asociado_id']) if (f[k]) f[k].disabled = on;
+  f.total.closest('.fila').hidden = on;
+}
+async function editarRegistrado() {
+  const c = comp;
+  $('#titulo').textContent = `Editar ${c.nro || $('#vTitulo').textContent} · ${c.proveedor}`;
+  opcionesProveedor(f.proveedor_id, proveedores.filter(p => p.activo || p.id === c.proveedor_id), c.proveedor_id, undefined, p => proveedores.push(p));
+  llenarSociedad(c.sociedad_id);
+  for (const k of ['tipo', 'letra', 'punto_venta', 'numero', 'fecha', 'vencimiento', 'cae', 'notas']) f[k].value = c[k] ?? '';
+  f.fiscal.checked = c.letra !== 'X'; aplicarFiscal(); vencTocado = true;
+  $('#asocWrap').hidden = c.tipo === 'factura';
+  $('#items tbody').replaceChildren(); c.items.forEach(filaItem);
+  $('#tributos tbody').replaceChildren(); c.tributos.forEach(filaTrib);
+  await alCambiarProveedor(c.compras.map(x => x.id)); await cargarAsociables(c.asociado_id);
+  f.total.value = ''; f.sin_detalle.checked = !!c.sin_detalle; aplicarSinDetalle();
+  editandoReg = true; fijos(true);
+  $('#registrar').hidden = true; $('#borrar').hidden = true; $('#recibirE').hidden = true;
+  $('#guardar').textContent = 'Guardar cambios';
+  vista('editar'); recalcular(); sinCambios(f);
+  msg(`El total (${pesos(c.total)}) no cambia: los renglones tienen que seguir sumando eso. Para cambiar proveedor, sociedad, tipo, letra, fecha o total, usá Corregir.`, 'aviso');
 }
 function ver() {
   const c = comp;
@@ -439,6 +467,8 @@ function ver() {
   $('#anular').hidden = c.estado !== 'registrado';
   // Corregir (Fer, 02/12/2026): registrada y sin pagos, se anula y se abre una copia en borrador.
   $('#corregir').hidden = !(c.estado === 'registrado' && !c.pagos_previos.length && !ops.length);
+  $('#editarReg').hidden = c.estado !== 'registrado';
+  $('#editarReg').onclick = () => editarRegistrado().catch(e => msg(e.message, 'mal', '#msgV'));
   // Pagar: la orden de pago ya armada con este comprobante. Volver: a las compras vinculadas.
   $('#pagar').hidden = !(c.estado === 'registrado' && c.tipo !== 'nota_credito' && c.pendiente && alPeso(c.pendiente) > 0n);
   $('#pagar').textContent = c.pendiente && alPeso(c.pendiente) > 0n ? `Pagar ${pesos(c.pendiente)}` : 'Pagar';
@@ -487,12 +517,13 @@ function leer() {
     compras: f.sin_detalle.checked ? [] : $$('#compras input[type=checkbox]:checked').map(x => x.value) };
 }
 async function guardar() {
+  if (editandoReg) { await api(`fin/comprobantes/${actual}/registrado`, { method: 'PUT', body: leer() }); return actual; }
   const d = await api(actual ? 'fin/comprobantes/' + actual : 'fin/comprobantes', { method: actual ? 'PUT' : 'POST', body: leer() });
   actual = d.id; return d.id;
 }
 f.onsubmit = async e => {
   e.preventDefault(); $('#guardar').disabled = true;
-  try { const id = await guardar(); await abrir(id); msg('Guardado como borrador.', 'ok'); }
+  try { const reg = editandoReg, id = await guardar(); await abrir(id); msg(reg ? 'Cambios guardados.' : 'Guardado como borrador.', 'ok', reg ? '#msgV' : undefined); }
   catch (e) { msg(e.message, 'mal'); }
   finally { $('#guardar').disabled = false; }
 };
@@ -528,6 +559,8 @@ $('#aProv').onclick = () => {
 // a Proveedores. Con cambios sin guardar, pregunta.
 $('#cancelar').onclick = () => {
   if (!f.classList.contains('sin-cambios') && !confirm('¿Descartar lo cargado?')) return;
+  // Editando uno registrado, cancelar vuelve a verlo como estaba.
+  if (editandoReg) { abrir(actual); return; }
   let previa = false;
   try { const u = new URL(document.referrer); previa = u.origin === location.origin && !u.pathname.endsWith('/comprobantes.html'); } catch {}
   if (previa && history.length > 1) history.back();
