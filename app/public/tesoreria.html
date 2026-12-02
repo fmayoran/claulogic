@@ -484,7 +484,10 @@ function pintarHoy() {
   const grupoDe = k => { const i = procs.indexOf(k); return procs.length > MAX_P && i >= MAX_P - 1 ? MAX_P - 1 : i; };
   const nombresG = procs.slice(0, procs.length > MAX_P ? MAX_P - 1 : MAX_P).concat(procs.length > MAX_P ? [`Otros (${procs.length - MAX_P + 1})`] : []);
   Graf.dona($('#gHoyAcr'), { items: procs.filter(k => (porProc.get(k) || 0) > 0).map(k => ({ clave: k, etiqueta: k, valor: porProc.get(k) })),
-    centro: Graf.compacto(n(deCentavos(suma(aAcreditar) + suma(efectivoPV)))), sub: 'por acreditar', maximo: MAX_P });
+    centro: Graf.compacto(n(deCentavos(suma(aAcreditar) + suma(efectivoPV)))), sub: 'por acreditar', maximo: MAX_P,
+    // Tocar un procesador abre de qué se compone (pedido de Fer, 02/12/2026): por estado y punto de venta, con sus ventas o semanas
+    // liquidadas, como en la vista Por acreditar; el efectivo, por local.
+    alElegir: k => k === EFE ? panelEfectivo(efe) : abrirProcAcr(k) });
   let ultimo = -1;
   p.dias.forEach((d, i) => { if (d.acreditaciones.length) ultimo = i; });
   const diasAcr = p.dias.slice(0, ultimo + 1);
@@ -777,6 +780,26 @@ async function pintarAcreditar() {
       ejeX: d => d === 'atrasado' ? 'atras.' : fecha(d).slice(0, 5), titulo: d => d === 'atrasado' ? 'Atrasado' : diaLargo(d), alElegir: i => panelCuando(cols[i][0], pc.hoy) });
     $('#cuandoDet').replaceChildren(el('details', { className: 'inact' }, el('summary', { textContent: 'Ver por día y procesador' }), cuandoEntra(pcF)));
   }
+}
+// Desde la dona de "Hoy y lo que viene": el detalle se pide una vez (como en la vista Por acreditar) y se abre el del procesador.
+async function abrirProcAcr(nombre) {
+  try {
+    if (!datos.pc) { msg('Cargando el detalle…', '', '#msgHoy'); datos.pc = await api('fin/tesoreria/por-cobrar?por_sede=1&detalle=1'); msg('', '', '#msgHoy'); }
+    detAcr = datos.pc.detalle.filter(d => !filial || (d.sociedad_id || SIN) === filial);
+    const d = detAcr.find(x => x.procesador === nombre);
+    if (!d) return msg(`No hay cobros pendientes de ${nombre} que expliquen el saldo.`, 'aviso', '#msgHoy');
+    panelAcr(d.procesador_id, null);
+  } catch (e) { msg(e.message, 'mal', '#msgHoy'); }
+}
+function panelEfectivo(cs) {
+  $('#aTitulo').textContent = 'Efectivo a rendir';
+  $('#aImporte').textContent = pesosC(suma(cs));
+  $('#aDatos').textContent = 'Lo cobrado en efectivo en cada local que todavía no se rindió. Se rinde en el paso 2 del Proceso de ingresos.';
+  $('#aCuerpo').replaceChildren(el('div', { className: 'lineas' }, ...cs.map(c => el('div', { className: 'linea' },
+    el('span', { className: 'd' }, el('b', { textContent: c.punto_venta || c.nombre }), el('small', { textContent: c.nombre })),
+    el('span', { className: 'i', textContent: pesos(c.saldo) }))),
+    el('a', { className: 'boton', href: 'ingresos.html', textContent: 'Ir a rendir' })));
+  $('#dlgAcr').showModal();
 }
 // El panel: un procesador (todos sus estados), un estado (todos los procesadores) o los dos. Primero el importe; después, por
 // estado, la explicación, de qué punto de venta viene y qué hacer.
