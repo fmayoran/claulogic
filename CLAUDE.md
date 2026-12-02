@@ -1011,6 +1011,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   el portal devuelve el CSV vacío sin error, así que se trae en tramos (un extracto cada uno) y se concilia al final. Pasó el 03/11/2026: la automática trajo
   noviembre con las ventas sólo hasta octubre, asentó una apertura al 31/10 y pareó cobros con ventas de otros días (se deshizo y se
   volvió a traer del 01/10). La apertura de un extracto no cuenta lo anulado: una cuenta a la que se le deshizo todo vuelve a empezar.
+- **Nombres de las cuentas de Pago24** (Fer, 02/12/2026): la del portal 210973 es **PAGO 24 BLUE** (antes "PAGO 24 - 210973"), con
+  **PAGO 24 BLUE a acreditar**; la de Acepto, **PAGO 24 ACEPTO** y **PAGO 24 ACEPTO a acreditar**. Los conceptos ya asentados conservan el nombre viejo.
 - **Pago24 con varias cuentas** (pedido de Fer, 29/11/2026; migración 20261183): CORTAFUEGO abrió "Pago24 Acepto" y lo que se cobra por
   ahí queda cargado en Fudo como Pago24. `fin.procesador.portal_cuenta` es el número de cuenta del portal que trae el extracto (si el usuario
   ve más de una de punto de venta; PAGO 24 quedó con 210973) y `fin.procesador.cobros_de` dice con qué procesador se cargan los cobros que
