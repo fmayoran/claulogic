@@ -251,7 +251,7 @@ const Conc = (() => {
   // Formatos de banco conocidos: se reconocen por el encabezado y se importan directo, sin mostrar el mapeo de columnas.
   const sinAcento = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
   const FORMATOS = [
-    { nombre: 'estado de cuenta de Brubank', decimal: ',',
+    { nombre: 'estado de cuenta de Brubank', clave: 'brubank', decimal: ',',
       columnas: { fecha: 'fecha', referencia: 'referencia', concepto: 'descripcion', credito: 'creditos', debito: 'debitos', saldo: 'saldo' },
       tambien: ['moneda', 'cuenta'] },
   ];
@@ -259,7 +259,7 @@ const Conc = (() => {
     const enc = (filas[0] || []).map(sinAcento);
     for (const f of FORMATOS) {
       if (![...Object.values(f.columnas), ...f.tambien].every(c => enc.includes(c))) continue;
-      return { nombre: f.nombre, decimal: f.decimal, mapa: Object.fromEntries(Object.entries(f.columnas).map(([rol, c]) => [rol, enc.indexOf(c)])) };
+      return { nombre: f.nombre, clave: f.clave, decimal: f.decimal, mapa: Object.fromEntries(Object.entries(f.columnas).map(([rol, c]) => [rol, enc.indexOf(c)])) };
     }
     return null;
   }
@@ -385,7 +385,7 @@ const Conc = (() => {
       }
       ok.disabled = true; avisar('Importando…');
       try {
-        const d = await api('fin/extractos', { method: 'POST', body: { cuenta_id: opc.cuenta(), archivo: csv.nombre, decimal: dec, filas, formato: csv.mp ? 'mercadopago' : null } });
+        const d = await api('fin/extractos', { method: 'POST', body: { cuenta_id: opc.cuenta(), archivo: csv.nombre, decimal: dec, filas, formato: csv.mp ? 'mercadopago' : csv.fmt && csv.fmt.clave || null } });
         let t = `Importado: ${d.nuevas} línea(s) nueva(s)` + (d.repetidas ? `, ${d.repetidas} ya estaban` : '') + (d.apertura ? `; saldo de apertura ${pesos(d.apertura)}` : '')
           + (d.cuentas_destino ? `; ${d.cuentas_destino} ya importada(s) tomaron la cuenta de destino` : '') + '.';
         const nota = csv.nota || '';

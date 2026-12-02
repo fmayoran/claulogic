@@ -1035,7 +1035,8 @@ async function importarExtracto(b) {
   const cuenta = texto(b.cuenta_id, { campo: 'la cuenta', requerido: true });
   const decimal = b.decimal === '.' ? '.' : ',';
   const filas = Array.isArray(b.filas) ? b.filas : [];
-  if (!filas.length) throw new ErrorUsuario('El extracto no tiene filas.');
+  // Un estado de cuenta de Brubank sin movimientos trae sólo el encabezado (pedido de Fer, 02/12/2026): vale igual, abajo.
+  if (!filas.length && b.formato !== 'brubank') throw new ErrorUsuario('El extracto no tiene filas.');
   if (filas.length > 5000) throw new ErrorUsuario('Demasiadas filas: importá el extracto por mes.');
   await exigirCuentaDelFormato(cuenta, filas, b.formato);
   const lineas = [], vistas = new Map(), conSaldo = [];
@@ -1082,6 +1083,19 @@ async function importarExtracto(b) {
       saldoInicial = { fecha: lineas.map(l => l.fecha).sort()[0], saldo: deCentavos(k(pri.saldo) - k(pri.imp)) };
       if (saldoFinal === null) saldoFinal = ult.saldo;
     }
+  }
+  // Brubank sin movimientos (pedido de Fer, 02/12/2026): no trae saldos, pero el nombre del archivo dice el período
+  // ("[2026-11-29 al 2026-12-01]") y sin movimientos el saldo es el del último extracto. Así esos días quedan cubiertos.
+  if (!lineas.length && !saldoInicial && b.formato === 'brubank') {
+    const per = periodoDeclarado(b.archivo, []);
+    if (!per) throw new ErrorUsuario('El extracto no tiene movimientos y el nombre del archivo no dice qué período cubre ("… 2026-11-29 al 2026-12-01 …"): bajalo de nuevo de Brubank sin cambiarle el nombre.');
+    const { rows: [ult] } = await pool.query(
+      `SELECT saldo_final::text AS saldo, to_char(hasta, 'YYYY-MM-DD') AS hasta FROM fin.extracto
+        WHERE cuenta_id = $1::uuid AND saldo_final IS NOT NULL AND hasta IS NOT NULL ORDER BY hasta DESC, importado_en DESC LIMIT 1`, [cuenta]);
+    if (!ult) throw new ErrorUsuario('El extracto no tiene movimientos y la cuenta no tiene otro extracto de donde tomar el saldo: importá primero uno con movimientos.');
+    if (ult.hasta < per.desde && (Date.parse(per.desde) - Date.parse(ult.hasta)) / 864e5 > 1)
+      throw new ErrorUsuario(`El extracto anterior llega hasta el ${ult.hasta.split('-').reverse().join('/')} y éste empieza el ${per.desde.split('-').reverse().join('/')}: falta el extracto del medio, que puede tener movimientos.`);
+    saldoInicial = { fecha: per.desde, saldo: ult.saldo }; saldoFinal = ult.saldo;
   }
   // Sin movimientos vale si trae los saldos: el período queda cubierto (un día sin movimientos en Mercado Pago).
   if (!lineas.length && !(saldoInicial && saldoFinal !== null)) throw new ErrorUsuario('El extracto no tiene movimientos ni saldos.');

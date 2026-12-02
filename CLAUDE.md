@@ -852,6 +852,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   directo, sin mostrar el mapeo; `FORMATOS` en `conciliar.js` para sumar otros bancos), con el saldo en cada fila y
   sin filas de saldo inicial ni final: si todas cierran con la anterior, `importarExtracto` saca el inicial y el final de la columna de
   saldo. Cada acreditación trae con su misma referencia "Impuesto SIRCREB" (5%) e "Impuesto Ley 25413 s/de" (0,6%).
+  **Sin movimientos** (Fer, 02/12/2026) el archivo trae sólo el encabezado: se importa igual (`formato: 'brubank'`), con el período del
+  nombre ("[2026-11-29 al 2026-12-01]") y el saldo del último extracto como inicial y final; si entre los dos queda un hueco, lo rechaza.
   Pago24 (verificado con su extracto de octubre): un movimiento por transacción; las tarjetas (Prisma) liquidan con
   "Gasto Transaccion" + "AR_IVA" aparte: débito en el día, crédito a los 2 días.
 - **Cierre diario** (rediseño de la operación de ingresos, etapa 1; decisiones de Fer, 26/10/2026; migración 20261110).
