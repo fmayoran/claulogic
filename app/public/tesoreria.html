@@ -67,6 +67,29 @@
   #dlgAcr h2{margin:0 0 2px;font-size:1.2rem;padding-right:36px;} #dlgAcr .a-imp{font-size:1.7rem;font-weight:700;margin:2px 0;font-variant-numeric:tabular-nums;}
   #dlgAcr .cap{color:var(--mut);font-size:.88rem;margin:0 0 12px;}
   #dlgAcr .a-est{border-top:1px solid var(--g-grilla);padding:12px 0;}
+  /* Composición por estado y filas por punto de venta (02/12/2026). */
+  #dlgAcr .a-comp{margin:4px 0 14px;} #dlgAcr .a-barra{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden;}
+  #dlgAcr .a-ley{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:4px;font-size:.9rem;}
+  #dlgAcr .a-ley li{display:grid;grid-template-columns:12px minmax(0,1fr) auto;align-items:center;gap:8px;} #dlgAcr .a-ley b{font-variant-numeric:tabular-nums;font-weight:600;}
+  #dlgAcr i[class^="e-"]{display:inline-block;width:10px;height:10px;border-radius:3px;}
+  #dlgAcr .e-revisar,#dlgAcr .e-sin_deposito{background:var(--mal);} #dlgAcr .e-falta_extracto{background:var(--aviso);}
+  #dlgAcr .e-a_plazo{background:var(--info);} #dlgAcr .e-lote{background:var(--acento);} #dlgAcr .e-por_venir{background:var(--mut);}
+  #dlgAcr .a-est > header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:2px;}
+  #dlgAcr .a-est > header .e{display:flex;align-items:center;gap:8px;font-size:.78rem;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);}
+  #dlgAcr .a-est > header .i{font-size:1.25rem;font-weight:650;font-stretch:80%;font-variant-numeric:tabular-nums;}
+  #dlgAcr .a-q{all:unset;cursor:pointer;width:18px;height:18px;border-radius:50%;border:1px solid var(--borde);text-align:center;font-size:.72rem;line-height:18px;color:var(--mut);}
+  #dlgAcr .a-q:hover,#dlgAcr .a-q:focus-visible{color:var(--acento);border-color:var(--acento);}
+  #dlgAcr .a-breve{margin:0 0 8px;font-size:.88rem;color:var(--mut);} #dlgAcr .a-ayuda{margin:0 0 8px;font-size:.85rem;color:var(--mut);background:var(--sel);border-radius:6px;padding:8px 10px;}
+  #dlgAcr details.a-fila{border-top:1px solid var(--g-grilla);}
+  #dlgAcr details.a-fila > summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:9px 0;}
+  #dlgAcr details.a-fila > summary::-webkit-details-marker{display:none;}
+  #dlgAcr details.a-fila > summary .n{font-weight:500;} #dlgAcr details.a-fila > summary .i{font-variant-numeric:tabular-nums;font-weight:600;}
+  #dlgAcr details.a-fila > summary small{grid-column:1 / -1;color:var(--mut);font-size:.8rem;}
+  #dlgAcr details.a-fila > summary:hover .n{color:var(--acento);}
+  #dlgAcr .a-det{background:var(--sel);border-radius:8px;padding:8px 10px;margin:0 0 10px;font-size:.85rem;}
+  #dlgAcr .a-det > .r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:2px 0;} #dlgAcr .a-det > .r .i{font-variant-numeric:tabular-nums;text-align:right;}
+  #dlgAcr .a-det > .r.menos{color:var(--mut);} #dlgAcr .a-det > .r.tot{font-weight:650;border-top:1px solid var(--g-grilla);margin-top:4px;padding-top:4px;}
+  #dlgAcr .a-det details.a-ventas{margin-top:6px;}
   #dlgAcr h3{display:flex;justify-content:space-between;gap:10px;font-size:.95rem;margin:0 0 4px;}
   #dlgAcr .linea{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:7px 0;border-bottom:1px solid var(--g-grilla);}
   #dlgAcr .linea .d{display:flex;flex-direction:column;} #dlgAcr .linea small{color:var(--mut);font-size:.82rem;}
@@ -804,27 +827,55 @@ function panelEfectivo(cs) {
 // El panel: un procesador (todos sus estados), un estado (todos los procesadores) o los dos. Primero el importe; después, por
 // estado, la explicación, de qué punto de venta viene y qué hacer.
 function panelAcr(proc, estado) {
+  // Rehecho a pedido de Fer (02/12/2026: mucho texto, todo al mismo nivel, importes repetidos). Arriba el total y una barra con cuánto
+  // hay en cada estado; después cada estado con su importe y una frase corta (la explicación larga, detrás de "?"); dentro, una fila
+  // por punto de venta con su importe y, en gris, cobros, ventas y cuándo paga. El desglose y las ventas, a pedido al tocar la fila.
   const xs = detAcr.filter(d => (!proc || d.procesador_id === proc) && (!estado || d.estado === estado));
   if (!xs.length) return;
   const nombreE = k => ESTADOS_ACR.find(e => e[0] === k)[1];
+  const total = suma(xs, 'saldo');
   $('#aTitulo').textContent = [proc ? xs[0].procesador : null, estado ? nombreE(estado) : null].filter(Boolean).join(' · ');
-  $('#aImporte').textContent = pesosC(suma(xs, 'saldo'));
+  $('#aImporte').textContent = pesosC(total);
   $('#aDatos').textContent = proc ? (xs[0].deposita ? `Deposita en ${xs[0].deposita}` + (xs[0].extracto_hasta ? ` · extracto hasta el ${fecha(xs[0].extracto_hasta)}` : ' · sin extractos') : 'Sin cuenta donde deposita') : cobros(pagosDe(xs));
-  const bloques = ESTADOS_ACR.filter(([k]) => xs.some(d => d.estado === k)).map(([k, t, desc, acc]) => {
+  const corta = d => fecha(d).slice(0, 5);
+  const rango = (d, h) => d === h ? corta(d) : `${corta(d)} al ${corta(h)}`;
+  const ests = ESTADOS_ACR.filter(([k]) => xs.some(d => d.estado === k));
+  const totE = k => suma(xs.filter(d => d.estado === k), 'saldo');
+  // La barra de composición, sólo si hay más de un estado; su leyenda son los títulos de cada estado, con el mismo color (sin repetir
+  // los importes).
+  const barra = ests.length > 1 ? el('div', { className: 'a-comp' },
+    el('div', { className: 'a-barra' }, ...ests.map(([k, t]) => el('span', { className: 'e-' + k, title: `${t}: ${pesosC(totE(k))}`,
+      style: `flex:${Math.max(0.02, n(deCentavos(totE(k))) / Math.max(1, n(deCentavos(total))))}` })))) : '';
+  const fila = (txt, imp, cls) => el('div', { className: 'r' + (cls ? ' ' + cls : '') }, el('span', { textContent: txt }), el('span', { className: 'i', textContent: imp }));
+  const bloques = ests.map(([k, t, desc, acc]) => {
     const ys = xs.filter(d => d.estado === k);
     const m = { ...ys[0], espera_desde: ys.map(x => x.espera_desde).sort()[0], espera_hasta: ys.map(x => x.espera_hasta).sort().at(-1) };
+    // Lo esencial en una frase; la explicación completa, a pedido.
+    const breve = k === 'lote' ? `Liquidado: paga ${m.espera_desde === m.espera_hasta ? 'el ' + corta(m.espera_desde) : 'del ' + rango(m.espera_desde, m.espera_hasta)}`
+      : k === 'por_venir' ? `Entra ${m.espera_desde === m.espera_hasta ? 'el ' + corta(m.espera_desde) : 'del ' + rango(m.espera_desde, m.espera_hasta)}` : '';
+    const largo = el('p', { className: 'a-ayuda', hidden: true, textContent: proc ? desc(m) : '' });
+    const q = proc ? el('button', { type: 'button', className: 'a-q', textContent: '?', title: 'Qué significa', onclick: () => { largo.hidden = !largo.hidden; } }) : '';
+    const filas = ys.map(x => {
+      const liqs = x.liquidaciones || [];
+      const una = liqs.length === 1 ? liqs[0] : null;
+      // La fecha de pago sólo si no es la que ya dice el estado.
+      const paga = una && !(k === 'lote' && m.espera_desde === m.espera_hasta && una.fecha_pago === m.espera_desde) ? `paga el ${corta(una.fecha_pago)}` : '';
+      const sub = [proc ? '' : x.procesador, cobros(x.pagos), `ventas ${rango(x.ventas_desde, x.ventas_hasta)}`, paga].filter(Boolean).join(' · ');
+      const cab = el('summary', {}, el('span', { className: 'n', textContent: x.punto_venta }), el('span', { className: 'i', textContent: pesos(x.saldo) }),
+        el('small', { textContent: sub + (proc ? '' : ` · ${desc(x)}`) }));
+      const det = el('div', { className: 'a-det' });
+      if (una) det.append(fila('Neto de los pedidos', pesos(una.neto_pedidos)), ...una.costos.filter(c => Number(c.costo)).map(c => fila(c.rubro, pesos(-Number(c.costo)), 'menos')),
+        fila('A cobrar', pesos(una.a_cobrar), 'tot'));
+      else if (liqs.length) det.append(liquidacionesAcr(x));
+      if ((!liqs.length || una) && (x.ventas || []).length) det.append(ventasAcr(x.ventas, x.punto_venta));
+      return el('details', { className: 'a-fila' }, cab, det);
+    });
     return el('section', { className: 'a-est' },
-      estado ? '' : el('h3', {}, el('span', { textContent: t }), el('span', { textContent: pesosC(suma(ys, 'saldo')) })),
-      // Con todos los procesadores, la explicación depende de cada uno: se dice debajo de cada renglón.
-      proc ? el('p', { className: 'cap', textContent: desc(m) }) : '',
-      el('div', { className: 'lineas' }, ...ys.map(x => el('div', { className: 'linea' },
-        el('span', { className: 'd' }, el('b', { textContent: proc ? x.punto_venta : `${x.procesador} · ${x.punto_venta}` }),
-          el('small', { textContent: `${cobros(x.pagos)} · ventas ${rangoFechas(x.ventas_desde, x.ventas_hasta)}` + (proc ? '' : ` · ${desc(x)}`) })),
-        el('span', { className: 'i', textContent: pesos(x.saldo) }),
-        x.liquidaciones ? liquidacionesAcr(x) : x.ventas && x.ventas.length ? ventasAcr(x.ventas, x.punto_venta) : ''))),
+      estado ? '' : el('header', {}, el('span', { className: 'e' }, el('i', { className: 'e-' + k }), t, q), el('span', { className: 'i', textContent: pesosC(suma(ys, 'saldo')) })),
+      breve ? el('p', { className: 'a-breve', textContent: breve }) : '', largo, ...filas,
       acc ? el('a', { className: 'boton', href: acc[1], textContent: acc[0] }) : '');
   });
-  $('#aCuerpo').replaceChildren(...bloques);
+  $('#aCuerpo').replaceChildren(barra, ...bloques);
   $('#dlgAcr').showModal();
 }
 

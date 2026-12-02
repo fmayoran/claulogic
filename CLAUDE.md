@@ -1440,6 +1440,10 @@ la guía y a `comun.css`, no a la pantalla.
   chico en la cabecera (`.et-mini`). Arriba, la barra de avance y los **accesos directos** (Necesito comprar, Llegó mercadería, Cargar
   factura, Proceso de ingresos, Clasificar egresos, Operaciones de tesorería, según permisos): Inicio es el panel operativo (Fer). Los **indicadores del mes hasta ayer** van en la
   columna del costado (debajo en el celular). Sin finanzas, sólo la etapa de compras y almacén.
+- **Jerarquía y sin repetir** (Fer, 02/12/2026, sobre el panel de por acreditar: "todo con el mismo tono, datos duplicados, lo importante
+  y el detalle al mismo nivel"): lo importante arriba y grande, títulos que se distinguen (tamaño, peso, color de estado), el detalle en
+  gris y a pedido, las explicaciones detrás de un "?", y nunca el mismo dato dos veces. Se mira la captura antes de desplegar
+  (`VER_JS` en `ver_pantallas.py` corre un JavaScript en la página para abrir un panel con datos de ejemplo).
 - **Cuatro moldes de pantalla**: tablero (cifras, gráficos, detalle en panel lateral), proceso (etapas, lo que hay para resolver y
   su acción), registro (cifras, filtros por estado, lista y ficha) y configuración.
 - **Componentes de proceso** (`comun.css`): `.proc` + `.vias` + `.est` (línea con estaciones, para Inicio), `ol.pasos`

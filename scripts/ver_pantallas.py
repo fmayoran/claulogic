@@ -161,6 +161,9 @@ with sync_playwright() as p:
         page.route('**/api/**', api)
         page.goto(base + pag, wait_until='networkidle')
         page.wait_for_timeout(400)
+        # VER_JS: un archivo con JavaScript que se corre en la página antes de la captura (abrir un panel con datos de ejemplo).
+        if os.environ.get('VER_JS'):
+            page.evaluate(open(os.environ['VER_JS']).read()); page.wait_for_timeout(400)
         nombre = '%s/%s-%s-%d.png' % (out, pag.split('.')[0].split('#')[0], tema, ancho)
         clic = partes[3] if len(partes) > 3 else None
         if clic and clic.startswith('='):
