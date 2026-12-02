@@ -127,6 +127,7 @@
         <button type="button" id="recibirV" hidden>Recibir mercadería</button>
         <a id="verCC" href="cuenta-corriente.html">Ver cuenta corriente del proveedor</a>
         <span id="verCompras"></span>
+        <button type="button" id="corregir" hidden title="Se anula y se abre una copia en borrador para editarla y volver a registrarla">Corregir</button>
         <button type="button" class="peligro" id="anular" hidden>Anular</button>
         <span class="msg" id="msgV"></span>
       </div>
@@ -436,6 +437,8 @@ function ver() {
   $('#yaPagado').onclick = () => elegirPagoPrevio(c);
   $('#verCC').href = 'cuenta-corriente.html#' + c.proveedor_id;
   $('#anular').hidden = c.estado !== 'registrado';
+  // Corregir (Fer, 02/12/2026): registrada y sin pagos, se anula y se abre una copia en borrador.
+  $('#corregir').hidden = !(c.estado === 'registrado' && !c.pagos_previos.length && !ops.length);
   // Pagar: la orden de pago ya armada con este comprobante. Volver: a las compras vinculadas.
   $('#pagar').hidden = !(c.estado === 'registrado' && c.tipo !== 'nota_credito' && c.pendiente && alPeso(c.pendiente) > 0n);
   $('#pagar').textContent = c.pendiente && alPeso(c.pendiente) > 0n ? `Pagar ${pesos(c.pendiente)}` : 'Pagar';
@@ -543,6 +546,14 @@ $('#recibirE').onclick = async () => {
 $('#borrar').onclick = async () => {
   if (!confirm('¿Borrar este borrador?')) return;
   try { await api('fin/comprobantes/' + actual, { method: 'DELETE' }); await cargarLista(); nuevo(); } catch (e) { msg(e.message, 'mal'); }
+};
+$('#corregir').onclick = async () => {
+  if (!confirm('Se anula este comprobante y se abre una copia en borrador con los mismos datos, para corregirla y volver a registrarla. ¿Seguir?')) return;
+  try {
+    const r = await api(`fin/comprobantes/${actual}/corregir`, { method: 'POST', body: {} });
+    await abrir(r.id);
+    msg('Copia en borrador: corregí lo que haga falta y registrala de nuevo. La anterior quedó anulada.', 'ok');
+  } catch (e) { msg(e.message, 'mal', '#msgV'); }
 };
 $('#anular').onclick = async () => {
   const motivo = prompt('Motivo de la anulación (se asienta el movimiento inverso en la cuenta corriente):');

@@ -270,6 +270,41 @@ r.post('/fin/comprobantes/:id/anular', h(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Corregir un comprobante registrado que todavía no tiene pagos (pedido de Fer, 02/12/2026: "necesito editar una factura que aún no
+// está paga"). Registrado no se edita (la cuenta corriente es inmutable): se anula y nace un borrador igual, con sus renglones,
+// percepciones y compras, para cambiar lo que haga falta y volver a registrarlo. Todo en una transacción.
+r.post('/fin/comprobantes/:id/corregir', h(async (req, res) => {
+  const id = await enTransaccion(async cn => {
+    const { rows: [c] } = await cn.query(
+      `SELECT co.*, p.pendiente, (SELECT COUNT(*) FROM fin.pago_previo pp WHERE pp.comprobante_id = co.id) AS previos,
+              (SELECT COUNT(*) FROM fin.orden_pago_aplicacion a JOIN fin.orden_pago o ON o.id = a.orden_pago_id
+                WHERE a.comprobante_id = co.id AND o.estado <> 'anulada') AS ordenes,
+              (SELECT COUNT(*) FROM fin.liquidacion_comprobante l WHERE l.comprobante_id = co.id) AS liquidado
+         FROM fin.comprobante co LEFT JOIN fin.comprobante_pendiente p ON p.comprobante_id = co.id
+        WHERE co.id = $1::uuid FOR UPDATE OF co`, [req.params.id]);
+    if (!c) throw new ErrorUsuario('No existe ese comprobante.', 404);
+    if (c.estado !== 'registrado') throw new ErrorUsuario('Sólo se corrige un comprobante registrado; un borrador se edita directamente.');
+    if (Number(c.previos) || Number(c.ordenes)) throw new ErrorUsuario('Tiene pagos aplicados: desvinculalos o anulá la orden de pago antes de corregirlo.');
+    if (Number(c.liquidado)) throw new ErrorUsuario('Es una factura de una liquidación de PedidosYa: se corrige deshaciendo la liquidación.');
+    await cn.query('SELECT fin.anular_comprobante($1::uuid, $2)', [c.id, 'Se corrige: se vuelve a cargar como borrador']);
+    const { rows: [n] } = await cn.query(
+      `INSERT INTO fin.comprobante (proveedor_id, tipo, letra, punto_venta, numero, fecha, vencimiento, cae, asociado_id, notas, sociedad_id, sin_detalle)
+       SELECT proveedor_id, tipo, letra, punto_venta, numero, fecha, vencimiento, cae, asociado_id, notas, sociedad_id, sin_detalle
+         FROM fin.comprobante WHERE id = $1 RETURNING id`, [c.id]);
+    await cn.query(
+      `INSERT INTO fin.comprobante_item (comprobante_id, orden, producto_id, compra_item_id, descripcion, unidad, cantidad, precio_unitario, descuento_pct, alicuota, rubro_id)
+       SELECT $2, orden, producto_id, compra_item_id, descripcion, unidad, cantidad, precio_unitario, descuento_pct, alicuota, rubro_id
+         FROM fin.comprobante_item WHERE comprobante_id = $1`, [c.id, n.id]);
+    await cn.query(
+      `INSERT INTO fin.comprobante_tributo (comprobante_id, tipo, jurisdiccion, descripcion, importe)
+       SELECT $2, tipo, jurisdiccion, descripcion, importe FROM fin.comprobante_tributo WHERE comprobante_id = $1`, [c.id, n.id]);
+    await cn.query(`INSERT INTO fin.comprobante_compra (comprobante_id, compra_id) SELECT $2, compra_id FROM fin.comprobante_compra WHERE comprobante_id = $1
+                    ON CONFLICT DO NOTHING`, [c.id, n.id]);
+    return n.id;
+  });
+  res.status(201).json({ ok: true, id });
+}));
+
 // Facturas registradas del proveedor, para asociarles una nota de crédito o de débito.
 r.get('/fin/facturas', h(async (req, res) => {
   const proveedor = texto(req.query.proveedor, { campo: 'el proveedor', requerido: true });

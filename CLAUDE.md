@@ -244,7 +244,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   la base, también para la vista previa (`/fin/comprobantes/calcular`). Se carga el total impreso:
   hasta $1 de diferencia se guarda como redondeo; más, no se registra.
 - Borrador → registrado → anulado. Registrado no se edita: se anula (movimiento inverso) y se recarga,
-  o se hace nota de crédito. No se anula una factura con notas registradas asociadas. Mismo número,
+  o se hace nota de crédito. **"Corregir"** (Fer, 02/12/2026) lo hace en un paso para uno registrado sin pagos ni liquidación de PedidosYa:
+  `POST /fin/comprobantes/:id/corregir` lo anula y crea un borrador igual (renglones, percepciones y compras) que se abre para editar. No se anula una factura con notas registradas asociadas. Mismo número,
   mismo proveedor: no se carga dos veces (salvo que el anterior esté anulado).
 - **Cuenta corriente** = libro mayor inmutable `fin.movimiento_cc` (haber: lo que se debe; debe: lo que
   lo baja). El saldo se deriva (`fin.saldo_proveedor`), como el stock. `fin.comprobante_pendiente`:
