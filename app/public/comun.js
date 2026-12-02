@@ -169,10 +169,10 @@ const GRUPOS = [
                 ['tablero-compras.html', 'Compras'], ['colaboradores.html', 'Colaboradores'], ['resultados.html', 'Estado de resultados']]],
   // Cada área arranca por su tablero, que también está en Tableros (Fer, 24/11/2026).
   // Finanzas, entre Tableros y Ventas (Fer, 29/11/2026).
-  ['Finanzas', [['tesoreria.html', 'Tablero de tesorería'], ['cuentas-pagar.html', 'Cuentas por pagar'], ['egresos.html', 'Conciliación de egresos'], ['operaciones-tesoreria.html', 'Operaciones de tesorería'],
-                // Proveedores pasó de Abastecimiento a Finanzas (Fer, 02/12/2026): facturas, pagos, cuenta corriente y
-                // compras se ven y se operan desde su ficha.
-                ['proveedores.html', 'Proveedores'], ['conciliacion.html', 'Conciliación'],
+  // Proveedores pasó de Abastecimiento a Finanzas, segundo (Fer, 02/12/2026): facturas, pagos, cuenta corriente y
+  // compras se ven y se operan desde su ficha.
+  ['Finanzas', [['tesoreria.html', 'Tablero de tesorería'], ['proveedores.html', 'Proveedores'], ['cuentas-pagar.html', 'Cuentas por pagar'], ['egresos.html', 'Conciliación de egresos'],
+                ['operaciones-tesoreria.html', 'Operaciones de tesorería'], ['conciliacion.html', 'Conciliación'],
                 ['cheques.html', 'Cheques'], ['exportaciones.html', 'Exportaciones para el contador']]],
   ['Ventas', [['ventas.html', 'Tablero de ventas'], ['ingresos.html', 'Proceso de ingresos'], ['procesar-ventas.html', 'Ventas importadas']]],
   ['Abastecimiento', [['tablero-compras.html', 'Tablero de compras'], ['abastecimiento.html', 'Proceso de abastecimiento'],
