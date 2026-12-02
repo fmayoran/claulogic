@@ -343,7 +343,7 @@ const pendientesPeya = () => peyaPend ||= api('pos/peya/pendientes').then(d => d
 // ── 1. Ventas ──
 function textoSincronizacion(p) {
   if (p.modo !== 'api') return 'Ventas por archivo: se importan a mano.';
-  const u = p.ultima_corrida, auto = p.sincroniza_auto ? 'Se traen solas a las 5:00' : 'Sincronización automática en pausa';
+  const u = p.ultima_corrida, auto = p.sincroniza_auto ? 'Se traen solas a las 6:00' : 'Sincronización automática en pausa';
   if (!u) return `${auto} · todavía no se trajo nada.`;
   const cuando = (u.fecha === new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10) ? 'hoy ' : fecha(u.fecha) + ' ') + hora(u.iniciada_en);
   return `${auto} · última vez: ${cuando}` + (u.ok ? ` (hasta el ${fecha(u.hasta)})` : u.ok === false ? ' (falló)' : ' (en curso)') + '.';

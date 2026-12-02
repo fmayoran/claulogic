@@ -124,7 +124,7 @@ function leerIntegracion(b) {
     apiKey: texto(b.apiKey), apiSecret: texto(b.apiSecret),
     // Maxirest: usuario (mail) y clave de Maxirest Cloud, y el código del restaurante si el usuario tiene más de uno.
     mail: texto(b.mail), password: texto(b.password), cliente: texto(b.cliente),
-    // Por API se traen solas todos los días a las 5:00 (se puede pausar); por archivo, siempre a mano.
+    // Por API se traen solas todos los días a las 6:00 (y a las 8:00 los artículos de Maxirest que faltaban) (se puede pausar); por archivo, siempre a mano.
     sincroniza_auto: !!b.sincroniza_auto,
     // PedidosYa integrado al sistema de venta: desde ese día sus pedidos completan las ventas del sistema principal.
     en_principal_desde: fecha(b.en_principal_desde, { campo: 'Desde cuándo PedidosYa entra por el sistema de venta' }),
@@ -479,6 +479,25 @@ async function correr(req, integ, automatica, desdePedido = null, hastaPedido = 
     console.error(`Corrida automática (${integ.nombre}):`, e.message);
     return null;
   }
+}
+
+// Segunda vuelta para los artículos de Maxirest (pedido de Fer, 02/12/2026): a las 6:00 Maxirest suele tener las ventas del día
+// anterior pero no su informe de artículos, y sin él la venta de un local con varios stores queda sin repartir. A las 8:00 el
+// programador vuelve a traer ayer en los Maxirest con traída automática a los que les falten artículos de las últimas dos semanas
+// (`correr` ya repide esos días). Es una corrida más, no la automática del día.
+async function reintentarArticulos(req) {
+  const { rows } = await pool.query(
+    `SELECT i.*, s.nombre AS sede FROM pos.integracion i JOIN org.sede s ON s.id = i.sede_id
+      WHERE i.activa AND s.activa AND i.modo = 'api' AND i.sistema = 'maxirest' AND i.sincroniza_auto AND i.credenciales IS NOT NULL
+        AND EXISTS (SELECT 1 FROM pos.ticket t WHERE t.integracion_id = i.id AND t.estado = 'cerrado'
+                      AND t.dia >= current_date - 14 AND t.dia < current_date
+                      AND NOT EXISTS (SELECT 1 FROM pos.articulo_dia a WHERE a.integracion_id = i.id AND a.dia = t.dia))`);
+  const { rows: [{ ayer }] } = await pool.query(`SELECT to_char(current_date - 1, 'YYYY-MM-DD') AS ayer`);
+  for (const integ of rows) {
+    try { await correr(req, integ, false, ayer, ayer); }
+    catch (e) { console.error(`Reintento de artículos (${integ.nombre}):`, e.message); }
+  }
+  return rows.length;
 }
 
 // "Traer ahora": la misma corrida, pedida a mano (no consume la automática del día).
@@ -2169,5 +2188,5 @@ r.post('/pos/efectivo/:integracion/diferencia', h(async (req, res) => {
   res.status(201).json({ ok: true });
 }));
 
-Object.assign(r, { correrAutomaticas, correr, vincularPedidos });
+Object.assign(r, { correrAutomaticas, reintentarArticulos, correr, vincularPedidos });
 module.exports = r;

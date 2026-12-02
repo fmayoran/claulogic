@@ -858,7 +858,9 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   sincronización falló o no corrió, días sin importar (archivo), medios sin asignar, diferencias, ventas abiertas y
   cobros listos (los días con el mismo problema en un renglón), efectivo a rendir, cobros sin acreditar a los 3 días y
   lotes que no aparecieron en el banco (`GET /pos/cierre?dias=`).
-  - **Sincronización automática si es por API** (todos los días a las 5:00, hora de la cocina; trae desde el día
+  - **Sincronización automática si es por API** (todos los días a las 6:00, hora de la cocina, desde el 02/12/2026 (antes 5:00); a las 8:00 `reintentarArticulos` vuelve a traer
+    ayer en los Maxirest automáticos a los que les faltan artículos de las últimas dos semanas, que a las 6 Maxirest todavía no tiene y sin
+    ellos la venta de un local con varios stores queda sin repartir (Fer); trae desde el día
     siguiente a la última corrida buena, al menos los 3 últimos días, hasta ayer) y **manual si es por archivo**. Se pausa
     con la casilla de la ficha de la sede (`pos.integracion.sincroniza_auto`). `app/programador.js` se fija cada minuto
     (si la app estaba caída a las 5, corre al volver; `PROGRAMADOR=no` lo apaga). Cada corrida queda en `pos.corrida`
