@@ -722,6 +722,12 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   referencia de un valor (transferencia o efectivo) de una orden registrada desde otra cuenta, mismo importe, hasta 5 días, con el pago sin
   conciliar (sólo por referencia, y si hay una sola orden posible). En la grilla de Conciliación de egresos se marca y se registra como las
   demás: `POST /fin/conciliacion/mover-pago` anula la orden y registra otra igual con ese valor desde la cuenta de la línea, conciliada.
+  **Cargo sobre los pagos** (Fer, 02/12/2026; migración 20261188): PAGO 24 BLUE le suma un 1% a lo que se paga desde su cuenta
+  (`fin.procesador.cargo_pagos`). Es un gasto bancario, no parte de la factura: la grilla de egresos registra esa línea en dos partes (lo
+  pagado con proveedor, rubro y local, con su X por ese importe, y el cargo a Gastos bancarios), y `parearEgresosDelSistema` concilia una
+  línea igual a un pago más el cargo (hasta $1) con el pago y un egreso por la diferencia a Gastos bancarios. Se corrigió así el pago a
+  Melo Caterine del 18/11 (Recaudación de $1.717.000: $1.700.000 de la factura X 274 y $17.000 de cargo; se anularon la OP-000005, que lo
+  repetía desde la 210973, y la X 351).
   El resumen muestra saldo del sistema contra el del extracto (la diferencia la explican las líneas pendientes), lo
   vendido sin acreditar por día y el **costo real por tipo de operación** (en la prueba con el extracto real:
   transferencia 4,23%, débito 6,5%, crédito 10,2%). Deshacer una línea conciliada así anula su movimiento (las dos

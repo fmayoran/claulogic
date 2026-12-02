@@ -199,6 +199,14 @@ function sumarProveedor(p, salvo) {
     }
   }
 }
+// El cargo que el procesador suma a los pagos que salen de su cuenta (PAGO 24 BLUE, 1%; Fer, 02/12/2026): la línea es el pago más el
+// cargo. Se registra en dos partes: lo pagado (con proveedor, rubro y local) y el cargo a Gastos bancarios, así la factura no se infla.
+function cargoDe(cp, l) {
+  if (!cp || !cp.pct) return null;
+  const total = Number(String(l.importe).slice(1)), pct = Number(cp.pct), base = Math.round(total / (1 + pct / 100));
+  const cargo = Math.round(total - base);
+  return cargo > 0 ? { base, cargo, pct, procesador: cp.procesador } : null;
+}
 async function pintarGrilla() {
   if (!rubros.length) {
     const [r, s, p] = await Promise.all([api('fin/rubros'), api('sedes').catch(() => ({ sedes: [] })), api('proveedores')]);
@@ -210,7 +218,7 @@ async function pintarGrilla() {
   // Un pago a proveedor que se registró desde otra cuenta (la referencia del pago está en la línea; Fer, 02/12/2026).
   const otra = new Map(cuentas.flatMap(({ d }) => (d.pagos_otra_cuenta || []).map(t => [String(t.linea_id), t])));
   const lineas = cuentas.flatMap(({ c, d }) => d.lineas.filter(l => String(l.importe).startsWith('-')).map(l => ({ ...l, cuenta: c.nombre, cuenta_id: c.id,
-      transf: transf.get(String(l.id)), pagoOtra: otra.get(String(l.id)) })))
+      transf: transf.get(String(l.id)), pagoOtra: otra.get(String(l.id)), cargo: cargoDe(d.cargo_pagos, l) })))
     .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
   if (!lineas.length) { $('#grilla').replaceChildren(el('p', { className: 'vacio', textContent: 'No quedan egresos sin identificar.' })); $('#todas').disabled = true; return; }
   const central = sedes.find(x => x.es_central);
@@ -233,7 +241,8 @@ async function pintarGrilla() {
     // número de operación y, en una transferencia a banco, el CBU de destino.
     const pp = Conc.partes(String(l.concepto || '').split(' · ')[0]), dest = String(l.concepto || '').split(' · ').slice(1).join(' · ');
     const hora = l.aprobada_en ? new Date(l.aprobada_en).toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
-    const det = [dest, hora && `${hora} h`, (l.operacion || pp.numero) && `Op. ${l.operacion || pp.numero}`, l.cuenta_destino && `CBU ${l.cuenta_destino}`].filter(Boolean).join(' · ');
+    const det = [dest, hora && `${hora} h`, (l.operacion || pp.numero) && `Op. ${l.operacion || pp.numero}`, l.cuenta_destino && `CBU ${l.cuenta_destino}`,
+      l.cargo && `pago ${pesos(String(l.cargo.base))} + ${l.cargo.pct.toLocaleString('es-AR')}% de ${l.cargo.procesador} ${pesos(String(l.cargo.cargo))}`].filter(Boolean).join(' · ');
     const celdas = [el('span', { className: 'f', textContent: fecha(l.fecha) }),
       el('span', { className: 'c' }, pp.nombre || l.concepto || 'Egreso', el('small', { textContent: det })),
       el('span', { className: 'i', textContent: pesos(String(l.importe).slice(1)) })];
@@ -460,7 +469,15 @@ async function registrar(f) {
     return;
   }
   try {
-    const r = await api('fin/conciliacion', { method: 'POST',
+    let r;
+    if (f.l.cargo) {
+      const banc = rubros.find(x => x.clave === 'bancario');
+      if (!banc) throw new Error('Falta el rubro Gastos bancarios.');
+      const p = await api('fin/conciliacion/partes', { method: 'POST', body: { linea_id: f.l.id, partes: [
+        { importe: String(f.l.cargo.base), concepto, rubro_id: f.rub.value, sede_id: f.sede.disabled ? null : f.sede.value || null },
+        { importe: String(f.l.cargo.cargo), rubro_id: banc.id, concepto: `Cargo de ${f.l.cargo.procesador} (${f.l.cargo.pct.toLocaleString('es-AR')}%) · ${concepto}` }] } });
+      r = { movimiento_id: p.movimiento_ids[0] };
+    } else r = await api('fin/conciliacion', { method: 'POST',
       body: { linea_id: f.l.id, crear: { concepto, rubro_id: f.rub.value, sede_id: f.sede.disabled ? null : f.sede.value || null } } });
     let nota = 'Registrado';
     if (nombre && r.movimiento_id) {
@@ -489,7 +506,8 @@ function abrirRevision() {
     else if (f.transf) que = `Transferencia a ${f.l.transf.cuenta}`;
     else if (!f.rub.value) { faltan++; que = el('span', { className: 'falta-r', textContent: 'Falta elegir el rubro' }); }
     else if (f.rub.value.startsWith('tr:')) que = textoSel(f.rub);
-    else que = [textoSel(f.prov).replace(/^Nuevo: (.*)$/, '$1 (proveedor nuevo)') || 'Sin proveedor', textoSel(f.rub), textoSel(f.sede) || 'Según la cuenta'].join(' · ');
+    else que = [textoSel(f.prov).replace(/^Nuevo: (.*)$/, '$1 (proveedor nuevo)') || 'Sin proveedor', textoSel(f.rub), textoSel(f.sede) || 'Según la cuenta'].join(' · ')
+      + (f.l.cargo ? ` · ${pesos(String(f.l.cargo.base))}, y ${pesos(String(f.l.cargo.cargo))} de cargo de ${f.l.cargo.procesador} a Gastos bancarios` : '');
     const pp = Conc.partes(String(f.l.concepto || '').split(' · ')[0]);
     return el('div', { className: 'rv' }, el('span', { className: 'f', textContent: fecha(f.l.fecha) }),
       el('span', { className: 'c' }, `${f.l.cuenta} · ${pp.nombre || f.l.concepto || 'Egreso'}`, el('small', {}, que)),

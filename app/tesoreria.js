@@ -1259,7 +1259,10 @@ r.get('/fin/conciliacion', h(async (req, res) => {
     sugerencias: lado === 'egresos' ? [] : await conDatosDeVenta(await sugerenciasProcesador(cuenta)), extractos, cobros,
     perdidos: lado === 'egresos' ? [] : (await pool.query(PERDIDO_SQL, [cuenta])).rows,
     transferencias: (await transferenciasPropias(cuenta)).filter(x => !lado || ladoDe(x.linea) === lado),
-    pagos_otra_cuenta: lado === 'ingresos' ? [] : await pagosEnOtraCuenta(pool, cuenta) });
+    pagos_otra_cuenta: lado === 'ingresos' ? [] : await pagosEnOtraCuenta(pool, cuenta),
+    // El cargo que el procesador suma a los pagos que salen de esta cuenta (PAGO 24 BLUE, 1%): la grilla de egresos lo separa.
+    cargo_pagos: (await pool.query(`SELECT max(cargo_pagos)::text AS pct, min(nombre) AS procesador FROM fin.procesador
+                                     WHERE cuenta_acredita_id = $1::uuid AND activo AND cargo_pagos IS NOT NULL`, [cuenta])).rows[0] });
 }));
 
 // Un pago a proveedor registrado desde otra cuenta (pedido de Fer, 02/12/2026: OP-000016 de SanCayetano quedó desde BRUBANK y la plata
@@ -1812,6 +1815,11 @@ async function conciliarTrasCobrar(req, cobroIds) {
 // mismo importe hasta 5 días de distancia si la referencia del pago aparece en la operación o el concepto de la línea, o si es el único
 // candidato de los dos lados. Si hay dudas (dos pagos iguales sin referencia), queda para resolver a mano.
 async function parearEgresosDelSistema(c, cuenta) {
+  // Con cargo sobre los pagos (PAGO 24 BLUE suma un 1%; Fer, 02/12/2026), la línea es el pago más el cargo: se concilia con el pago y
+  // un egreso por la diferencia, a Gastos bancarios. Hasta $1 de redondeo.
+  const { rows: [pc] } = await c.query(
+    `SELECT p.nombre, p.cargo_pagos::text AS pct FROM fin.procesador p WHERE p.cuenta_acredita_id = $1::uuid AND p.activo AND p.cargo_pagos IS NOT NULL
+      ORDER BY p.nombre LIMIT 1`, [cuenta]);
   const { rows: pares } = await c.query(
     `WITH l AS (
        SELECT l.id, l.fecha, -l.importe AS importe, coalesce(l.operacion, '') || ' ' || l.concepto || ' ' || l.referencia AS texto
@@ -1819,7 +1827,7 @@ async function parearEgresosDelSistema(c, cuenta) {
         WHERE l.cuenta_id = $1::uuid AND l.importe < 0 AND l.compensa_a IS NULL AND l.descartada IS NULL
           AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)),
      m AS (
-       SELECT m.id, m.fecha, m.salida AS importe,
+       SELECT m.id, m.fecha, m.salida AS importe, m.concepto,
               (SELECT string_agg(v.referencia, ' ') FROM fin.orden_pago_valor v
                 WHERE v.orden_pago_id = m.orden_pago_id AND v.cuenta_id = m.cuenta_id AND length(v.referencia) >= 4) AS refs
          FROM fin.movimiento_tes m
@@ -1827,18 +1835,28 @@ async function parearEgresosDelSistema(c, cuenta) {
           AND m.tipo IN ('pago', 'egreso', 'transferencia', 'debito_cheque')
           AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id)
           AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id))
-     SELECT l.id AS linea, m.id AS mov, abs(l.fecha - m.fecha) AS dias,
+     SELECT l.id AS linea, m.id AS mov, abs(l.fecha - m.fecha) AS dias, (l.importe - m.importe)::text AS cargo, m.concepto,
             (m.refs IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(string_to_array(m.refs, ' ')) r WHERE r <> '' AND l.texto LIKE '%' || r || '%')) AS por_ref
-       FROM l JOIN m ON m.importe = l.importe AND abs(l.fecha - m.fecha) <= 5
-      ORDER BY 4 DESC, 3, l.id, m.id`, [cuenta]);
+       FROM l JOIN m ON abs(l.fecha - m.fecha) <= 5
+        AND (m.importe = l.importe OR ($2::numeric IS NOT NULL AND abs(l.importe - round(m.importe * (1 + $2::numeric / 100), 2)) <= 1))
+      ORDER BY 6 DESC, 3, l.id, m.id`, [cuenta, pc ? pc.pct : null]);
   const nL = new Map(), nM = new Map();
   for (const p of pares) { nL.set(p.linea, (nL.get(p.linea) || 0) + 1); nM.set(p.mov, (nM.get(p.mov) || 0) + 1); }
   const usL = new Set(), usM = new Set();
-  let n = 0;
+  let n = 0, rubroBanc = null;
   for (const p of pares) {
     if (usL.has(p.linea) || usM.has(p.mov)) continue;
     if (!p.por_ref && (nL.get(p.linea) > 1 || nM.get(p.mov) > 1)) continue;
     await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [p.linea, p.mov]);
+    if (centavos(p.cargo) > 0n) {
+      const { rows: [l] } = await c.query('SELECT fecha FROM fin.extracto_linea WHERE id = $1', [p.linea]);
+      const { rows: [g] } = await c.query(
+        `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, salida, concepto) VALUES ($1,$2,'egreso',$3,$4) RETURNING id`,
+        [l.fecha, cuenta, p.cargo, `Cargo de ${pc.nombre} (${Number(pc.pct).toLocaleString('es-AR')}%) · ${p.concepto || 'pago'}`.slice(0, 300)]);
+      if (!rubroBanc) ({ rows: [rubroBanc] } = await c.query(`SELECT id FROM fin.rubro WHERE clave = 'bancario'`));
+      if (rubroBanc) await c.query('INSERT INTO fin.clasificacion (movimiento_id, rubro_id) VALUES ($1,$2)', [g.id, rubroBanc.id]);
+      await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [p.linea, g.id]);
+    }
     usL.add(p.linea); usM.add(p.mov); n++;
   }
   return n;
