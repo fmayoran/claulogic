@@ -626,6 +626,9 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
     sin su medio de pago) → *diferencia* (lo cobrado no coincide con lo vendido) → *listo para cobrar* →
     *cobrado*. Alertas: medios sin asignar, diferencia, ventas anuladas, y ventas que seguían **abiertas** al
     sincronizar (`pos.sincronizacion_dia`, lo único que se guarda: ese día no está completo).
+  - **Una venta abierta no frena el día** (pedido de Fer, 02/12/2026: un delivery de $2.000 abierto dejó sin cobrar el 01/12 de
+    CORTAFUEGO): `procesarListos` cobra lo cerrado; la abierta no se trae hasta que cierra y queda el aviso para volver a traer el día.
+    Al traerla entra como venta nueva y su pago va en otro cobro del mismo día (un día puede tener varios `pos.cobro`).
   - **Los días sin observaciones se procesan solos** (decisión de Fer, 25/10/2026): al sincronizar o importar,
     si quien lo hace tiene finanzas, `procesarListos` procesa cada día del rango con medios asignados, cobrado
     = vendido y sin ventas abiertas, cada uno en su transacción; la respuesta trae `cobros.procesados` y

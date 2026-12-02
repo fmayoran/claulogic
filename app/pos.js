@@ -1569,7 +1569,7 @@ function estadoJornada(j) {
   if (j.pagos_sin_asignar) alertas.push({ tipo: 'bloquea', texto: `${j.pagos_sin_asignar} pago(s) con un medio del sistema sin su medio de pago asignado.` });
   if (j.peya_sin_pedido) alertas.push({ tipo: 'bloquea', texto: `${j.peya_sin_pedido} venta(s) cobradas con PedidosYa sin su pedido: importá el archivo de PedidosYa del día (paso 1 de Ingresos).` });
   if (Math.abs(dif) >= 0.01) alertas.push({ tipo: 'diferencia', texto: `Lo cobrado (${$p(j.cobrado)}) no coincide con lo vendido (${$p(j.vendido)}): diferencia ${$p(dif)}.` });
-  if (j.abiertas) alertas.push({ tipo: 'aviso', texto: `Al sincronizar había ${j.abiertas} venta(s) abierta(s): volvé a traer el día cuando cierren.` });
+  if (j.abiertas) alertas.push({ tipo: 'aviso', texto: `Al sincronizar había ${j.abiertas} venta(s) abierta(s): lo cerrado se cobra igual; volvé a traer el día cuando cierren para sumarlas.` });
   if (j.anuladas) alertas.push({ tipo: 'info', texto: `${j.anuladas} venta(s) anulada(s) en el día (no suman).` });
   // Antes de cobros_desde: venta histórica, sin cobros (septiembre; decisión de Fer, 08/11/2026).
   if (j.historico) return { ...j, diferencia: dif.toFixed(2), estado: 'historico',
@@ -1689,7 +1689,10 @@ async function procesarListos(req, integ, desde = null, hasta = null) {
   const procesados = [], revisar = [], cobros = [];
   for (const j of rows.map(estadoJornada)) {
     if (!j.pagos_pendientes || j.historico) continue;
-    if (j.estado !== 'listo' || j.abiertas) {
+    // Una venta que seguía abierta no frena el día (pedido de Fer, 02/12/2026: un delivery de $2.000 abierto dejó sin cobrar los
+    // $1.743.500 del 01/12 de CORTAFUEGO): se cobra lo cerrado, y la abierta no se trae hasta que cierra. Cuando se vuelve a traer
+    // el día (la automática repasa los 3 últimos), entra como venta nueva y su pago se cobra aparte, en otro cobro del mismo día.
+    if (j.estado !== 'listo') {
       revisar.push({ dia: j.dia, estado: j.estado, motivo: j.alertas.filter(a => a.tipo !== 'info').map(a => a.texto).join(' ') });
       continue;
     }
@@ -2069,7 +2072,7 @@ r.get('/pos/cierre', h(async (req, res) => {
     porDia('mal', 'peya', d => d.ventas && d.peya_sin_pedido, ds => `${ds.reduce((a, d) => a + d.peya_sin_pedido, 0)} venta(s) cobradas con PedidosYa esperan su pedido: falta importar el archivo de PedidosYa${enDias(ds)}.`);
     porDia('mal', 'diferencia', d => d.ventas && !d.pagos_sin_asignar && !d.peya_sin_pedido && d.pagos_pendientes && !cuadra(d), ds => `Lo cobrado no coincide con lo vendido${enDias(ds)}.`);
     porDia('aviso', 'abiertas', d => d.abiertas, ds => `${ds.reduce((a, d) => a + d.abiertas, 0)} venta(s) seguían abiertas: falta volver a traer ${ds.length === 1 ? 'el día' : 'esos días'}.`);
-    porDia('aviso', 'listos', d => d.ventas && !d.pagos_sin_asignar && !d.peya_sin_pedido && d.pagos_pendientes && cuadra(d) && !d.abiertas, ds => `Cobros listos para procesar${enDias(ds)}.`);
+    porDia('aviso', 'listos', d => d.ventas && !d.pagos_sin_asignar && !d.peya_sin_pedido && d.pagos_pendientes && cuadra(d), ds => `Cobros listos para procesar${enDias(ds)}.`);
     if (i.peya_pendientes) tareas.push({ tipo: 'peya', clase: 'peya_pendientes', nivel: 'mal',
       texto: `${i.peya_pendientes} pedido(s) de PedidosYa no encontraron su venta en el sistema de venta del local.` });
     if (centavos(i.efectivo_a_rendir) > 0n) tareas.push({ tipo: 'efectivo', nivel: pendEf.length > 2 ? 'mal' : 'aviso', importe: i.efectivo_a_rendir,
