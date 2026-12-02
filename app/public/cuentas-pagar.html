@@ -32,6 +32,7 @@
   .sem-lista{display:grid;gap:6px;padding:8px 0 0 12px;border-left:2px solid var(--line);}
   .sem-lista .it{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;font-size:.92rem;}
   .neg{color:var(--mal);font-weight:600;}
+  a.prov-link{font-weight:600;color:inherit;text-decoration:none;border-bottom:1px dotted var(--mut);} a.prov-link:hover{color:var(--acento);border-bottom-color:var(--acento);}
 </style>
 </head>
 <body>
@@ -153,6 +154,10 @@
 <script src="comun.js"></script>
 <script src="graficos.js"></script>
 <script>
+// El nombre del proveedor lleva a su ficha (pedido de Fer, 02/12/2026), en todas las listas de esta pantalla.
+const provLink = x => x.proveedor_id
+  ? el('a', { className: 'prov-link', href: 'proveedores.html#p/' + x.proveedor_id, textContent: x.proveedor, onclick: ev => ev.stopPropagation() })
+  : el('b', { textContent: x.proveedor || '' });
 let d = null, tramo = null, vista = 'factura', sociedades = [];
 // Las cifras de arriba filtran (Fer, 30/11/2026): vencido y vence en 7 días, las facturas; por recibir y recibido sin factura, su lista.
 let filtro = null;
@@ -214,7 +219,7 @@ function pintar() {
 
   // Mercadería por recibir
   filas($('#listaR'), d.por_recibir, c => el('tr', {},
-    el('td', { className: 'prov' }, el('b', { textContent: c.proveedor }), c.estado === 'borrador' ? el('small', { textContent: 'pedido sin terminar' }) : ''),
+    el('td', { className: 'prov' }, provLink(c), c.estado === 'borrador' ? el('small', { textContent: 'pedido sin terminar' }) : ''),
     el('td', {}, fecha(c.fecha), c.dias > 7 ? el('span', { className: 'tag aviso', style: 'margin-left:6px', textContent: `hace ${plural(c.dias, 'día')}` }) : ''),
     td(c.productos || '—', 'wrap'),
     td(c.importe ? pesos(c.importe) + (c.sin_precio ? ' + sin precio' : '') : 'sin precio', 'num'),
@@ -223,17 +228,17 @@ function pintar() {
 
   // Recibido sin factura
   filas($('#listaS'), d.sin_factura, c => el('tr', {},
-    el('td', { className: 'prov' }, el('b', { textContent: c.proveedor }), c.borrador_id ? el('small', { textContent: 'la factura está cargada sin registrar' }) : ''),
+    el('td', { className: 'prov' }, provLink(c), c.borrador_id ? el('small', { textContent: 'la factura está cargada sin registrar' }) : ''),
     el('td', {}, fecha(c.recibida), c.dias > 7 ? el('span', { className: 'tag aviso', style: 'margin-left:6px', textContent: `hace ${plural(c.dias, 'día')}` }) : ''),
     td(c.importe ? pesos(c.importe) : '—', 'num'),
     el('td', { className: 'acc' }, el('button', { type: 'button', className: 'chico', textContent: c.borrador_id ? 'Registrar factura' : 'Cargar factura', onclick: () => { location.href = `abastecimiento.html#${c.id}/comprobante`; } }))),
     'Toda la mercadería recibida tiene su factura.', 4);
 
   $('#cCred').hidden = !d.creditos.length || !!filtro;
-  filas($('#listaC'), d.creditos, c => el('tr', {}, td(c.proveedor), el('td', {}, el('a', { href: 'comprobantes.html#' + c.id, textContent: c.nro }), ' · ', fecha(c.fecha)),
+  filas($('#listaC'), d.creditos, c => el('tr', {}, el('td', {}, provLink(c)), el('td', {}, el('a', { href: 'comprobantes.html#' + c.id, textContent: c.nro }), ' · ', fecha(c.fecha)),
     td(pesos(c.disponible), 'num')), '', 3);
   $('#cCheq').hidden = !d.cheques.length || !!filtro;
-  filas($('#listaQ'), d.cheques, c => el('tr', {}, td(c.proveedor || '—'), td(`${c.banco} Nº ${c.numero} · ${c.cuenta}`, 'wrap'),
+  filas($('#listaQ'), d.cheques, c => el('tr', {}, el('td', {}, c.proveedor ? provLink(c) : '—'), td(`${c.banco} Nº ${c.numero} · ${c.cuenta}`, 'wrap'),
     el('td', {}, fecha(c.fecha_pago), c.dias > 0 ? el('span', { className: 'tag aviso', style: 'margin-left:6px', textContent: 'ya debería haberse debitado' }) : ''),
     td(pesos(c.importe), 'num')), '', 4);
   etiquetarTodas();
@@ -257,7 +262,7 @@ function pintarFacturas() {
     $('#selBar').hidden = !xs.length;
     if (!xs.length) return $('#selBar').replaceChildren();
     $('#selBar').replaceChildren(
-      el('span', {}, el('b', { textContent: plural(xs.length, 'factura') + ' de ' + xs[0].proveedor }), todas && xs[0].sociedad ? ' · ' + xs[0].sociedad : ''),
+      el('span', {}, el('b', {}, plural(xs.length, 'factura') + ' de ', provLink(xs[0])), todas && xs[0].sociedad ? ' · ' + xs[0].sociedad : ''),
       el('span', { textContent: pesos(deCentavos(SUMA(xs.map(f => f.pendiente)))) }),
       el('button', { type: 'button', className: 'prim chico', textContent: xs.length > 1 ? 'Pagar juntas' : 'Pagar', onclick: () => pagarJuntas(xs) }),
       el('button', { type: 'button', className: 'chico', textContent: 'Quitar la selección', onclick: () => { elegidas.clear(); pintarFacturas(); etiquetarTodas(); } }));
@@ -275,7 +280,7 @@ function pintarFacturas() {
     const xs = [...g.values()].sort((a, b) => (b.vencido > a.vencido ? 1 : b.vencido < a.vencido ? -1 : 0) || (b.pendiente > a.pendiente ? 1 : -1));
     $('#cabF').replaceChildren(el('tr', {}, ...['Proveedor', 'Facturas', 'Primer vencimiento', 'Vencido', 'Pendiente', ''].map((h, i) => el('th', { className: i === 3 || i === 4 ? 'num' : '', textContent: h }))));
     filas($('#listaF'), xs, x => el('tr', {},
-      el('td', { className: 'prov' }, el('b', { textContent: x.proveedor }), todas && x.sociedad ? el('small', { textContent: x.sociedad }) : ''),
+      el('td', { className: 'prov' }, provLink(x), todas && x.sociedad ? el('small', { textContent: x.sociedad }) : ''),
       td(String(x.fs.length)), td(x.prox ? fecha(x.prox) : '—'),
       td(x.vencido ? pesos(deCentavos(x.vencido)) : '—', 'num'), td(pesos(deCentavos(x.pendiente)), 'num'),
       el('td', { className: 'acc' },
@@ -299,7 +304,7 @@ function pintarFacturas() {
       chk.dataset.id = f.id;
       return el('tr', {},
         el('td', { className: 'chk' }, chk),
-        el('td', { className: 'prov' }, el('b', { textContent: f.proveedor }), todas && f.sociedad ? el('small', { textContent: f.sociedad }) : ''),
+        el('td', { className: 'prov' }, provLink(f), todas && f.sociedad ? el('small', { textContent: f.sociedad }) : ''),
         el('td', {}, el('a', { href: 'comprobantes.html#' + f.id, textContent: f.nro }), el('small', { style: 'display:block;color:var(--mut)', textContent: `${fecha(f.fecha)} · total ${pesos(f.total)}` })),
         el('td', {}, venceTxt(f)),
         td(pesos(f.pendiente), 'num'),
@@ -372,12 +377,12 @@ async function cargarCal() {
     if (!abierta) return [tr];
     const det = el('div', { className: 'sem-lista' },
       ...w.facturas.map(f => el('div', { className: 'it' },
-        el('span', {}, el('b', { textContent: f.proveedor }), ' · ', el('a', { href: 'comprobantes.html#' + f.id, textContent: f.nro }), ' · ',
+        el('span', {}, provLink(f), ' · ', el('a', { href: 'comprobantes.html#' + f.id, textContent: f.nro }), ' · ',
           f.vencida ? el('span', { className: 'tag mal', textContent: 'vencida ' + fecha(f.vencimiento) }) : 'vence ' + fecha(f.vencimiento)),
         el('span', {}, pesos(f.pendiente), ' ', el('button', { type: 'button', className: 'chico', textContent: 'Pagar',
           onclick: e => { e.stopPropagation(); pagoRapido({ proveedor_id: f.proveedor_id, comprobante_id: f.id, pendiente: f.pendiente, nro: f.nro,
             alPagar: () => { msg('Pago registrado.', 'ok'); cargarCal(); } }); } })))),
-      ...w.cheques.map(c => el('div', { className: 'it' }, el('span', {}, el('b', { textContent: c.proveedor || 'Cheque' }), ` · cheque ${c.banco} Nº ${c.numero} · se debita el ${fecha(c.fecha_pago)}`),
+      ...w.cheques.map(c => el('div', { className: 'it' }, el('span', {}, (c.proveedor_id ? provLink(c) : el('b', { textContent: c.proveedor || 'Cheque' })), ` · cheque ${c.banco} Nº ${c.numero} · se debita el ${fecha(c.fecha_pago)}`),
         el('span', { textContent: pesos(c.importe) }))));
     return [tr, el('tr', { className: 'sem-det' }, el('td', { colSpan: 3 }, det))];
   }));
@@ -455,7 +460,7 @@ function pintarPagos() {
   $('#masPag').onclick = () => { verPag = T.length > verPag ? verPag + 20 : 20; pintarPagos(); };
   $('#tPagLista').textContent = filtroPagProv ? `Pagos a ${(provs.get(filtroPagProv) || {}).etiqueta} (tocá de nuevo el proveedor para ver todos)` : 'Pagos';
   filas($('#listaPag'), L, x => el('tr', {}, td(fecha(x.fecha)),
-    el('td', { className: 'prov' }, el('b', { textContent: x.proveedor }), !$('#soc').value && x.sociedad ? el('small', { textContent: x.sociedad }) : ''),
+    el('td', { className: 'prov' }, provLink(x), !$('#soc').value && x.sociedad ? el('small', { textContent: x.sociedad }) : ''),
     el('td', {}, x.origen === 'op' ? el('a', { href: 'ordenes-pago.html#' + x.ref_id, textContent: x.ref }) : el('a', { href: 'comprobantes.html#' + x.ref_id, textContent: x.ref })),
     td([MEDIO[x.medio] || x.medio, x.cuenta].filter(Boolean).join(' · '), 'wrap'),
     td(pesos(x.importe), 'num')), 'No hubo pagos en el período.', 5);

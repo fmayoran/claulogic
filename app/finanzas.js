@@ -462,12 +462,12 @@ r.get('/fin/cuentas-por-pagar', h(async (req, res) => {
         WHERE cr.disponible >= 1 AND ($1::uuid IS NULL OR cr.sociedad_id = $1::uuid) ORDER BY cr.fecha`, [soc]),
     pool.query(
       `SELECT ch.id, ch.numero, ch.banco, ch.importe::text AS importe, to_char(ch.fecha_pago, 'YYYY-MM-DD') AS fecha_pago,
-              (current_date - ch.fecha_pago) AS dias, pv.nombre AS proveedor, cu.nombre AS cuenta
+              (current_date - ch.fecha_pago) AS dias, ch.proveedor_id, pv.nombre AS proveedor, cu.nombre AS cuenta
          FROM fin.cheque ch JOIN fin.cuenta cu ON cu.id = ch.cuenta_id LEFT JOIN logic.proveedor pv ON pv.id = ch.proveedor_id
         WHERE ch.tipo = 'propio' AND ch.estado = 'emitido' AND ($1::uuid IS NULL OR cu.sociedad_id = $1::uuid OR cu.sociedad_id IS NULL)
         ORDER BY ch.fecha_pago`, [soc]),
     pool.query(
-      `SELECT co.id, co.estado, to_char(co.fecha, 'YYYY-MM-DD') AS fecha, (current_date - co.fecha) AS dias, pv.nombre AS proveedor,
+      `SELECT co.id, co.estado, to_char(co.fecha, 'YYYY-MM-DD') AS fecha, (current_date - co.fecha) AS dias, co.proveedor_id, pv.nombre AS proveedor,
               count(ci.id)::int AS renglones, SUM(ci.precio_total)::text AS importe, bool_or(ci.precio_total IS NULL) AS sin_precio,
               string_agg(p.nombre, ', ' ORDER BY p.nombre) AS productos
          FROM logic.compra co JOIN logic.proveedor pv ON pv.id = co.proveedor_id
@@ -476,7 +476,7 @@ r.get('/fin/cuentas-por-pagar', h(async (req, res) => {
         GROUP BY co.id, pv.nombre ORDER BY co.fecha`),
     pool.query(
       `SELECT co.id, to_char(co.fecha, 'YYYY-MM-DD') AS fecha, to_char(co.recibida_en, 'YYYY-MM-DD') AS recibida,
-              (current_date - co.recibida_en::date) AS dias, pv.nombre AS proveedor,
+              (current_date - co.recibida_en::date) AS dias, co.proveedor_id, pv.nombre AS proveedor,
               count(ci.id)::int AS renglones, SUM(ci.precio_total)::text AS importe,
               (SELECT c.id FROM fin.comprobante_compra x JOIN fin.comprobante c ON c.id = x.comprobante_id
                 WHERE x.compra_id = co.id AND c.estado = 'borrador' LIMIT 1) AS borrador_id
@@ -511,7 +511,7 @@ r.get('/fin/cuentas-por-pagar/calendario', h(async (req, res) => {
          FROM fin.comprobante_pendiente cp JOIN logic.proveedor pv ON pv.id = cp.proveedor_id LEFT JOIN org.sociedad so ON so.id = cp.sociedad_id
         WHERE cp.pendiente >= 1 AND ($1::uuid IS NULL OR cp.sociedad_id = $1::uuid) ORDER BY cp.vencimiento NULLS FIRST`, [soc]),
     pool.query(
-      `SELECT ch.id, ch.numero, ch.banco, ch.importe::text AS importe, to_char(ch.fecha_pago, 'YYYY-MM-DD') AS fecha_pago, pv.nombre AS proveedor
+      `SELECT ch.id, ch.numero, ch.banco, ch.importe::text AS importe, to_char(ch.fecha_pago, 'YYYY-MM-DD') AS fecha_pago, ch.proveedor_id, pv.nombre AS proveedor
          FROM fin.cheque ch JOIN fin.cuenta cu ON cu.id = ch.cuenta_id LEFT JOIN logic.proveedor pv ON pv.id = ch.proveedor_id
         WHERE ch.tipo = 'propio' AND ch.estado = 'emitido' AND ($1::uuid IS NULL OR cu.sociedad_id = $1::uuid OR cu.sociedad_id IS NULL)
         ORDER BY ch.fecha_pago`, [soc]),
