@@ -146,9 +146,12 @@ const SIN_OP_AJENA = n => `NOT EXISTS (SELECT 1 FROM fin.operacion_portal oa JOI
 // después, y tres que se dieron por perdidos llegaron después). Esos cobros esperan 12 días antes de pasar a "para revisar".
 // "otro" también (29/11/2026): es el SIN NOMBRE de Maxirest, casi siempre un QR, y en SORELLE se liberaba a los 10 días como los QR
 // pagados con tarjeta; con 1 día de margen llenaba "Cobros que no aparecen en el extracto".
-const A_PLAZO_MP = ['qr', 'online', 'credito', 'otro'], MARGEN_MP = 12;
-const aPlazoMP = (tipo, marca) => marca === 'mercadopago' && A_PLAZO_MP.includes(tipo);
-const margenRevisar = (tipo, marca) => aPlazoMP(tipo, marca) ? MARGEN_MP : INMEDIATOS.includes(tipo) ? 1 : 4;
+// Desde el 02/12/2026 (pedido de Fer: a los 12 días ya no se puede rastrear) sólo el crédito del Point espera solo; un QR, online u
+// "otro" se revisa al día siguiente como cualquier cobro en el momento, y quien revisa confirma "se pagó con tarjeta"
+// (`pos.ticket_pago.a_plazo_en`, `CONFIRMAR_PLAZO_MP`): recién ahí espera los 12 días.
+const A_PLAZO_MP = ['credito'], CONFIRMAR_PLAZO_MP = ['qr', 'online', 'otro'], MARGEN_MP = 12;
+const aPlazoMP = (tipo, marca, confirmado) => marca === 'mercadopago' && (A_PLAZO_MP.includes(tipo) || (!!confirmado && CONFIRMAR_PLAZO_MP.includes(tipo)));
+const margenRevisar = (tipo, marca, confirmado) => aPlazoMP(tipo, marca, confirmado) ? MARGEN_MP : INMEDIATOS.includes(tipo) ? 1 : 4;
 async function porCobrar({ porSede = false, detalle = false } = {}) {
   const [{ rows: [{ hoy }] }, { rows: pagos }, { rows: demoras }, { rows: procs }, { rows: exts }] = await Promise.all([
     pool.query(`SELECT to_char(current_date, 'YYYY-MM-DD') AS hoy`),
@@ -157,7 +160,7 @@ async function porCobrar({ porSede = false, detalle = false } = {}) {
               (SELECT s.sociedad_id FROM org.sede s WHERE s.id = i.sede_id) AS sociedad_id, COALESCE(o.tipo_operacion, mp.tipo_operacion) AS tipo_operacion, to_char(t.dia, 'YYYY-MM-DD') AS dia,
               to_char(o.liquida_el, 'YYYY-MM-DD') AS op_liquida, o.neto::text AS op_neto,
               p.importe::text, p.neto::text, to_char(COALESCE(l.fecha, p.liquida_el), 'YYYY-MM-DD') AS liquida_el, l.id IS NOT NULL AS en_lote,
-              p.costos IS NOT NULL AS con_costos, t.id AS ticket_id, t.id_externo, to_char(t.abierto_en, 'HH24:MI') AS hora, t.total::text AS total, p.id AS pago_id, (i.cuenta_efectivo_id IS NOT NULL) AS con_efectivo,
+              p.costos IS NOT NULL AS con_costos, p.a_plazo_en IS NOT NULL AS a_plazo_ok, t.id AS ticket_id, t.id_externo, to_char(t.abierto_en, 'HH24:MI') AS hora, t.total::text AS total, p.id AS pago_id, (i.cuenta_efectivo_id IS NOT NULL) AS con_efectivo,
               (SELECT mo.nombre FROM pos.medio mo WHERE mo.id = p.medio_original_id) AS medio_original, m.nombre AS medio, i.sistema, p.lote_id
          FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.integracion i ON i.id = t.integracion_id
          JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id JOIN fin.procesador pr ON pr.id = mp.procesador_id
@@ -241,10 +244,10 @@ async function porCobrar({ porSede = false, detalle = false } = {}) {
       // QR, transferencia, online y "otro" (SIN NOMBRE) acreditan en el momento: para revisar al día siguiente (pedido de Fer,
       // 09/11/2026: con 4 días de margen, los QR de la semana que no llegaron recién aparecían el lunes siguiente).
       const limite = p.marca === 'pedidosya' && !p.liquida_el ? sumarDias(fecha, 5)
-        : [fecha, sumarDias(p.liquida_el || p.op_liquida || p.dia, margenRevisar(p.tipo_operacion, p.marca))].sort()[1];
+        : [fecha, sumarDias(p.liquida_el || p.op_liquida || p.dia, margenRevisar(p.tipo_operacion, p.marca, p.a_plazo_ok))].sort()[1];
       // `a_plazo`: un cobro de Mercado Pago que, si hubiera sido en el momento, ya tendría que estar en el extracto, pero puede
       // haberse pagado con tarjeta de crédito y liberarse después (hasta `limite`).
-      const plazo = aPlazoMP(p.tipo_operacion, p.marca) && ext && ext.hasta && sumarDias(p.liquida_el || p.dia, margenRevisar(p.tipo_operacion)) <= ext.hasta;
+      const plazo = aPlazoMP(p.tipo_operacion, p.marca, p.a_plazo_ok) && ext && ext.hasta && sumarDias(p.liquida_el || p.dia, margenRevisar(p.tipo_operacion)) <= ext.hasta;
       const estado = !p.cuenta_acredita_id ? 'sin_deposito' : p.en_lote ? 'lote' : fecha >= hoy && !plazo ? 'por_venir'
         : !ext || !ext.hasta ? 'falta_extracto' : limite > ext.hasta ? (plazo ? 'a_plazo' : 'falta_extracto') : 'revisar';
       const k = p.procesador_id + '|' + p.punto_venta + '|' + estado + '|' + p.cuenta_acredita_id;
@@ -1237,9 +1240,10 @@ r.get('/fin/conciliacion', h(async (req, res) => {
   // (13/11/2026: en BRUBANK salían 35 pedidos como "no aparecen en el extracto"): paga por semana, contra la liquidación, y lo
   // que falta de una semana se ve en el paso 1 de Ingresos, no pedido por pedido.
   const { rows: cobros } = lado === 'egresos' ? { rows: [] } : await pool.query(
-    `SELECT p.id, t.id_externo, to_char(t.dia, 'YYYY-MM-DD') AS dia, p.importe::text, mp.tipo_operacion, i.nombre AS punto_venta,
+    `SELECT p.id, t.id_externo, to_char(t.dia, 'YYYY-MM-DD') AS dia, p.importe::text, mp.tipo_operacion, i.nombre AS punto_venta, pr.marca,
+            to_char(p.a_plazo_en, 'YYYY-MM-DD') AS a_plazo_en, p.a_plazo_por,
             (i.cuenta_efectivo_id IS NOT NULL) AS con_efectivo,
-            COALESCE(p.liquida_el, (SELECT op.liquida_el FROM fin.operacion_portal op WHERE op.ticket_pago_id = p.id), t.dia) + CASE WHEN pr.marca = 'mercadopago' AND mp.tipo_operacion = ANY($3::text[]) THEN $4::int
+            COALESCE(p.liquida_el, (SELECT op.liquida_el FROM fin.operacion_portal op WHERE op.ticket_pago_id = p.id), t.dia) + CASE WHEN pr.marca = 'mercadopago' AND (mp.tipo_operacion = ANY($3::text[]) OR p.a_plazo_en IS NOT NULL) THEN $4::int
                                                  WHEN mp.tipo_operacion = ANY($2::text[]) THEN 1 ELSE 4 END
               <= (SELECT MAX(e.hasta) FROM fin.extracto e WHERE e.cuenta_id = $1::uuid)
             -- Para revisar en la cuenta donde deposita: la de su procesador, o la del procesador del portal que informó la operación.
@@ -2493,6 +2497,24 @@ r.post('/fin/conciliacion/cobro-resuelto', h(async (req, res) => {
   });
   res.status(201).json({ ok: true });
 }));
+// "Se pagó con tarjeta" (pedido de Fer, 02/12/2026): un QR, online u "otro" de Mercado Pago que no llegó al día siguiente se confirma
+// como pagado con una tarjeta de crédito desde la app; Mercado Pago lo libera a plazo y recién a los 12 días vuelve a revisarse.
+r.post('/fin/conciliacion/a-plazo', h(async (req, res) => {
+  const pago = texto(req.body.ticket_pago_id, { campo: 'el cobro', requerido: true });
+  const { rowCount } = await pool.query(
+    `UPDATE pos.ticket_pago p SET a_plazo_en = now(), a_plazo_por = org.usuario_actual()
+       FROM pos.medio m, fin.medio_pago mp, fin.procesador pr
+      WHERE p.id = $1::uuid AND m.id = p.medio_id AND mp.id = m.medio_pago_id AND pr.id = mp.procesador_id
+        AND pr.marca = 'mercadopago' AND mp.tipo_operacion = ANY($2::text[]) AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL`,
+    [pago, CONFIRMAR_PLAZO_MP]);
+  if (!rowCount) throw new ErrorUsuario('Sólo se confirma así un cobro pendiente de Mercado Pago con QR, online o sin nombre.');
+  res.json({ ok: true });
+}));
+r.delete('/fin/conciliacion/a-plazo/:pago', h(async (req, res) => {
+  await pool.query('UPDATE pos.ticket_pago SET a_plazo_en = NULL, a_plazo_por = NULL WHERE id = $1::uuid AND acreditado_linea_id IS NULL', [req.params.pago]);
+  res.json({ ok: true });
+}));
+
 r.delete('/fin/conciliacion/cobro-resuelto/:pago', h(async (req, res) => {
   await enTransaccion(c => deshacerResuelto(c, req.params.pago));
   res.json({ ok: true });
@@ -2587,7 +2609,7 @@ async function resumenProcesador(cuenta) {
         AND p.lote_id IS NULL
         AND COALESCE((SELECT x.cuenta_acredita_id FROM fin.operacion_portal op JOIN fin.procesador x ON x.id = op.procesador_id
                        WHERE op.ticket_pago_id = p.id), pr.cuenta_acredita_id) = $1::uuid
-        AND COALESCE(p.liquida_el, (SELECT op.liquida_el FROM fin.operacion_portal op WHERE op.ticket_pago_id = p.id), t.dia) + CASE WHEN pr.marca = 'mercadopago' AND mp.tipo_operacion = ANY($3::text[]) THEN $4::int
+        AND COALESCE(p.liquida_el, (SELECT op.liquida_el FROM fin.operacion_portal op WHERE op.ticket_pago_id = p.id), t.dia) + CASE WHEN pr.marca = 'mercadopago' AND (mp.tipo_operacion = ANY($3::text[]) OR p.a_plazo_en IS NOT NULL) THEN $4::int
                                                  WHEN mp.tipo_operacion = ANY($2::text[]) THEN 1 ELSE 4 END
             <= (SELECT MAX(e.hasta) FROM fin.extracto e WHERE e.cuenta_id = $1::uuid)`, [cuenta, INMEDIATOS, A_PLAZO_MP, MARGEN_MP]);
   const [{ rows: [ext] }, { rows: pendientes }, { rows: costos }, { rows: [sinLinea] }] = await Promise.all([

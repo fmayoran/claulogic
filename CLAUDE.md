@@ -1151,7 +1151,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   línea del mismo importe y día de venta (sugerencia `perdido`, `PERDIDO_SQL`); confirmar anula la pérdida y lo acredita en una
   transacción (`/fin/conciliacion/acreditar` con `perdido`). Los perdidos se listan plegados en Conciliación con "Volver a pendiente"
   (`deshacerResuelto`). El 18/11 se corrigieron así 6 de SORELLE ($585.600, firmados por `sistema`), del 30 y 31/10, liberados
-  el 09 y 10/11.
+  el 09 y 10/11. **Desde el 02/12/2026** (pedido de Fer: a los 12 días ya no se puede rastrear si se pagó con tarjeta) sólo el **crédito**
+  espera 12 días solo; un QR, online u "otro" de Mercado Pago se revisa al día siguiente como cualquier cobro en el momento, y en "Cobros
+  que no aparecen en el extracto" tiene **"Se pagó con tarjeta"** (`POST /fin/conciliacion/a-plazo`, `pos.ticket_pago.a_plazo_en` y
+  `_por`, migración 20261189; se deshace con `DELETE …/a-plazo/:pago`): confirmado, espera hasta 12 días después de la venta.
   **Cobros por importe y fecha** (pedido de Fer, 13/11/2026: con Pago24 caído, en CORTAFUEGO se cobró por transferencia a BRUBANK lo que
   en Fudo quedó como Pago24, y algunas llegaron al banco días después). Sugerencia `otro_por_fecha` en la cuenta donde deposita: un ingreso
   sin identificar con un cobro pendiente del mismo importe exacto, de la venta hasta 7 días antes (el más cercano; cada cobro una vez), de

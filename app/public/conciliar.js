@@ -629,13 +629,24 @@ const Conc = (() => {
         acc.replaceChildren(motivo, ok, el('button', { type: 'button', textContent: 'Cancelar', onclick: inicial }));
         motivo.focus();
       };
-      const inicial = () => acc.replaceChildren(
+      // Un QR, online o sin nombre de Mercado Pago que no llegó al día siguiente (pedido de Fer, 02/12/2026): si se pagó con una
+      // tarjeta de crédito desde la app, se libera a plazo. Confirmarlo lo deja esperando hasta 12 días después de la venta.
+      const tarjeta = c.marca === 'mercadopago' && ['qr', 'online', 'otro'].includes(c.tipo_operacion) && !c.a_plazo_en
+        ? [el('button', { type: 'button', textContent: 'Se pagó con tarjeta', title: 'Mercado Pago lo libera a plazo: espera hasta 12 días después de la venta', onclick: async ev => {
+            ev.target.disabled = true;
+            try {
+              await api('fin/conciliacion/a-plazo', { method: 'POST', body: { ticket_pago_id: c.id } });
+              ctx.aviso(`La venta #${c.id_externo} queda esperando la liberación de Mercado Pago (hasta el ${fecha(new Date(Date.parse(c.dia + 'T12:00:00Z') + 12 * 864e5).toISOString().slice(0, 10))}).`, 'ok');
+              await ctx.recargar();
+            } catch (e) { alert(e.message); ev.target.disabled = false; }
+          } })] : [];
+      const inicial = () => acc.replaceChildren(...tarjeta,
         ...(c.con_efectivo ? [el('button', { type: 'button', textContent: 'Se cobró en efectivo', onclick: () => abrir('efectivo') })] : []),
         el('button', { type: 'button', textContent: 'No va a llegar', onclick: () => abrir('no_llega') }));
       inicial();
       return el('div', { className: 'pend' },
         el('div', { className: 'q' }, el('b', { textContent: `${fecha(c.dia)} · Venta #${c.id_externo}` }),
-          el('small', { textContent: [TIPO_OP[c.tipo_operacion] || c.tipo_operacion, c.punto_venta].join(' · ') })),
+          el('small', { textContent: [TIPO_OP[c.tipo_operacion] || c.tipo_operacion, c.punto_venta, c.a_plazo_en && 'confirmado con tarjeta, no llegó en 12 días'].filter(Boolean).join(' · ') })),
         el('div', { className: 'imp' }, pesos(c.importe)), acc);
     }
     const filaMov = m => el('div', { className: 'pend' },
@@ -747,8 +758,9 @@ const Conc = (() => {
     // ("Es el cobro de una venta…") o, si no van a llegar por este procesador, se resuelven acá.
     const revisar = (d.cobros || []).filter(c => c.revisar).sort(nuevoPrimero('dia'));
     if (d.procesador && revisar.length) grupos.push(grupo('Cobros que no aparecen en el extracto', revisar,
-      'Ventas cobradas con este procesador que el extracto ya debería traer (en Mercado Pago, un QR, online o crédito espera 12 días: pagado con '
-      + 'tarjeta de crédito desde la app, se libera a plazo). Si la plata entró con otro importe, conciliala desde su línea con '
+      'Ventas cobradas con este procesador que el extracto ya debería traer. En Mercado Pago, un QR, online o sin nombre se revisa al día '
+      + 'siguiente: si se pagó con una tarjeta de crédito desde la app, Mercado Pago lo libera a plazo; confirmalo con "Se pagó con tarjeta" y '
+      + 'espera hasta 12 días (el crédito del Point espera solo). Si la plata entró con otro importe, conciliala desde su línea con '
       + '"Es el cobro de una venta…". Si se cobró en efectivo (mal cargado en el sistema de venta), pasa al efectivo a rendir del punto de venta; '
       + 'si no va a llegar, queda como diferencia de acreditación.', filaCobro));
     // Las que no se tienen en cuenta, al final y plegadas: se pueden volver a pendiente.
