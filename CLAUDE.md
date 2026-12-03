@@ -1117,7 +1117,9 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   `pos.integracion.en_principal_desde` del PedidosYa del local (en la ficha de la sede, "Los pedidos entran por el sistema de venta
   desde") el archivo de PedidosYa **no crea ventas**: cada pedido entregado se empareja con su venta (`vincularPedidos` en `pos.js`:
   delivery cerrado del mismo local, a menos de 20 min, total de Fudo = total parcial menos descuento y vale del local, o = total
-  parcial; un solo pago de PedidosYa, o ninguno si el pedido es en efectivo; del par más cercano al más lejano) y la completa: número
+  parcial; un solo pago de PedidosYa, o ninguno si el pedido es en efectivo; del par más cercano al más lejano) y, en un **segundo intento**
+  (Fer, 03/12/2026: Fudo aplicó otro descuento que PedidosYa en tres pedidos del 02/12), un total de Fudo entre el total parcial menos el
+  descuento y el total parcial, si es el único par posible de los dos lados en la ventana y la completa: número
   (`pos.ticket.pedido_peya`), tienda, aceptación, canal PedidosYa, **total = total parcial** (opción B, el descuento es costo; lo de
   Fudo queda en `total_pos`) y el pago de PedidosYa con importe, neto y costos del pedido (lo de Fudo en `importe_pos`); en efectivo
   se suma el renglón "Pedidos en efectivo · liquidación PedidosYa". Si el día ya estaba cobrado, la diferencia y los costos se asientan

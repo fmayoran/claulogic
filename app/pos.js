@@ -957,6 +957,31 @@ async function vincularPedidos(c, req, peya, pedidos, archivo = null) {
       const r = await aplicarPedido(c, req, peya, pr, dePedido.get(x.nro), x.ticket_id);
       out.emparejados++; out.dias.add(r.dia); if (r.dia_previo) out.dias_peya.add(r.dia_previo);
     }
+    // Segundo intento (pedido de Fer, 03/12/2026: el 02/12 tres pedidos de CORTAFUEGO no se emparejaron porque Fudo aplicó otro
+    // descuento que PedidosYa: $3.000 contra $4.004,30, $1.000 contra $1.627,44, $2.000 contra $3.672,07). Si la venta del sistema está
+    // entre el total del pedido menos el descuento del local y el total, y es la única posible de los dos lados en la ventana, se
+    // empareja igual. La venta queda por el total del pedido (opción B) y lo de Fudo en `total_pos`, como siempre.
+    const resto = libres.filter(p => !usadoP.has(p.id));
+    if (resto.length) {
+      const { rows: cand } = await c.query(
+        `WITH v AS (${VENTAS_PEYA_SQL} AND t.abierto_en IS NOT NULL AND t.dia BETWEEN $2::date - 1 AND $3::date + 1),
+              p AS (SELECT * FROM jsonb_to_recordset($4::jsonb) AS x(nro text, abierto timestamp, total numeric, sin_desc numeric, efectivo boolean))
+         SELECT p.nro, v.id AS ticket_id, abs(extract(epoch FROM v.abierto_en - (p.abierto AT TIME ZONE 'America/Argentina/Buenos_Aires')))::int AS seg
+           FROM p JOIN v ON abs(extract(epoch FROM v.abierto_en - (p.abierto AT TIME ZONE 'America/Argentina/Buenos_Aires'))) <= $5
+                        AND v.total BETWEEN p.sin_desc AND p.total AND v.pagos_peya = CASE WHEN p.efectivo THEN 0 ELSE 1 END
+          WHERE p.sin_desc < p.total AND v.id <> ALL($6::uuid[])
+          ORDER BY seg, p.nro`,
+        [pr.id, dias[0], dias.at(-1), JSON.stringify(resto.map(p => ({ nro: p.id, abierto: p.abierto_en, total: p.total,
+          sin_desc: deCentavos(centavos(p.total) - descuentoPeya(p)), efectivo: enEfectivoPeya(p) }))), VENTANA_PEYA_SEG, [...usadoT]]);
+      const nP = new Map(), nT = new Map();
+      for (const x of cand) { nP.set(x.nro, (nP.get(x.nro) || 0) + 1); nT.set(x.ticket_id, (nT.get(x.ticket_id) || 0) + 1); }
+      for (const x of cand) {
+        if (nP.get(x.nro) > 1 || nT.get(x.ticket_id) > 1 || usadoP.has(x.nro) || usadoT.has(x.ticket_id)) continue;
+        usadoP.add(x.nro); usadoT.add(x.ticket_id);
+        const r = await aplicarPedido(c, req, peya, pr, dePedido.get(x.nro), x.ticket_id);
+        out.emparejados++; out.otro_descuento = (out.otro_descuento || 0) + 1; out.dias.add(r.dia); if (r.dia_previo) out.dias_peya.add(r.dia_previo);
+      }
+    }
     // Sin pareja: si ya estaba importado como venta de PedidosYa (antes de la integración, o cargado sólo en PedidosYa), queda así.
     const sinPareja = libres.filter(p => !usadoP.has(p.id));
     const { rows: propias } = await c.query('SELECT id_externo FROM pos.ticket WHERE integracion_id = $1 AND id_externo = ANY($2::text[])',
