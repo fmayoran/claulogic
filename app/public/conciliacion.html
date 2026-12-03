@@ -121,7 +121,7 @@ async function cargar() {
     : nPend ? `Faltan resolver ${nPend} ${nPend === 1 ? 'línea' : 'líneas'}` : 'Todo conciliado';
   $('#eTitulo').className = 'titulo' + (!nPend && d.conciliado.lineas ? ' ok' : '');
   $('#eDetalle').replaceChildren(...Conc.frenteExtracto(c ? c.saldo : '0', p));
-  $('#resolver').replaceChildren(...Conc.resolver(d, { recargar: cargar, aviso: (t, tipo) => msg(t, tipo, '#msgA') }));
+  $('#resolver').replaceChildren(...Conc.resolver(d, { cuenta: c && c.nombre, recargar: cargar, aviso: (t, tipo) => msg(t, tipo, '#msgA') }));
   pintarResumen(p);
   const k = d.conciliado;
   $('#hResumen').textContent = k.lineas ? `· ${k.lineas} línea(s): ingresos ${pesos(k.ingresos)}, egresos ${pesos(k.egresos)}` + (k.compensadas ? ` · ${k.compensadas} compensadas con su reverso` : '') : '· nada todavía';

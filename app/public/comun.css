@@ -427,3 +427,25 @@ select.cb-sel{display:none !important;}
 .cb-lista li.esp + li.esp{border-top:0;}
 .cb-lista li.nada{color:var(--mut);cursor:default;}
 .cb-lista mark{background:none;color:var(--acento);font-weight:600;}
+
+/* Imprimir o guardar en PDF (botonImprimir en comun.js) */
+.imprimir-btn{all:unset;box-sizing:border-box;cursor:pointer;width:32px;height:32px;border-radius:var(--r-ctl);display:inline-grid;place-items:center;color:var(--mut);vertical-align:middle;}
+.imprimir-btn:hover{background:var(--sel);color:var(--fg);}
+.imprimir-btn:focus-visible{outline:2px solid var(--acento);outline-offset:1px;}
+.imprimir-btn.flota{position:absolute;top:14px;right:56px;}
+#imp-area{display:none;}
+@media print{
+  body.imprimiendo > *:not(#imp-area), body.imprimiendo dialog{display:none !important;}
+  body.imprimiendo{display:block !important;background:#fff !important;padding:0 !important;margin:0 !important;}
+  body.imprimiendo #imp-area{display:block;color:#111;font-size:11pt;}
+  #imp-area .imp-cab{display:flex;justify-content:space-between;align-items:baseline;gap:16px;border-bottom:1.5pt solid #111;padding-bottom:4pt;margin-bottom:10pt;}
+  #imp-area .imp-cab h1{font-size:15pt;margin:0;}
+  #imp-area .imp-cab small{color:#555;white-space:nowrap;}
+  #imp-area .card{border:0 !important;box-shadow:none !important;background:#fff !important;padding:0 !important;}
+  #imp-area .pend,#imp-area tr,#imp-area li{break-inside:avoid;}
+  #imp-area .pend{padding-top:5pt !important;padding-bottom:5pt !important;min-height:0 !important;}
+  #imp-area a{color:inherit;text-decoration:none;}
+  #imp-area *{-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+  @page{margin:12mm;}
+}
+dialog.panel-lado > .imprimir-btn.flota ~ h2{padding-right:76px;}

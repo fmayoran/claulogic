@@ -66,3 +66,4 @@
 .mas-acc .menu{position:absolute;z-index:20;top:calc(100% + 4px);left:0;display:flex;flex-direction:column;gap:4px;min-width:240px;
   padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 6px 18px rgba(0,0,0,.25);}
 .mas-acc .menu button{text-align:left;width:100%;}
+.grupo-p h3 .imp-grupo{align-self:center;margin-left:auto;width:28px;height:28px;}

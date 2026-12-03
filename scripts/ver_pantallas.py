@@ -156,6 +156,9 @@ with sync_playwright() as p:
         pag, tema, ancho = partes[0], (partes[1] if len(partes) > 1 else 'dark'), int(partes[2]) if len(partes) > 2 else 1440
         ctx = b.new_context(viewport={'width': ancho, 'height': 900}, color_scheme=tema, device_scale_factor=1)
         page = ctx.new_page()
+        # Ventanas que abre la página (imprimir): se capturan como se imprimirían, en <nombre>-imp.png.
+        ventanas = []
+        ctx.on('page', lambda w: ventanas.append(w))
         errores = []
         page.on('pageerror', lambda e: errores.append(str(e)[:200]))
         page.route('**/api/**', api)
@@ -164,6 +167,9 @@ with sync_playwright() as p:
         # VER_JS: un archivo con JavaScript que se corre en la página antes de la captura (abrir un panel con datos de ejemplo).
         if os.environ.get('VER_JS'):
             page.evaluate(open(os.environ['VER_JS']).read()); page.wait_for_timeout(400)
+        # VER_MEDIA=print: la captura como se imprime (para ver lo que arma "imprimir"; window.print no hace nada).
+        if os.environ.get('VER_MEDIA'):
+            page.emulate_media(media=os.environ['VER_MEDIA'])
         nombre = '%s/%s-%s-%d.png' % (out, pag.split('.')[0].split('#')[0], tema, ancho)
         clic = partes[3] if len(partes) > 3 else None
         if clic and clic.startswith('='):
@@ -188,5 +194,9 @@ with sync_playwright() as p:
             nombre = nombre.replace('.png', '-%s.png' % clic)
         page.screenshot(path=nombre, full_page=not clic)
         print(nombre, 'errores:', errores[:3])
+        for i, w in enumerate(ventanas):
+            w.wait_for_load_state(); w.emulate_media(media='print'); w.wait_for_timeout(500)
+            n = nombre.replace('.png', '-imp%s.png' % (i or ''))
+            w.screenshot(path=n, full_page=True); print(n)
         ctx.close()
     b.close()

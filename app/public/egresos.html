@@ -586,7 +586,7 @@ function pintar() {
   $('#titulo').textContent = n ? `${c.nombre}: ${n} ${n === 1 ? 'egreso' : 'egresos'} sin resolver` : `${c.nombre}: egresos conciliados`;
   $('#titulo').className = 'titulo' + (n ? '' : ' ok');
   $('#detalle').replaceChildren(...(n ? ['Suman ', el('b', { textContent: pesos(deCentavos(total)) }), ' según el extracto.'] : ['Todo lo que salió de esta cuenta tiene su movimiento.']));
-  $('#resolver').replaceChildren(...Conc.resolver(d, { recargar: async () => { await cargar(); }, aviso: (t, tipo) => msg(t, tipo, '#msgE') }));
+  $('#resolver').replaceChildren(...Conc.resolver(d, { cuenta: c.nombre, recargar: async () => { await cargar(); }, aviso: (t, tipo) => msg(t, tipo, '#msgE') }));
 }
 // Las reglas de clasificación (y en la cuenta de un procesador, todo lo automático) sobre lo pendiente.
 $('#auto').onclick = async () => {

@@ -1230,7 +1230,7 @@ async function pintarConciliar() {
   $('#cTitulo').className = 'titulo' + (n ? '' : ' ok');
   const { cuentas: cs } = await api('fin/cuentas'), c = cs.find(y => y.id === cuentaC);
   $('#cDetalle').replaceChildren(...Conc.frenteExtracto(c ? c.saldo : '0', d.procesador));
-  $('#resolver').replaceChildren(...Conc.resolver(d, { recargar: refrescar, aviso: (t, tipo) => msg(t, tipo, '#msgC') }));
+  $('#resolver').replaceChildren(...Conc.resolver(d, { cuenta: x && x.cuenta, recargar: refrescar, aviso: (t, tipo) => msg(t, tipo, '#msgC') }));
 }
 $('#cInfo').onclick = () => { const d = $('#cDetalle'); d.hidden = !d.hidden; $('#cInfo').setAttribute('aria-expanded', !d.hidden); };
 // La explicación de cada paso queda detrás de un "?" (pedido de Fer, 29/11/2026: mucho texto para usar todos los días).

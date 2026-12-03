@@ -968,6 +968,62 @@ function autoCombo(s) {
   }).observe(document.documentElement, { childList: true, subtree: true });
 })();
 
+// ── Imprimir o guardar en PDF (pedido de Fer, 03/12/2026: las pantallas con mucho detalle, como los cobros que no aparecen en
+// el extracto) ───────────────────────────────────────────────────────────────────────────────────
+// `imprimir(nodo, titulo)` abre una ventana con una copia de lo que se ve, sin botones ni campos, en tema claro, y abre el diálogo
+// de impresión del navegador (ahí se elige "Guardar como PDF"). `botonImprimir(fuente, titulo)` da el ícono; `fuente` es el nodo o
+// una función que lo arma (así se imprime la lista entera aunque en pantalla se vean las primeras). Los paneles laterales
+// (`dialog.panel-lado`) lo traen solo; `data-sin-imprimir` en el panel lo evita.
+const ICONO_IMPRIMIR = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/></svg>';
+function imprimir(nodo, titulo) {
+  if (!nodo) return;
+  // Se imprime en la misma página (una ventana aparte la bloquean los navegadores y tiene que volver a cargar estilos y
+  // fuentes): una copia limpia en #imp-area y, mientras se imprime, sólo eso se ve (`body.imprimiendo`, en comun.css).
+  const copia = el('div', { className: 'imp-cuerpo' });
+  copia.append(...[...(nodo.tagName === 'DIALOG' ? nodo.childNodes : [nodo])].map(n => n.cloneNode(true)));
+  copia.querySelectorAll('button, input, select, textarea, [hidden], .cb-lista, .no-imprimir, script').forEach(x => x.remove());
+  copia.querySelectorAll('details').forEach(x => { if (!x.open) [...x.children].forEach(h => { if (h.tagName !== 'SUMMARY') h.remove(); }); });
+  // Un título que ya está en lo copiado no se repite.
+  const h = copia.querySelector('h2, h3');
+  const tit = titulo || (h ? h.textContent.trim() : document.title);
+  if (h && h.textContent.trim() === tit) h.remove();
+  const ahora = new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+  document.getElementById('imp-area')?.remove();
+  const area = el('div', { id: 'imp-area' },
+    el('header', { className: 'imp-cab' }, el('h1', { textContent: tit }), el('small', { textContent: 'ClauLogic · ' + ahora })), copia);
+  document.body.append(area);
+  const tituloAntes = document.title, temaAntes = document.documentElement.dataset.tema;
+  document.title = tit;   // el nombre que propone "Guardar como PDF"
+  document.documentElement.dataset.tema = 'claro';
+  document.body.classList.add('imprimiendo');
+  const fin = () => {
+    window.removeEventListener('afterprint', fin);
+    area.remove(); document.body.classList.remove('imprimiendo'); 
+    document.title = tituloAntes;
+    if (temaAntes) document.documentElement.dataset.tema = temaAntes; else delete document.documentElement.dataset.tema;
+  };
+  window.addEventListener('afterprint', fin);
+  setTimeout(() => { window.print(); if (!('onafterprint' in window)) fin(); }, 50);
+}
+function botonImprimir(fuente, titulo) {
+  const b = el('button', { type: 'button', className: 'imprimir-btn', title: 'Imprimir o guardar en PDF' });
+  b.innerHTML = ICONO_IMPRIMIR; b.setAttribute('aria-label', 'Imprimir o guardar en PDF');
+  b.onclick = ev => { ev.stopPropagation(); imprimir(typeof fuente === 'function' ? fuente() : fuente, typeof titulo === 'function' ? titulo() : titulo); };
+  return b;
+}
+(function imprimirEnPaneles() {
+  const poner = () => document.querySelectorAll('dialog.panel-lado:not([data-sin-imprimir])').forEach(d => {
+    if (d._imprimir) return;
+    d._imprimir = true;
+    const b = botonImprimir(d);
+    const cerrar = d.querySelector('.cerrar-x');
+    if (cerrar) { b.classList.add('flota'); cerrar.after(b); return; }   // después de cerrar: el foco al abrir sigue yendo a cerrar
+    const otro = [...d.querySelectorAll('button')].find(x => /^cerrar$/i.test(x.textContent.trim()));
+    if (otro) otro.before(b); else { b.classList.add('flota'); d.prepend(b); }
+  });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', poner); else poner();
+})();
+
 // ── "Agregar nuevo…" al final de una lista de valores ───────────────────────────────────────
 // Si el dato que falta no está en la lista (un proveedor, una categoría), la última opción lo da de
 // alta sin salir de la pantalla. `alta` devuelve [id, texto] del nuevo, o null si se canceló (vuelve a

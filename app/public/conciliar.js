@@ -611,7 +611,8 @@ const Conc = (() => {
       return [btn, txt];
     }
     // Encabezado de un grupo: título, cantidad e importe, y la explicación detrás del "?".
-    const cabecera = (titulo, cuenta, texto) => { const [b, t] = ayuda(texto); return [el('h3', {}, titulo, el('small', { textContent: cuenta }), b), t]; };
+    // Con `imp`, el ícono de imprimir (pedido de Fer, 03/12/2026).
+    const cabecera = (titulo, cuenta, texto, imp) => { const [b, t] = ayuda(texto); return [el('h3', {}, titulo, el('small', { textContent: cuenta }), b, ...(imp ? [imp] : [])), t]; };
     function filaCobro(c) {
       const acc = el('div', { className: 'acc' });
       const abrir = como => {
@@ -660,8 +661,13 @@ const Conc = (() => {
     // Cada grupo muestra las primeras líneas; el resto, a pedido (una lista larga no dice qué hacer).
     const VISIBLES = 8;
     const grupo = (titulo, lista, cap, fila) => {
+      const cuenta = `${lista.length} · ${pesos(suma(lista))}`;
+      // Se imprime la lista entera, aunque en pantalla se vean las primeras.
+      const imp = botonImprimir(() => el('section', { className: 'card grupo-p' }, el('p', { className: 'cap', textContent: cuenta }), ...lista.map(fila)),
+        [titulo, ctx.cuenta].filter(Boolean).join(' · '));
+      imp.classList.add('imp-grupo');
       const sec = el('section', { className: 'card grupo-p' },
-        ...cabecera(titulo, `${lista.length} · ${pesos(suma(lista))}`, cap), ...lista.slice(0, VISIBLES).map(fila));
+        ...cabecera(titulo, cuenta, cap, imp), ...lista.slice(0, VISIBLES).map(fila));
       if (lista.length > VISIBLES) {
         const mas = el('button', { type: 'button', className: 'ver-mas', textContent: `Ver ${lista.length - VISIBLES} más` });
         mas.onclick = () => mas.replaceWith(...lista.slice(VISIBLES).map(fila));
