@@ -1823,47 +1823,54 @@ async function conciliarTrasCobrar(req, cobroIds) {
 async function parearEgresosDelSistema(c, cuenta) {
   // Con cargo sobre los pagos (PAGO 24 BLUE suma un 1%; Fer, 02/12/2026), la línea es el pago más el cargo: se concilia con el pago y
   // un egreso por la diferencia, a Gastos bancarios. Hasta $1 de redondeo.
+  // Los ingresos también (Fer, 03/12/2026: la transferencia de $1.000.000 de PAGO 24 ACEPTO a BRUBANK, cargada en Operaciones de
+  // tesorería, quedaba para confirmar a mano): una línea de ingreso se concilia con un ingreso manual, una transferencia o un depósito
+  // de cheque sin conciliar del mismo importe, con el mismo criterio (único de los dos lados, hasta 5 días). Corre después del pareo
+  // con las ventas, así un cobro no se confunde con una transferencia.
   const { rows: [pc] } = await c.query(
     `SELECT p.nombre, p.cargo_pagos::text AS pct FROM fin.procesador p WHERE p.cuenta_acredita_id = $1::uuid AND p.activo AND p.cargo_pagos IS NOT NULL
       ORDER BY p.nombre LIMIT 1`, [cuenta]);
-  const { rows: pares } = await c.query(
-    `WITH l AS (
-       SELECT l.id, l.fecha, -l.importe AS importe, coalesce(l.operacion, '') || ' ' || l.concepto || ' ' || l.referencia AS texto
-         FROM fin.extracto_linea l
-        WHERE l.cuenta_id = $1::uuid AND l.importe < 0 AND l.compensa_a IS NULL AND l.descartada IS NULL
-          AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)),
-     m AS (
-       SELECT m.id, m.fecha, m.salida AS importe, m.concepto,
-              (SELECT string_agg(v.referencia, ' ') FROM fin.orden_pago_valor v
-                WHERE v.orden_pago_id = m.orden_pago_id AND v.cuenta_id = m.cuenta_id AND length(v.referencia) >= 4) AS refs
-         FROM fin.movimiento_tes m
-        WHERE m.cuenta_id = $1::uuid AND m.salida > 0 AND m.anula_a IS NULL
-          AND m.tipo IN ('pago', 'egreso', 'transferencia', 'debito_cheque')
-          AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id)
-          AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id))
-     SELECT l.id AS linea, m.id AS mov, abs(l.fecha - m.fecha) AS dias, (l.importe - m.importe)::text AS cargo, m.concepto,
-            (m.refs IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(string_to_array(m.refs, ' ')) r WHERE r <> '' AND l.texto LIKE '%' || r || '%')) AS por_ref
-       FROM l JOIN m ON abs(l.fecha - m.fecha) <= 5
-        AND (m.importe = l.importe OR ($2::numeric IS NOT NULL AND abs(l.importe - round(m.importe * (1 + $2::numeric / 100), 2)) <= 1))
-      ORDER BY 6 DESC, 3, l.id, m.id`, [cuenta, pc ? pc.pct : null]);
-  const nL = new Map(), nM = new Map();
-  for (const p of pares) { nL.set(p.linea, (nL.get(p.linea) || 0) + 1); nM.set(p.mov, (nM.get(p.mov) || 0) + 1); }
-  const usL = new Set(), usM = new Set();
   let n = 0, rubroBanc = null;
-  for (const p of pares) {
-    if (usL.has(p.linea) || usM.has(p.mov)) continue;
-    if (!p.por_ref && (nL.get(p.linea) > 1 || nM.get(p.mov) > 1)) continue;
-    await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [p.linea, p.mov]);
-    if (centavos(p.cargo) > 0n) {
-      const { rows: [l] } = await c.query('SELECT fecha FROM fin.extracto_linea WHERE id = $1', [p.linea]);
-      const { rows: [g] } = await c.query(
-        `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, salida, concepto) VALUES ($1,$2,'egreso',$3,$4) RETURNING id`,
-        [l.fecha, cuenta, p.cargo, `Cargo de ${pc.nombre} (${Number(pc.pct).toLocaleString('es-AR')}%) · ${p.concepto || 'pago'}`.slice(0, 300)]);
-      if (!rubroBanc) ({ rows: [rubroBanc] } = await c.query(`SELECT id FROM fin.rubro WHERE clave = 'bancario'`));
-      if (rubroBanc) await c.query('INSERT INTO fin.clasificacion (movimiento_id, rubro_id) VALUES ($1,$2)', [g.id, rubroBanc.id]);
-      await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [p.linea, g.id]);
+  for (const egreso of [true, false]) {
+    const { rows: pares } = await c.query(
+      `WITH l AS (
+         SELECT l.id, l.fecha, abs(l.importe) AS importe, coalesce(l.operacion, '') || ' ' || l.concepto || ' ' || l.referencia AS texto
+           FROM fin.extracto_linea l
+          WHERE l.cuenta_id = $1::uuid AND (CASE WHEN $3 THEN l.importe < 0 ELSE l.importe > 0 END) AND l.compensa_a IS NULL AND l.descartada IS NULL
+            AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)),
+       m AS (
+         SELECT m.id, m.fecha, CASE WHEN $3 THEN m.salida ELSE m.entrada END AS importe, m.concepto,
+                (SELECT string_agg(v.referencia, ' ') FROM fin.orden_pago_valor v
+                  WHERE v.orden_pago_id = m.orden_pago_id AND v.cuenta_id = m.cuenta_id AND length(v.referencia) >= 4) AS refs
+           FROM fin.movimiento_tes m
+          WHERE m.cuenta_id = $1::uuid AND m.anula_a IS NULL
+            AND (CASE WHEN $3 THEN m.salida > 0 AND m.tipo IN ('pago', 'egreso', 'transferencia', 'debito_cheque')
+                      ELSE m.entrada > 0 AND m.tipo IN ('ingreso', 'transferencia', 'deposito_cheque') END)
+            AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id)
+            AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id))
+       SELECT l.id AS linea, m.id AS mov, abs(l.fecha - m.fecha) AS dias, (l.importe - m.importe)::text AS cargo, m.concepto,
+              (m.refs IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(string_to_array(m.refs, ' ')) r WHERE r <> '' AND l.texto LIKE '%' || r || '%')) AS por_ref
+         FROM l JOIN m ON abs(l.fecha - m.fecha) <= 5
+          AND (m.importe = l.importe OR ($3 AND $2::numeric IS NOT NULL AND abs(l.importe - round(m.importe * (1 + $2::numeric / 100), 2)) <= 1))
+        ORDER BY 6 DESC, 3, l.id, m.id`, [cuenta, pc ? pc.pct : null, egreso]);
+    const nL = new Map(), nM = new Map();
+    for (const p of pares) { nL.set(p.linea, (nL.get(p.linea) || 0) + 1); nM.set(p.mov, (nM.get(p.mov) || 0) + 1); }
+    const usL = new Set(), usM = new Set();
+    for (const p of pares) {
+      if (usL.has(p.linea) || usM.has(p.mov)) continue;
+      if (!p.por_ref && (nL.get(p.linea) > 1 || nM.get(p.mov) > 1)) continue;
+      await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [p.linea, p.mov]);
+      if (egreso && centavos(p.cargo) > 0n) {
+        const { rows: [l] } = await c.query('SELECT fecha FROM fin.extracto_linea WHERE id = $1', [p.linea]);
+        const { rows: [g] } = await c.query(
+          `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, salida, concepto) VALUES ($1,$2,'egreso',$3,$4) RETURNING id`,
+          [l.fecha, cuenta, p.cargo, `Cargo de ${pc.nombre} (${Number(pc.pct).toLocaleString('es-AR')}%) · ${p.concepto || 'pago'}`.slice(0, 300)]);
+        if (!rubroBanc) ({ rows: [rubroBanc] } = await c.query(`SELECT id FROM fin.rubro WHERE clave = 'bancario'`));
+        if (rubroBanc) await c.query('INSERT INTO fin.clasificacion (movimiento_id, rubro_id) VALUES ($1,$2)', [g.id, rubroBanc.id]);
+        await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [p.linea, g.id]);
+      }
+      usL.add(p.linea); usM.add(p.mov); n++;
     }
-    usL.add(p.linea); usM.add(p.mov); n++;
   }
   return n;
 }
