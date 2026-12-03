@@ -728,6 +728,9 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   **Los ingresos también** (Fer, 03/12/2026: una transferencia de PAGO 24 ACEPTO a BRUBANK cargada en Operaciones de tesorería quedaba para
   confirmar a mano): una línea de ingreso se concilia sola con un ingreso manual, una transferencia o un depósito de cheque sin conciliar
   del mismo importe, con el mismo criterio, después del pareo con las ventas.
+  **Varios pagos en una línea** (Fer, 03/12/2026: una Recaudación de PAGO 24 BLUE pagó la OP-000020 y la OP-000021 juntas, más el 1%):
+  `parearEgresosEnSuma` concilia una línea de egreso con 2 o 3 egresos sin conciliar de la cuenta (hasta 5 días) cuya suma, o la suma más
+  el cargo de la cuenta (hasta $1), da la línea, si es la única combinación; el cargo va a Gastos bancarios.
   **Pago registrado desde otra cuenta** (Fer, 02/12/2026: OP-000016 y OP-000017 quedaron desde BRUBANK y salieron de MERCADO PAGO SORELLE):
   `pagosEnOtraCuenta` (`pagos_otra_cuenta` en `/fin/conciliacion`) propone una línea de egreso cuya operación o concepto contiene la
   referencia de un valor (transferencia o efectivo) de una orden registrada desde otra cuenta, mismo importe, hasta 5 días, con el pago sin

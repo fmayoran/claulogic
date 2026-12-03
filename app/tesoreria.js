@@ -1871,6 +1871,58 @@ async function parearEgresosDelSistema(c, cuenta) {
       }
       usL.add(p.linea); usM.add(p.mov); n++;
     }
+    if (egreso) n += await parearEgresosEnSuma(c, cuenta, pc, () => rubroBanc ? rubroBanc : c.query(`SELECT id FROM fin.rubro WHERE clave = 'bancario'`).then(r => (rubroBanc = r.rows[0])));
+  }
+  return n;
+}
+
+// Una línea de egreso que paga varias órdenes juntas (Fer, 03/12/2026: una "Recaudacion" de PAGO 24 BLUE de $3.867.818 pagó la OP-000020
+// a Pilotti y la OP-000021 a Desarrollos Vilara, más el 1%): se concilia con 2 o 3 egresos sin conciliar de la cuenta, hasta 5 días antes
+// o después, cuya suma da la línea (o la suma más el cargo de la cuenta, hasta $1). Sólo si hay una única combinación para la línea.
+async function parearEgresosEnSuma(c, cuenta, pc, rubroBancario) {
+  const { rows: lineas } = await c.query(
+    `SELECT l.id, l.fecha, -l.importe AS importe FROM fin.extracto_linea l
+      WHERE l.cuenta_id = $1::uuid AND l.importe < 0 AND l.compensa_a IS NULL AND l.descartada IS NULL
+        AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id) ORDER BY l.fecha, l.id`, [cuenta]);
+  if (!lineas.length) return 0;
+  const { rows: movs } = await c.query(
+    `SELECT m.id, m.fecha, m.salida AS importe, m.concepto FROM fin.movimiento_tes m
+      WHERE m.cuenta_id = $1::uuid AND m.salida > 0 AND m.anula_a IS NULL AND m.tipo IN ('pago', 'egreso', 'transferencia', 'debito_cheque')
+        AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id)
+        AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id)`, [cuenta]);
+  const pct = pc ? Number(pc.pct) : null, usados = new Set();
+  const cent = v => centavos(String(v));
+  let n = 0;
+  for (const l of lineas) {
+    const dl = Date.parse(l.fecha), L = cent(l.importe);
+    const cand = movs.filter(m => !usados.has(m.id) && Math.abs(Date.parse(m.fecha) - dl) <= 5 * 864e5 && cent(m.importe) < L);
+    if (cand.length < 2 || cand.length > 30) continue;
+    const combos = [];
+    const prueba = sel => {
+      const S = sel.reduce((a, m) => a + cent(m.importe), 0n);
+      if (S === L) return combos.push({ sel, cargo: 0n });
+      if (pct != null) {
+        const conCargo = BigInt(Math.round(Number(S) * (1 + pct / 100)));
+        const d = L - conCargo;
+        if (d >= -100n && d <= 100n) combos.push({ sel, cargo: L - S });
+      }
+    };
+    for (let i = 0; i < cand.length; i++) for (let j = i + 1; j < cand.length; j++) {
+      prueba([cand[i], cand[j]]);
+      for (let k = j + 1; k < cand.length; k++) prueba([cand[i], cand[j], cand[k]]);
+    }
+    if (combos.length !== 1) continue;
+    const { sel, cargo } = combos[0];
+    for (const m of sel) { await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [l.id, m.id]); usados.add(m.id); }
+    if (cargo > 0n) {
+      const { rows: [g] } = await c.query(
+        `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, salida, concepto) VALUES ($1,$2,'egreso',$3,$4) RETURNING id`,
+        [l.fecha, cuenta, deCentavos(cargo), `Cargo de ${pc.nombre} (${pct.toLocaleString('es-AR')}%) · ${sel.map(m => m.concepto || 'pago').join(' + ')}`.slice(0, 300)]);
+      const rb = await rubroBancario();
+      if (rb) await c.query('INSERT INTO fin.clasificacion (movimiento_id, rubro_id) VALUES ($1,$2)', [g.id, rb.id]);
+      await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [l.id, g.id]);
+    }
+    n++;
   }
   return n;
 }
