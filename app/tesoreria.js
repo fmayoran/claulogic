@@ -1831,7 +1831,9 @@ async function parearEgresosDelSistema(c, cuenta) {
     `SELECT p.nombre, p.cargo_pagos::text AS pct FROM fin.procesador p WHERE p.cuenta_acredita_id = $1::uuid AND p.activo AND p.cargo_pagos IS NOT NULL
       ORDER BY p.nombre LIMIT 1`, [cuenta]);
   let n = 0, rubroBanc = null;
-  for (const egreso of [true, false]) {
+  // Redondeo (Fer, 03/12/2026: Metrogas debitó $226.948,37 y la orden de pago, en pesos enteros, es de $226.948): en una segunda vuelta,
+  // un egreso que difiere hasta $1 del pago se concilia con él y la diferencia va a Gastos bancarios.
+  for (const [egreso, redondeo] of [[true, false], [true, true], [false, false]]) {
     const { rows: pares } = await c.query(
       `WITH l AS (
          SELECT l.id, l.fecha, abs(l.importe) AS importe, coalesce(l.operacion, '') || ' ' || l.concepto || ' ' || l.referencia AS texto
@@ -1851,8 +1853,9 @@ async function parearEgresosDelSistema(c, cuenta) {
        SELECT l.id AS linea, m.id AS mov, abs(l.fecha - m.fecha) AS dias, (l.importe - m.importe)::text AS cargo, m.concepto,
               (m.refs IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(string_to_array(m.refs, ' ')) r WHERE r <> '' AND l.texto LIKE '%' || r || '%')) AS por_ref
          FROM l JOIN m ON abs(l.fecha - m.fecha) <= 5
-          AND (m.importe = l.importe OR ($3 AND $2::numeric IS NOT NULL AND abs(l.importe - round(m.importe * (1 + $2::numeric / 100), 2)) <= 1))
-        ORDER BY 6 DESC, 3, l.id, m.id`, [cuenta, pc ? pc.pct : null, egreso]);
+          AND (CASE WHEN $4 THEN l.importe <> m.importe AND abs(l.importe - m.importe) <= 1
+                    ELSE m.importe = l.importe OR ($3 AND $2::numeric IS NOT NULL AND abs(l.importe - round(m.importe * (1 + $2::numeric / 100), 2)) <= 1) END)
+        ORDER BY 6 DESC, 3, l.id, m.id`, [cuenta, pc ? pc.pct : null, egreso, redondeo]);
     const nL = new Map(), nM = new Map();
     for (const p of pares) { nL.set(p.linea, (nL.get(p.linea) || 0) + 1); nM.set(p.mov, (nM.get(p.mov) || 0) + 1); }
     const usL = new Set(), usM = new Set();
@@ -1860,18 +1863,20 @@ async function parearEgresosDelSistema(c, cuenta) {
       if (usL.has(p.linea) || usM.has(p.mov)) continue;
       if (!p.por_ref && (nL.get(p.linea) > 1 || nM.get(p.mov) > 1)) continue;
       await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [p.linea, p.mov]);
-      if (egreso && centavos(p.cargo) > 0n) {
+      if (egreso && centavos(p.cargo) !== 0n) {
         const { rows: [l] } = await c.query('SELECT fecha FROM fin.extracto_linea WHERE id = $1', [p.linea]);
+        const dif = centavos(p.cargo), abs = deCentavos(dif < 0n ? -dif : dif);
         const { rows: [g] } = await c.query(
-          `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, salida, concepto) VALUES ($1,$2,'egreso',$3,$4) RETURNING id`,
-          [l.fecha, cuenta, p.cargo, `Cargo de ${pc.nombre} (${Number(pc.pct).toLocaleString('es-AR')}%) · ${p.concepto || 'pago'}`.slice(0, 300)]);
+          `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          [l.fecha, cuenta, dif > 0n ? 'egreso' : 'ingreso', dif > 0n ? 0 : abs, dif > 0n ? abs : 0,
+           (redondeo ? `Redondeo del débito · ${p.concepto || 'pago'}` : `Cargo de ${pc.nombre} (${Number(pc.pct).toLocaleString('es-AR')}%) · ${p.concepto || 'pago'}`).slice(0, 300)]);
         if (!rubroBanc) ({ rows: [rubroBanc] } = await c.query(`SELECT id FROM fin.rubro WHERE clave = 'bancario'`));
         if (rubroBanc) await c.query('INSERT INTO fin.clasificacion (movimiento_id, rubro_id) VALUES ($1,$2)', [g.id, rubroBanc.id]);
         await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [p.linea, g.id]);
       }
       usL.add(p.linea); usM.add(p.mov); n++;
     }
-    if (egreso) n += await parearEgresosEnSuma(c, cuenta, pc, () => rubroBanc ? rubroBanc : c.query(`SELECT id FROM fin.rubro WHERE clave = 'bancario'`).then(r => (rubroBanc = r.rows[0])));
+    if (egreso && redondeo) n += await parearEgresosEnSuma(c, cuenta, pc, () => rubroBanc ? rubroBanc : c.query(`SELECT id FROM fin.rubro WHERE clave = 'bancario'`).then(r => (rubroBanc = r.rows[0])));
   }
   return n;
 }
