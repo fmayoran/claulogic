@@ -1517,7 +1517,10 @@ acción; el detalle, a pedido ("Ver"); lo que está en orden, en una línea "Al 
 27/10/2026; reordenado el 03/11/2026): Inicio con los tableros (Panel, Tablero de ventas, Tablero de tesorería, Tablero, Estado de
 resultados), Operaciones con los asistentes (Proceso de ingresos, de abastecimiento y de egresos) y **Operaciones de tesorería**
 (`operaciones-tesoreria.html`: transferir, ingreso o egreso y arqueo, lo que mueve plata; se abre cada una con `#transferir`,
-`#movimiento` o `#arqueo`; el tablero sólo muestra), Compras (Proveedores, Cuenta
+`#movimiento` o `#arqueo`; el tablero sólo muestra; debajo, **las últimas operaciones** (Fer, 04/12/2026; `GET /fin/operaciones?clase=&limite=`): transferencias en una
+fila con las dos cuentas, ingresos y egresos sueltos (también rendiciones y lo registrado desde la conciliación) y arqueos, por cuándo se
+cargaron, con rubro, local, quién y si está conciliada o anulada; sin cobros de ventas, cargos de procesadores, lotes, liquidaciones de
+PedidosYa, órdenes de pago ni cheques), Compras (Proveedores, Cuenta
 corriente, Cheques), Stock, Producción (con Platos de carta), Control; las pantallas de detalle
 de cada registro juntas en **Registros** (Compras, Facturas de proveedor, Órdenes de pago, Procesar ventas, Conciliación),
 y Catálogo y Configuración (Sedes y puntos de venta, Medios de pago, Cuentas, Rubros y reglas, Almacenes, Unidades productivas, Usuarios)

@@ -6,6 +6,7 @@
 <title>Operaciones de tesorería · ClauLogic</title>
 <script src="tema.js"></script>
 <link rel="stylesheet" href="comun.css">
+<link rel="stylesheet" href="graficos.css">
 <style>
   /* Las operaciones a mano de tesorería (pedido de Fer, 03/11/2026: salen del tablero). Una tarjeta por operación. Las cuentas se
      configuran en Cuentas (Configuración, 07/11/2026). */
@@ -14,14 +15,24 @@
   .op h2{margin:0;font-size:1.02rem;} .op p{margin:0;color:var(--mut);font-size:.88rem;flex:1;}
   .op button{align-self:flex-start;}
   @media (max-width:600px){ .op button{align-self:stretch;} }
+  /* Las últimas operaciones (pedido de Fer, 04/12/2026): lo importante es qué, de dónde a dónde y cuánto; el resto en gris. */
+  .ult-cab{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 10px;}
+  .ult-cab h2{margin:0;font-size:1.1rem;flex:1;}
+  #tUlt td.imp{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600;}
+  #tUlt .que{font-weight:600;} #tUlt .det{color:var(--mut);font-size:.86rem;}
+  #tUlt tr.anulada .que,#tUlt tr.anulada .monto{text-decoration:line-through;color:var(--mut);}
+  #tUlt td.imp .tag{display:inline-block;margin-top:4px;font-weight:400;}
+  #tUlt td.cta{white-space:normal;min-width:160px;}
+  #tUlt td.cuando{white-space:nowrap;}
+  #mas{margin-top:10px;}
 </style>
 </head>
 <body>
 <main class="ancho">
   <h1>Operaciones de tesorería</h1>
   <p class="sub">Lo que se carga a mano en bancos y cajas: transferencias entre cuentas, ingresos o egresos sueltos y arqueos de caja.
-    Los pagos a proveedores van por orden de pago; los cobros de ventas, por el proceso de ingresos. Lo que pasó se mira en el Tablero
-    de tesorería; las cuentas se crean y editan en Configuración, Cuentas.</p>
+    Los pagos a proveedores van por orden de pago; los cobros de ventas, por el proceso de ingresos. Abajo, las últimas operaciones; el detalle
+    de cada cuenta, en el Tablero de tesorería. Las cuentas se crean y editan en Configuración, Cuentas.</p>
   <span class="msg" id="msgOk"></span>
 
   <div class="ops">
@@ -35,6 +46,17 @@
       <p>Contar el efectivo de una caja: si no coincide con el sistema, se asienta el sobrante o el faltante.</p>
       <button id="arquear">Arquear</button></section>
   </div>
+
+  <section>
+    <div class="ult-cab"><h2>Últimas operaciones</h2>
+      <div class="segm" id="clase" role="group" aria-label="Qué mostrar">
+        <button type="button" data-c="" class="act">Todas</button><button type="button" data-c="transferencia">Transferencias</button><button type="button" data-c="ingreso">Ingresos</button><button type="button" data-c="egreso">Egresos</button><button type="button" data-c="arqueo">Arqueos</button>
+      </div></div>
+    <div class="tabla-wrap"><table class="datos movil" id="tUlt">
+      <thead><tr><th>Fecha</th><th>Operación</th><th>Cuenta</th><th style="text-align:right">Importe</th></tr></thead><tbody></tbody></table></div>
+    <p class="ayuda" id="ultVacio" hidden>No hay operaciones.</p>
+    <button type="button" id="mas" hidden>Ver más</button>
+  </section>
 
 </main>
 
@@ -72,7 +94,37 @@ $$('[data-cerrar]').forEach(b => b.onclick = () => b.closest('dialog').close());
 const opcCuentas = (sel, filtro, vacio = 'Elegir…') => opciones(sel, cuentas.filter(c => c.activa && filtro(c)).map(c => [c.id, c.nombre + (c.sede ? ` (${c.sede})` : '')]), null, vacio);
 const hecho = t => msg(t, 'ok', '#msgOk');
 
-async function cargar() { ({ cuentas } = await api('fin/cuentas')); }
+async function cargar() { ({ cuentas } = await api('fin/cuentas')); await ultimas(); }
+
+// Las últimas operaciones: transferencias (una fila con las dos cuentas), ingresos y egresos sueltos, rendiciones y arqueos, por
+// cuándo se registraron. Los cobros de ventas, las órdenes de pago y los cheques tienen sus pantallas.
+let clase = '', limite = 50;
+const CLASE = { transferencia: 'Transferencia', ingreso: 'Ingreso', egreso: 'Egreso', arqueo: 'Arqueo' };
+async function ultimas() {
+  const { operaciones: ops } = await api('fin/operaciones?' + new URLSearchParams({ clase, limite }));
+  const tb = $('#tUlt tbody');
+  tb.replaceChildren(...ops.map(o => {
+    const cuenta = o.clase === 'transferencia' ? `${o.sale || '?'} → ${o.entra || '?'}` : (o.sale || o.entra || '');
+    const sale = o.clase !== 'transferencia' && o.sale && !o.entra;
+    const det = [CLASE[o.clase], o.rubro && (o.rubro + (o.sede ? ' · ' + o.sede : '')), o.registrado_por].filter(Boolean).join(' · ');
+    const estado = o.anulado ? el('span', { className: 'tag mal', textContent: 'Anulada' })
+      : o.conciliado ? el('span', { className: 'tag ok', textContent: 'Conciliada' }) : '';
+    return el('tr', { className: o.anulado ? 'anulada' : '' },
+      el('td', { className: 'cuando' }, fecha(o.fecha), el('div', { className: 'det', textContent: 'cargada ' + fechaHora(o.ocurrido_en) })),
+      el('td', { className: 'wrap' }, el('div', { className: 'que', textContent: o.concepto || CLASE[o.clase] }), el('div', { className: 'det', textContent: det })),
+      el('td', { className: 'cta', textContent: cuenta }),
+      el('td', { className: 'imp' }, el('div', { className: 'monto', textContent: (sale ? '−' : '') + pesos(o.importe) }), estado));
+  }));
+  etiquetarTabla($('#tUlt'));
+  $('#ultVacio').hidden = ops.length > 0;
+  $('#mas').hidden = ops.length < limite || limite >= 300;
+}
+$$('#clase button').forEach(b => b.onclick = async () => {
+  $$('#clase button').forEach(x => x.classList.toggle('act', x === b));
+  clase = b.dataset.c; limite = 50;
+  try { await ultimas(); } catch (e) { alert(e.message); }
+});
+$('#mas').onclick = async () => { limite += 50; try { await ultimas(); } catch (e) { alert(e.message); } };
 
 const ft = $('#ft');
 function abrirTransf() { ft.reset(); msg('', '', '#msgT'); opcCuentas(ft.origen_id, c => c.tipo !== 'cartera'); opcCuentas(ft.destino_id, c => c.tipo !== 'cartera'); $('#dTransf').showModal(); }

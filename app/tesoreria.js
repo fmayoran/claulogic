@@ -676,6 +676,40 @@ r.post('/fin/arqueos', h(async (req, res) => {
   res.status(201).json({ ok: true, arqueo: a });
 }));
 
+// Las últimas operaciones de tesorería (pedido de Fer, 04/12/2026: en Operaciones de tesorería, además de operar, ver lo último):
+// transferencias (una fila con sus dos patas), ingresos y egresos sueltos y arqueos, por cuándo se registraron. Sin lo que arman
+// los procesos de ventas (cobros, acreditaciones, cargos, lotes, liquidaciones de PedidosYa), las órdenes de pago ni los cheques.
+r.get('/fin/operaciones', h(async (req, res) => {
+  const clase = texto(req.query.clase);
+  if (clase && !['transferencia', 'ingreso', 'egreso', 'arqueo'].includes(clase)) throw new ErrorUsuario('Clase de operación desconocida.');
+  const limite = Math.min(Math.max(Number(req.query.limite) || 50, 10), 300);
+  const { rows } = await pool.query(
+    `WITH base AS (
+       SELECT m.*, COALESCE(m.transferencia_id::text, m.id::text) AS grupo FROM fin.movimiento_tes m
+        WHERE m.tipo IN ('transferencia', 'ingreso', 'egreso', 'arqueo') AND m.anula_a IS NULL
+          AND m.ticket_pago_id IS NULL AND m.pos_cobro_id IS NULL AND m.gasto IS NULL AND m.orden_pago_id IS NULL AND m.cheque_id IS NULL
+          AND m.concepto IS DISTINCT FROM 'Saldo de apertura según extracto'
+          AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes x JOIN fin.lote lo ON lo.movimiento_id = x.id OR lo.costo_movimiento_id = x.id
+                           WHERE x.id = m.id OR x.transferencia_id = m.transferencia_id)
+          AND NOT EXISTS (SELECT 1 FROM fin.liquidacion_costo lc WHERE lc.movimiento_id = m.id)
+          AND ($1::text IS NULL OR m.tipo = $1))
+     SELECT min(b.id) AS id, min(b.tipo) AS clase, max(b.ocurrido_en) AS ocurrido_en, to_char(min(b.fecha), 'YYYY-MM-DD') AS fecha,
+            max(GREATEST(b.entrada, b.salida))::text AS importe, min(b.concepto) AS concepto, min(b.registrado_por) AS registrado_por,
+            min(co.nombre) FILTER (WHERE b.salida > 0) AS sale, min(ci.nombre) FILTER (WHERE b.entrada > 0) AS entra,
+            min(r.nombre) AS rubro, min(sd.nombre) AS sede,
+            bool_or(EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = b.id)) AS conciliado,
+            bool_or(EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = b.id)) AS anulado,
+            min(ar.contado)::text AS contado, min(ar.sistema)::text AS sistema
+       FROM base b
+       LEFT JOIN fin.cuenta co ON co.id = b.cuenta_id AND b.salida > 0
+       LEFT JOIN fin.cuenta ci ON ci.id = b.cuenta_id AND b.entrada > 0
+       LEFT JOIN fin.clasificacion cl ON cl.movimiento_id = b.id LEFT JOIN fin.rubro r ON r.id = cl.rubro_id
+       LEFT JOIN org.sede sd ON sd.id = cl.sede_id
+       LEFT JOIN fin.arqueo ar ON ar.movimiento_id = b.id
+      GROUP BY b.grupo ORDER BY max(b.ocurrido_en) DESC, min(b.id) DESC LIMIT $2`, [clase, limite]);
+  res.json({ ok: true, operaciones: rows });
+}));
+
 r.get('/fin/arqueos', h(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT a.id, a.ocurrido_en, c.nombre AS cuenta, a.sistema::text, a.contado::text, a.diferencia::text, a.motivo, a.registrado_por
