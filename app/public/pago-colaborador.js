@@ -142,9 +142,10 @@ const PagoColab = (() => {
     const fijo = id && o.colaboradores().find(c => c.id === id);
     fp._elegir.hidden = !!fijo;
     fp._titulo.textContent = fijo ? `Registrar pago · ${fijo.nombre}` : 'Registrar pago';
-    // Cómo se pagó: efectivo de una caja, transferencia de un banco o pagado por los socios.
+    // Cómo se pagó: efectivo de una caja, transferencia de un banco o pagado por los socios. Sin el efectivo de los locales
+    // (Fer, 04/12/2026: es plata por rendir, los sueldos se pagan de lo consolidado).
     const orden = ['caja', 'banco', 'socios'];
-    const cs = o.cuentas().filter(x => x.activa && orden.includes(x.tipo)).sort((a, b) => orden.indexOf(a.tipo) - orden.indexOf(b.tipo));
+    const cs = o.cuentas().filter(x => x.activa && !x.punto_venta && orden.includes(x.tipo)).sort((a, b) => orden.indexOf(a.tipo) - orden.indexOf(b.tipo));
     opciones(fp.cuenta_id, cs.map(x => [x.id, x.tipo === 'caja' ? `Efectivo · ${x.nombre}` : x.tipo === 'banco' ? `Transferencia · ${x.nombre}` : 'Lo pagaron los socios']),
       (cs.find(x => x.tipo === 'caja' && /mayor/i.test(x.nombre)) || cs.find(x => x.tipo === 'caja') || cs[0] || {}).id);
     opciones(fp.sede_id, o.sedes().map(s => [s.id, s.nombre]), (o.central() || {}).id);
