@@ -35,6 +35,7 @@
   .secs .card h3{margin:0 0 6px;font-size:1rem;}
   .secs .card.ancha{grid-column:1 / -1;}
   .falta-f{color:var(--aviso);font-size:.88rem;margin:0 0 12px;}
+  .de-mas{display:block;color:var(--aviso);font-size:.82rem;}
 </style>
 </head>
 <body>
@@ -59,7 +60,7 @@
   </div>
   <p class="msg" id="msg"></p>
   <div class="tabla-wrap"><table class="datos movil" id="tabla">
-    <thead><tr><th>Colaborador</th><th>Rol</th><th>Tipo</th><th>Local</th><th class="num">Salario base</th><th class="num" id="thPagado">Pagado</th><th></th></tr></thead>
+    <thead><tr><th>Colaborador</th><th>Rol</th><th>Tipo</th><th>Local</th><th class="num">Salario base</th><th class="num" id="thPagado">Pagado</th><th class="num" id="thSaldo">Falta pagar</th><th></th></tr></thead>
     <tbody id="lista"><tr><td class="vacio">Consultando…</td></tr></tbody>
   </table></div>
  </div>
@@ -180,12 +181,23 @@ function pintarLista() {
       td(c.sede), td(c.importe_ref ? pesos(c.importe_ref) : '–', 'num'),
       el('td', { className: 'num' }, centavos(c.pagado_periodo) ? pesos(c.pagado_periodo) : '–',
         c.pagos_periodo ? el('small', { className: 'mut', style: 'display:block', textContent: `${c.pagos_periodo} pago${c.pagos_periodo === 1 ? '' : 's'}` }) : ''),
+      tdSaldo(c),
       el('td', { className: 'acc' }, c.activo ? el('button', { type: 'button', className: 'chico', textContent: 'Pagar', title: 'Registrar un pago',
         onclick: e => { e.stopPropagation(); PagoColab.abrir(c.id, { mes: $('#fMes').value }); } }) : ''));
     tr.onclick = () => { location.hash = 'c/' + c.id; };
     return tr;
-  }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 7);
+  }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 8);
   etiquetarTabla($('#tabla'));
+}
+// Lo que falta pagar en el mes elegido (Fer, 04/12/2026): el salario base de un fijo menos lo pagado en el mes (todo, también
+// adelantos), como lo calcula "Registrar pago". Un eventual cobra por semana o jornal: no tiene saldo mensual.
+const saldoDe = c => c.tipo === 'fijo' && c.importe_ref ? centavos(c.importe_ref) - centavos(c.pagado_periodo || '0') : null;
+function tdSaldo(c) {
+  const v = saldoDe(c);
+  if (v === null) return td('–', 'num');
+  if (v === 0n) return el('td', { className: 'num' }, el('span', { className: 'tag ok', textContent: 'Pagado' }));
+  if (v < 0n) return el('td', { className: 'num' }, pesos(deCentavos(-v)), el('small', { className: 'de-mas', textContent: 'de más' }));
+  return el('td', { className: 'num' }, el('b', { textContent: pesos(deCentavos(v)) }));
 }
 $('#fMes').onchange = async () => { try { await cargar(); pintarLista(); } catch (e) { msg(e.message, 'mal'); } };
 $('#q').oninput = pintarLista; $('#fLocal').onchange = pintarLista; $('#fRol').onchange = pintarLista; $('#fRec').onchange = pintarLista;
@@ -194,6 +206,7 @@ function pintarCifras(base) {
   const fijos = base.filter(c => c.tipo === 'fijo'), ev = base.length - fijos.length;
   const masa = fijos.reduce((t, c) => t + (c.importe_ref ? centavos(c.importe_ref) : 0n), 0n), sinBase = fijos.filter(c => !c.importe_ref).length;
   const rec = base.filter(c => c.con_recibo).length;
+  const falta = fijos.reduce((t, c) => { const v = saldoDe(c); return v > 0n ? t + v : t; }, 0n);
   const pag = tp => base.filter(c => c.tipo === tp).reduce((t, c) => t + centavos(c.pagado_periodo || '0'), 0n), pagF = pag('fijo'), pagE = pag('eventual');
   const k = (t, v, pie, tipo, marcar) => el('div', { className: 'k ir' + (marcar ? ' act' : ''), title: marcar && tipo ? 'Tocá de nuevo para ver todos' : '',
     onclick: () => { tipoSel = tipoSel === tipo ? '' : tipo; pintarLista(); } },
@@ -204,7 +217,8 @@ function pintarCifras(base) {
     k('Eventuales', String(ev), base.length ? `${Math.round(ev * 100 / base.length)}% del personal` : '', 'eventual', tipoSel === 'eventual'),
     k('Masa salarial', pesos(deCentavos(masa)), sinBase ? `por mes · ${sinBase} fijo${sinBase === 1 ? '' : 's'} sin salario base` : 'por mes, salario base de los fijos', 'fijo', false),
     // Lo pagado en el mes elegido ("Pagado en"), por la fecha de pago.
-    k('Pagado a fijos', pesos(deCentavos(pagF)), `en ${mesSel()}` + (masa ? ` · ${Math.round(Number(pagF * 100n / masa))}% de la masa salarial` : ''), 'fijo', false),
+    k('Pagado a fijos', pesos(deCentavos(pagF)), `en ${mesSel()}` + (masa ? ` · ${Math.round(Number(pagF * 100n / masa))}% de la masa` : '')
+      + (falta ? ` · falta ${pesos(deCentavos(falta))}` : ''), 'fijo', false),
     k('Pagado a eventuales', pesos(deCentavos(pagE)), `en ${mesSel()} · ${ev ? base.filter(c => c.tipo === 'eventual' && c.pagos_periodo).length : 0} de ${ev} cobraron`, 'eventual', false));
 }
 $$('#filtro button').forEach(b => b.onclick = () => { filtro = b.dataset.f; $$('#filtro button').forEach(x => x.classList.toggle('act', x === b)); pintarLista(); });
