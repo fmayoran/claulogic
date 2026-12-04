@@ -1256,7 +1256,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   eventuales contra el período anterior, activos con y sin recibo y pagos sin asignar; pagado por mes apilado fijos/eventuales, donas por
   concepto y por local del costo, ranking por colaborador a su ficha; abajo los pagos del período y "Sin asignar"; filtros de período, local
   (Fer: con el local alcanza, sin empresa) y tipo (fijos, eventuales o los dos; Fer, 04/12/2026: `tipo=` en `/tablero` y `/pagos`); `GET /fin/colaboradores/tablero`; "Registrar pago" acá, `#pagar/<id>` lo abre con el colaborador) y después **Colaboradores**
-  (`legajos.html`, los datos maestros: arriba cifras que filtran, colaboradores, fijos, eventuales, **masa salarial** (la suma del salario base de
+  (`legajos.html`, los datos maestros: arriba cifras que filtran (las del tipo elegido quedan marcadas, se vuelve a tocar para quitarlo y
+  hay un chip "Sólo fijos ×" junto a los filtros; Fer, 04/12/2026), colaboradores, fijos, eventuales, **masa salarial** (la suma del salario base de
   los fijos, avisando cuántos no lo tienen) y lo **pagado a fijos** y **a eventuales** en el mes elegido (por fecha de pago); filtros por local, rol, con o sin recibo, "ficha incompleta" e inactivos; columnas nombre, rol, tipo,
   local, salario base, **lo pagado en el mes** que se elige y **lo que falta pagar** (Fer, 04/12/2026: salario base de un fijo menos todo lo pagado
   en el mes, adelantos incluidos; "de más" si se pasó; los eventuales no tienen; el total, en la cifra de pagado a fijos) ("Pagado en"; `GET /fin/colaboradores?desde=&hasta=`, por la fecha de pago), con "Pagar" en cada fila; y la **ficha** `#c/<id>`, `#nuevo`). La ficha (migración

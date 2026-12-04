@@ -57,6 +57,7 @@
     <div class="segm" id="filtro" role="group" aria-label="Filtro">
       <button type="button" data-f="" class="act">Activos</button><button type="button" data-f="incompletos">Ficha incompleta</button><button type="button" data-f="inactivos">Inactivos</button>
     </div>
+    <div class="chips" id="chipTipo" hidden></div>
   </div>
   <p class="msg" id="msg"></p>
   <div class="tabla-wrap"><table class="datos movil" id="tabla">
@@ -208,18 +209,23 @@ function pintarCifras(base) {
   const rec = base.filter(c => c.con_recibo).length;
   const falta = fijos.reduce((t, c) => { const v = saldoDe(c); return v > 0n ? t + v : t; }, 0n);
   const pag = tp => base.filter(c => c.tipo === tp).reduce((t, c) => t + centavos(c.pagado_periodo || '0'), 0n), pagF = pag('fijo'), pagE = pag('eventual');
-  const k = (t, v, pie, tipo, marcar) => el('div', { className: 'k ir' + (marcar ? ' act' : ''), title: marcar && tipo ? 'Tocá de nuevo para ver todos' : '',
+  const k = (t, v, pie, tipo, marcar) => el('div', { className: 'k ir' + (marcar ? ' act' : ''), title: marcar ? 'Tocá de nuevo para ver todos' : '',
     onclick: () => { tipoSel = tipoSel === tipo ? '' : tipo; pintarLista(); } },
     el('span', { className: 'et', textContent: t }), el('span', { className: 'va', textContent: v }), pie ? el('span', { className: 'pie', textContent: pie }) : '');
   $('#cifras').replaceChildren(
-    k('Colaboradores', String(base.length), `${rec} con recibo · ${base.length - rec} sin recibo`, '', !tipoSel),
+    k('Colaboradores', String(base.length), `${rec} con recibo · ${base.length - rec} sin recibo`, '', false),
     k('Fijos', String(fijos.length), base.length ? `${Math.round(fijos.length * 100 / base.length)}% del personal` : '', 'fijo', tipoSel === 'fijo'),
     k('Eventuales', String(ev), base.length ? `${Math.round(ev * 100 / base.length)}% del personal` : '', 'eventual', tipoSel === 'eventual'),
-    k('Masa salarial', pesos(deCentavos(masa)), sinBase ? `por mes · ${sinBase} fijo${sinBase === 1 ? '' : 's'} sin salario base` : 'por mes, salario base de los fijos', 'fijo', false),
+    k('Masa salarial', pesos(deCentavos(masa)), sinBase ? `por mes · ${sinBase} fijo${sinBase === 1 ? '' : 's'} sin salario base` : 'por mes, salario base de los fijos', 'fijo', tipoSel === 'fijo'),
     // Lo pagado en el mes elegido ("Pagado en"), por la fecha de pago.
     k('Pagado a fijos', pesos(deCentavos(pagF)), `en ${mesSel()}` + (masa ? ` · ${Math.round(Number(pagF * 100n / masa))}% de la masa` : '')
-      + (falta ? ` · falta ${pesos(deCentavos(falta))}` : ''), 'fijo', false),
-    k('Pagado a eventuales', pesos(deCentavos(pagE)), `en ${mesSel()} · ${ev ? base.filter(c => c.tipo === 'eventual' && c.pagos_periodo).length : 0} de ${ev} cobraron`, 'eventual', false));
+      + (falta ? ` · falta ${pesos(deCentavos(falta))}` : ''), 'fijo', tipoSel === 'fijo'),
+    k('Pagado a eventuales', pesos(deCentavos(pagE)), `en ${mesSel()} · ${ev ? base.filter(c => c.tipo === 'eventual' && c.pagos_periodo).length : 0} de ${ev} cobraron`, 'eventual', tipoSel === 'eventual'));
+  // El filtro por tipo, además, como chip con su × junto a los otros filtros.
+  const chip = $('#chipTipo');
+  chip.hidden = !tipoSel;
+  chip.replaceChildren(...(tipoSel ? [el('span', { className: 'chip' }, tipoSel === 'fijo' ? 'Sólo fijos' : 'Sólo eventuales',
+    el('button', { type: 'button', 'aria-label': 'Quitar el filtro', title: 'Quitar el filtro', textContent: '×', onclick: () => { tipoSel = ''; pintarLista(); } }))] : []));
 }
 $$('#filtro button').forEach(b => b.onclick = () => { filtro = b.dataset.f; $$('#filtro button').forEach(x => x.classList.toggle('act', x === b)); pintarLista(); });
 $('#nuevo').onclick = () => { location.hash = 'nuevo'; };
