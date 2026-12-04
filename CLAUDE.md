@@ -1253,7 +1253,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
 - Primero la **visión financiera**: qué se le pagó a cada uno, para cerrar tesorería y saber el disponible. Asistencia, liquidación y lo
   demás vienen después. Esquema `rrhh`; `app/colaboradores.js` (todo bajo `/fin/colaboradores`, sólo finanzas). Área **Colaboradores** del
   menú (Fer, 28/11/2026): primero el **Tablero de colaboradores** (`colaboradores.html`, también en Tableros: cifras de pagado, fijos y
-  eventuales contra el período anterior, activos con y sin recibo y pagos sin asignar; pagado por mes apilado fijos/eventuales, donas por
+  eventuales contra el período anterior, **falta pagar a fijos** en el mes del "hasta" (salario base menos lo pagado en el mes, sólo lo positivo; Fer, 04/12/2026), activos con y sin recibo y pagos sin asignar; pagado por mes apilado fijos/eventuales, donas por
   concepto y por local del costo, ranking por colaborador a su ficha; abajo los pagos del período y "Sin asignar"; filtros de período, local
   (Fer: con el local alcanza, sin empresa) y tipo (fijos, eventuales o los dos; Fer, 04/12/2026: `tipo=` en `/tablero` y `/pagos`); `GET /fin/colaboradores/tablero`; "Registrar pago" acá, `#pagar/<id>` lo abre con el colaborador) y después **Colaboradores**
   (`legajos.html`, los datos maestros: arriba cifras que filtran (las del tipo elegido quedan marcadas, se vuelve a tocar para quitarlo y
@@ -1278,7 +1278,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
 - **Registrar pago** (Fer, 28/11/2026; el diálogo es `pago-colaborador.js`, `PagoColab`, compartido por el tablero, la lista y la ficha; desde la
   lista arranca en el mes elegido): primero el colaborador y una tarjeta con lo que cobra (salario base por mes, semana o jornal), lo
   pagado en el período (cada pago y su concepto) y, si es fijo, lo que resta contra el salario base, que se propone como importe del sueldo;
-  después concepto, importe y "Cómo se pagó" (efectivo de una caja, transferencia de un banco o lo pagaron los socios). A un fijo todo se le
+  después concepto, importe y "Cómo se pagó" (efectivo de una caja, transferencia de un banco o lo pagaron los socios; sin el efectivo de los locales, Fer, 04/12/2026). A un fijo todo se le
   imputa a un mes (también adelantos y horas extra), salvo la liquidación final; a un eventual, la semana o el día. **Lo pagado se cuenta por la fecha de pago**
   (decisión de Fer, 28/11/2026: por ahora el criterio del gasto es la fecha de pago; el período que paga se guarda en cada pago por si cambia):
   la tarjeta muestra lo pagado en el mes de la fecha de pago, la lista "Pagado en" igual, y el tablero ya iba por fecha.

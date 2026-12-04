@@ -123,7 +123,7 @@ r.get('/fin/colaboradores/tablero', h(async (req, res) => {
   const ad = fecha(req.query.ant_desde, { campo: 'Desde (anterior)' }), ah = fecha(req.query.ant_hasta, { campo: 'Hasta (anterior)' });
   const soc = texto(req.query.sociedad), sede = texto(req.query.sede), f = [soc, sede], tipo = tipoDe(req.query.tipo);
   const BASE_TABLERO = BASE(tipo);
-  const [tot, conc, loc, cols, meses, act] = await Promise.all([
+  const [tot, conc, loc, cols, meses, act, falta] = await Promise.all([
     pool.query(BASE_TABLERO + `
       SELECT COALESCE(SUM(importe) FILTER (WHERE fecha BETWEEN $3 AND $4), 0)::text AS total,
              COALESCE(SUM(importe) FILTER (WHERE fecha BETWEEN $3 AND $4 AND tipo = 'fijo'), 0)::text AS fijos,
@@ -150,8 +150,24 @@ r.get('/fin/colaboradores/tablero', h(async (req, res) => {
         FROM rrhh.colaborador co JOIN org.sede sc ON sc.id = co.sede_id
        WHERE co.activo AND ($1::text IS NULL OR ($1 = 'grupo' AND COALESCE(co.sociedad_id, sc.sociedad_id) IS NULL) OR COALESCE(co.sociedad_id, sc.sociedad_id)::text = $1)
          AND ($2::uuid IS NULL OR co.sede_id = $2)` + (tipo ? ` AND co.tipo = '${tipo}'` : '') + ` GROUP BY 1`, f),
+    // Lo que falta pagar a los fijos en el mes del "hasta" (Fer, 04/12/2026): salario base menos todo lo pagado en el mes por la fecha
+    // de pago, adelantos incluidos, como la columna de Colaboradores; sólo lo positivo. Filtra por el local donde trabaja.
+    tipo === 'eventual' ? Promise.resolve({ rows: [{}] }) : pool.query(`
+      WITH f AS (
+        SELECT co.id, co.importe_ref,
+               COALESCE((SELECT SUM(m.salida - m.entrada) FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id
+                          WHERE pg.colaborador_id = co.id AND date_trunc('month', m.fecha) = date_trunc('month', $3::date)
+                            AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)), 0) AS pagado
+          FROM rrhh.colaborador co JOIN org.sede sc ON sc.id = co.sede_id
+         WHERE co.activo AND co.tipo = 'fijo' AND co.importe_ref > 0
+           AND ($1::text IS NULL OR ($1 = 'grupo' AND COALESCE(co.sociedad_id, sc.sociedad_id) IS NULL) OR COALESCE(co.sociedad_id, sc.sociedad_id)::text = $1)
+           AND ($2::uuid IS NULL OR co.sede_id = $2))
+      SELECT to_char($3::date, 'YYYY-MM') AS mes, COALESCE(SUM(GREATEST(importe_ref - pagado, 0)), 0)::text AS falta,
+             COUNT(*) FILTER (WHERE importe_ref > pagado)::int AS deben, COALESCE(SUM(importe_ref), 0)::text AS masa
+        FROM f`, [...f, hasta]),
   ]);
-  res.json({ ok: true, ...tot.rows[0], conceptos: conc.rows, locales: loc.rows, colaboradores: cols.rows, meses: meses.rows, activos: act.rows });
+  res.json({ ok: true, ...tot.rows[0], conceptos: conc.rows, locales: loc.rows, colaboradores: cols.rows, meses: meses.rows, activos: act.rows,
+    falta_fijos: falta.rows[0].mes ? falta.rows[0] : null });
 }));
 
 // ── Pagos ──

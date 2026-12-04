@@ -16,6 +16,7 @@
   .t-g2{grid-template-columns:minmax(0,1fr) minmax(0,2fr);}
   @media (max-width:899px){ .t-gm,.t-g2{grid-template-columns:minmax(0,1fr);} }
   .kpi.ir{cursor:pointer;} .kpi.ir:hover{border-color:var(--acento);}
+  @media (min-width:601px){ #kpis .va{font-size:clamp(1.45rem,1.7vw,2.05rem);} }
   .tabs-c{margin:4px 0 12px;}
   td.acc{white-space:nowrap;text-align:right;} td.acc button + button{margin-left:6px;}
   .resumen-p{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 12px;font-size:.92rem;color:var(--mut);}
@@ -152,6 +153,8 @@ function pintar(sin) {
   $('#kpis').replaceChildren(
     kpi('Pagado', pesos(t.total), vari(t.total, t.total_ant), `${t.pagos} pago${t.pagos === 1 ? '' : 's'} a ${t.cobraron} colaborador${t.cobraron === 1 ? '' : 'es'}`),
     kpi('Fijos', pesos(t.fijos), vari(t.fijos, t.fijos_ant), Number(t.total) ? `${Math.round(Number(t.fijos) * 100 / Number(t.total))}% de lo pagado` : ''),
+    ...(t.falta_fijos ? [kpi('Falta pagar a fijos', pesos(t.falta_fijos.falta), null,
+      `${MESES[Number(t.falta_fijos.mes.slice(5, 7)) - 1]} · ${t.falta_fijos.deben} con saldo, contra el salario base`, () => { location.href = 'legajos.html'; })] : []),
     kpi('Eventuales', pesos(t.eventuales), vari(t.eventuales, t.eventuales_ant), Number(t.total) ? `${Math.round(Number(t.eventuales) * 100 / Number(t.total))}% de lo pagado` : ''),
     kpi('Colaboradores activos', String(n('fijo') + n('eventual')), null, `${n('fijo')} fijo${n('fijo') === 1 ? '' : 's'} · ${n('eventual')} eventual${n('eventual') === 1 ? '' : 'es'} · ${rec} con recibo`,
       () => { location.href = 'legajos.html'; }),
