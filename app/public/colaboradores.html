@@ -45,6 +45,7 @@
       de la caja, el banco o préstamos de socios. El padrón y la ficha de cada uno están en <a href="legajos.html">Colaboradores</a>.</p>
     <div class="t-filtros">
       <select id="sede" aria-label="Local"></select>
+      <select id="tipo" aria-label="Tipo" data-nativo><option value="">Fijos y eventuales</option><option value="fijo">Sólo fijos</option><option value="eventual">Sólo eventuales</option></select>
       <button type="button" class="prim" id="nuevoPago">Registrar pago</button>
     </div>
   </div>
@@ -127,7 +128,7 @@ const periodo = p => !p.desde ? '' : p.desde === p.hasta ? fecha(p.desde)
 const kpi = (et, valor, variacion, nota, ir) => el('div', { className: 'card kpi' + (ir ? ' ir' : ''), onclick: ir || null }, el('span', { className: 'et', textContent: et }),
   el('span', { className: 'va', textContent: valor }), el('span', { className: 'pie' }, variacion || '', nota ? el('span', { textContent: nota }) : ''));
 const rango = () => per === 'otro' ? [$('#desde').value, $('#hasta').value] : rangoPeriodo(per);
-const filtrosQ = () => $('#sede').value ? '&sede=' + $('#sede').value : '';
+const filtrosQ = () => ($('#sede').value ? '&sede=' + $('#sede').value : '') + ($('#tipo').value ? '&tipo=' + $('#tipo').value : '');
 const sinAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 async function cargarCols() { const d = await api('fin/colaboradores'); cols = d.colaboradores; conceptos = d.conceptos; }
@@ -336,6 +337,7 @@ function elegirPer(p) {
 $$('#periodo button').forEach(b => b.onclick = () => elegirPer(b.dataset.p));
 $('#desde').onchange = $('#hasta').onchange = () => cargar();
 $('#sede').onchange = () => { try { localStorage.setItem('tcolab-sede', $('#sede').value); } catch {} cargar(); };
+$('#tipo').onchange = () => { try { localStorage.setItem('tcolab-tipo', $('#tipo').value); } catch {} cargar(); };
 (async () => {
   try {
     const [s, so, cu] = await Promise.all([api('sedes'), api('sociedades').catch(() => ({ sociedades: [] })), api('fin/cuentas')]);
@@ -344,6 +346,7 @@ $('#sede').onchange = () => { try { localStorage.setItem('tcolab-sede', $('#sede
     opciones($('#sede'), sedes.map(x => [x.id, x.nombre]), null, 'Todos los locales');
     try {
       const sd = localStorage.getItem('tcolab-sede'); if (sd && sedes.some(x => x.id === sd)) $('#sede').value = sd;
+      const tp = localStorage.getItem('tcolab-tipo'); if (tp === 'fijo' || tp === 'eventual') $('#tipo').value = tp;
       const p = localStorage.getItem('tcolab-per'); if (p && p !== 'otro') per = p;
     } catch {}
     await cargarCols();
