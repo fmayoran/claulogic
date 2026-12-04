@@ -1257,12 +1257,27 @@ r.get('/fin/conciliacion', h(async (req, res) => {
       WHERE NOT p.anulado AND t.estado = 'cerrado' AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL AND (p.importe <> 0 OR p.costos IS NOT NULL)
         AND p.lote_id IS NULL
       ORDER BY t.dia, t.id_externo`, [cuenta, INMEDIATOS, A_PLAZO_MP, MARGEN_MP]);
+  // Los cobros pendientes cargados con un medio de otro procesador, en un sistema de venta que también cobra con uno de esta
+  // cuenta (pedido de Fer, 04/12/2026: la venta #2862 se cargó en Fudo como Mercado Pago y entró por PAGO 24 BLUE): para el pareo
+  // manual, que en la misma confirmación cambia el medio y acredita. Los últimos 45 días, sin PedidosYa ni medios ya cambiados.
+  const { rows: cobrosOtros } = lado === 'egresos' ? { rows: [] } : await pool.query(
+    `SELECT p.id, t.id_externo, to_char(t.dia, 'YYYY-MM-DD') AS dia, p.importe::text, mp.tipo_operacion, i.nombre AS punto_venta,
+            pr.nombre AS procesador, pr.marca, m.nombre AS medio
+       FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.integracion i ON i.id = t.integracion_id
+       JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
+       JOIN fin.procesador pr ON pr.id = mp.procesador_id AND pr.id NOT IN ${PROCS_CUENTA} AND pr.marca <> 'pedidosya'
+      WHERE NOT p.anulado AND t.estado = 'cerrado' AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
+        AND p.importe > 0 AND p.lote_id IS NULL AND p.medio_original_id IS NULL AND i.sistema <> 'pedidosya'
+        AND t.dia >= current_date - 45
+        AND EXISTS (SELECT 1 FROM pos.medio m2 JOIN fin.medio_pago mp2 ON mp2.id = m2.medio_pago_id
+                     WHERE m2.integracion_id = t.integracion_id AND m2.cuenta_id IS NOT NULL AND mp2.procesador_id IN ${PROCS_CUENTA})
+      ORDER BY t.dia, t.id_externo`, [cuenta]);
   const { rows: descartadas } = await pool.query(
     `SELECT l.id, l.fecha, l.concepto, l.referencia, l.importe::text, l.descartada, l.descartada_por, l.descartada_en FROM fin.extracto_linea l
       WHERE l.cuenta_id = $1::uuid AND l.descartada IS NOT NULL ORDER BY l.fecha, l.id`, [cuenta]);
   res.json({ ok: true, cuenta_id: cuenta, lado, lineas: out, movimientos: movsLado, conciliado: hechas.rows[0], procesador: await resumenProcesador(cuenta),
     descartadas: descartadas.map(l => ({ ...l, lado: ladoDe(l) })).filter(l => !lado || l.lado === lado),
-    sugerencias: lado === 'egresos' ? [] : await conDatosDeVenta(await sugerenciasProcesador(cuenta)), extractos, cobros,
+    sugerencias: lado === 'egresos' ? [] : await conDatosDeVenta(await sugerenciasProcesador(cuenta)), extractos, cobros, cobros_otros: cobrosOtros,
     perdidos: lado === 'egresos' ? [] : (await pool.query(PERDIDO_SQL, [cuenta])).rows,
     transferencias: (await transferenciasPropias(cuenta)).filter(x => !lado || ladoDe(x.linea) === lado),
     pagos_otra_cuenta: lado === 'ingresos' ? [] : await pagosEnOtraCuenta(pool, cuenta),
@@ -2378,6 +2393,21 @@ r.post('/fin/conciliacion/acreditar', h(async (req, res) => {
     if (ls.some(l => l.descartada)) throw new ErrorUsuario('Alguna de las líneas está descartada: volvela a pendiente primero.');
     if (ls.some(l => l.importe.startsWith('-'))) throw new ErrorUsuario('Sólo se acreditan ingresos.');
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['conciliar:' + cuenta]);
+    // Pareo manual con un cobro cargado con otro medio (Fer, 04/12/2026): primero se le cambia el medio por uno del mismo sistema de
+    // venta que cobra con un procesador de esta cuenta (del mismo tipo de operación si hay, si no transferencia, si no cualquiera).
+    let cambio = null;
+    if (b.cambiar_medio === true && b.manual === true) {
+      const { rows: [nm] } = await c.query(
+        `SELECT m2.id, pr.nombre AS procesador FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id
+           JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
+           JOIN pos.medio m2 ON m2.integracion_id = t.integracion_id AND m2.cuenta_id IS NOT NULL
+           JOIN fin.medio_pago mp2 ON mp2.id = m2.medio_pago_id JOIN fin.procesador pr ON pr.id = mp2.procesador_id
+          WHERE p.id = $2::uuid AND mp2.procesador_id IN ${PROCS_CUENTA} AND mp.procesador_id NOT IN ${PROCS_CUENTA}
+          ORDER BY mp2.tipo_operacion = mp.tipo_operacion DESC, mp2.tipo_operacion = 'transferencia' DESC, m2.nombre LIMIT 1`, [cuenta, pagoId]);
+      if (!nm) throw new ErrorUsuario('El sistema de venta de esa venta no tiene un medio que cobre con un procesador de esta cuenta.');
+      cambio = await cambiarMedio(c, pagoId, nm.id, motivo || `entró por ${nm.procesador}`);
+    }
+    // El procesador: el del cobro    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['conciliar:' + cuenta]);
     // El procesador: el del cobro si deposita en esta cuenta (una cuenta puede recibir de varios: BRUBANK, Fudo Pagos y la
     // transferencia directa); si no, el principal de la cuenta (cobro cargado con otro procesador o como efectivo).
     const { rows: [pr] } = await c.query(
@@ -2423,6 +2453,7 @@ r.post('/fin/conciliacion/acreditar', h(async (req, res) => {
       + (porFecha ? ' · por importe y fecha' : '')
       + (efectivo ? ' · cargada en el sistema de venta como efectivo' : '')
       + (perdido ? ' · se había dado por perdido' : '')
+      + (cambio ? ` · cargada en el sistema de venta con otro medio, pasó a ${cambio.medio}` : '')
       + (ls.length > 1 ? ` · en ${ls.length} partes` : '')
       + (D !== 0n ? ` · diferencia ${deCentavos(D)}: ${motivo}` : '');
     const { rows: [{ id: tr }] } = await c.query('SELECT gen_random_uuid() AS id');
@@ -2468,42 +2499,44 @@ r.get('/fin/conciliacion/medios-para/:pago', h(async (req, res) => {
       ORDER BY mp.tipo_operacion = 'efectivo' DESC, pr.nombre NULLS FIRST, m.nombre`, [req.params.pago]);
   res.json({ ok: true, medios: rows });
 }));
+// Cambiar el medio de un cobro ya procesado (lo usan la ruta de abajo y el pareo manual con un cobro de otro procesador).
+async function cambiarMedio(c, pagoId, medioId, motivo) {
+  const { rows: [p] } = await c.query(
+    `SELECT p.id, p.importe::text, p.medio_id, p.medio_original_id, t.id_externo, to_char(t.dia, 'YYYY-MM-DD') AS dia, t.integracion_id,
+            m.cuenta_id, m.nombre AS medio, i.sistema
+       FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.integracion i ON i.id = t.integracion_id
+       JOIN pos.medio m ON m.id = p.medio_id
+      WHERE p.id = $1::uuid AND NOT p.anulado AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
+        AND p.lote_id IS NULL
+      FOR UPDATE OF p`, [pagoId]);
+  if (!p) throw new ErrorUsuario('Ese cobro no está pendiente de acreditar (o sus cobros no se procesaron).');
+  if (p.sistema === 'pedidosya') throw new ErrorUsuario('Los cobros de PedidosYa no cambian de medio: los liquida PedidosYa.');
+  if (p.medio_original_id) throw new ErrorUsuario('A ese cobro ya se le cambió el medio: deshacé el cambio primero.');
+  const { rows: [n] } = await c.query(
+    `SELECT m.id, m.nombre, m.cuenta_id, mp.tipo_operacion FROM pos.medio m JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
+      WHERE m.id = $1::uuid AND m.integracion_id = $2`, [medioId, p.integracion_id]);
+  if (!n) throw new ErrorUsuario('Ese medio no es del sistema de venta de la venta.');
+  if (!n.cuenta_id) throw new ErrorUsuario(`El medio ${n.nombre} no tiene cuenta: asignale el medio de pago en la ficha de la sede.`);
+  if (n.id === p.medio_id) throw new ErrorUsuario('Es el mismo medio.');
+  if (n.cuenta_id === p.cuenta_id) throw new ErrorUsuario('Los dos medios van a la misma cuenta: no hay nada que mover.');
+  const concepto = `Venta ${p.id_externo} del ${p.dia}: cargada con ${p.medio}, se cobró con ${n.nombre} · ${motivo}`;
+  const { rows: [{ id: tr }] } = await c.query('SELECT gen_random_uuid() AS id');
+  const { rows: [{ id: mov }] } = await c.query(
+    `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, salida, concepto, transferencia_id, ticket_pago_id) VALUES ($1,$2,'transferencia',$3,$4,$5,$6) RETURNING id`,
+    [p.dia, p.cuenta_id, p.importe, concepto, tr, p.id]);
+  await c.query(
+    `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, concepto, transferencia_id, ticket_pago_id) VALUES ($1,$2,'transferencia',$3,$4,$5,$6)`,
+    [p.dia, n.cuenta_id, p.importe, concepto, tr, p.id]);
+  await c.query('UPDATE pos.ticket_pago SET medio_original_id = medio_id, medio_id = $1, medio_cambio_mov_id = $2, liquida_el = NULL, neto = NULL WHERE id = $3',
+    [n.id, mov, p.id]);
+  return { venta: p.id_externo, medio: n.nombre };
+}
 r.post('/fin/conciliacion/cambiar-medio', h(async (req, res) => {
   const b = req.body, pagoId = texto(b.ticket_pago_id, { campo: 'el cobro', requerido: true });
   const medioId = texto(b.medio_id, { campo: 'el medio de pago', requerido: true });
   const motivo = texto(b.motivo);
   if (!motivo) throw new ErrorUsuario('Indicá el motivo.');
-  const out = await enTransaccion(async c => {
-    const { rows: [p] } = await c.query(
-      `SELECT p.id, p.importe::text, p.medio_id, p.medio_original_id, t.id_externo, to_char(t.dia, 'YYYY-MM-DD') AS dia, t.integracion_id,
-              m.cuenta_id, m.nombre AS medio, i.sistema
-         FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.integracion i ON i.id = t.integracion_id
-         JOIN pos.medio m ON m.id = p.medio_id
-        WHERE p.id = $1::uuid AND NOT p.anulado AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
-          AND p.lote_id IS NULL
-        FOR UPDATE OF p`, [pagoId]);
-    if (!p) throw new ErrorUsuario('Ese cobro no está pendiente de acreditar (o sus cobros no se procesaron).');
-    if (p.sistema === 'pedidosya') throw new ErrorUsuario('Los cobros de PedidosYa no cambian de medio: los liquida PedidosYa.');
-    if (p.medio_original_id) throw new ErrorUsuario('A ese cobro ya se le cambió el medio: deshacé el cambio primero.');
-    const { rows: [n] } = await c.query(
-      `SELECT m.id, m.nombre, m.cuenta_id, mp.tipo_operacion FROM pos.medio m JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
-        WHERE m.id = $1::uuid AND m.integracion_id = $2`, [medioId, p.integracion_id]);
-    if (!n) throw new ErrorUsuario('Ese medio no es del sistema de venta de la venta.');
-    if (!n.cuenta_id) throw new ErrorUsuario(`El medio ${n.nombre} no tiene cuenta: asignale el medio de pago en la ficha de la sede.`);
-    if (n.id === p.medio_id) throw new ErrorUsuario('Es el mismo medio.');
-    if (n.cuenta_id === p.cuenta_id) throw new ErrorUsuario('Los dos medios van a la misma cuenta: no hay nada que mover.');
-    const concepto = `Venta ${p.id_externo} del ${p.dia}: cargada con ${p.medio}, se cobró con ${n.nombre} · ${motivo}`;
-    const { rows: [{ id: tr }] } = await c.query('SELECT gen_random_uuid() AS id');
-    const { rows: [{ id: mov }] } = await c.query(
-      `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, salida, concepto, transferencia_id, ticket_pago_id) VALUES ($1,$2,'transferencia',$3,$4,$5,$6) RETURNING id`,
-      [p.dia, p.cuenta_id, p.importe, concepto, tr, p.id]);
-    await c.query(
-      `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, concepto, transferencia_id, ticket_pago_id) VALUES ($1,$2,'transferencia',$3,$4,$5,$6)`,
-      [p.dia, n.cuenta_id, p.importe, concepto, tr, p.id]);
-    await c.query('UPDATE pos.ticket_pago SET medio_original_id = medio_id, medio_id = $1, medio_cambio_mov_id = $2, liquida_el = NULL, neto = NULL WHERE id = $3',
-      [n.id, mov, p.id]);
-    return { venta: p.id_externo, medio: n.nombre };
-  });
+  const out = await enTransaccion(c => cambiarMedio(c, pagoId, medioId, motivo));
   res.status(201).json({ ok: true, ...out });
 }));
 r.delete('/fin/conciliacion/cambiar-medio/:pago', h(async (req, res) => {

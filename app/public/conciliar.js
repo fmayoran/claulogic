@@ -523,24 +523,28 @@ const Conc = (() => {
       };
       // Pareo manual (pedido de Fer, 08/11/2026): un ingreso de la cuenta de un procesador que es el cobro de una venta, con
       // una diferencia que la sugerencia no cubre o una fecha lejana. Se elige el cobro; si no coincide, con motivo.
-      const cobros = (d.cobros || []);
+      // Al final, los cobros cargados con un medio de otro procesador (Fer, 04/12/2026): al confirmar se cambia el medio y se acredita.
+      const cobros = (d.cobros || []), otros = (d.cobros_otros || []).map(c => ({ ...c, otro: true }));
       let vincular = null;
-      if (d.procesador && cobros.length && !l.importe.startsWith('-')) {
+      if (d.procesador && (cobros.length || otros.length) && !l.importe.startsWith('-')) {
         vincular = el('button', { type: 'button', textContent: 'Es el cobro de una venta…' });
         vincular.onclick = () => {
           const L = centavos(l.importe), dist = c => { const x = centavos(c.importe) - L; return x < 0n ? -x : x; };
           const dd = c => Math.abs(Date.parse(l.fecha) - Date.parse(c.dia));
-          const cand = cobros.filter(c => c.dia <= String(l.fecha).slice(0, 10))
-            .sort((a, b) => (dist(a) < dist(b) ? -1 : dist(a) > dist(b) ? 1 : dd(a) - dd(b))).slice(0, 40);
-          if (!cand.length) return ctx.aviso('No hay cobros pendientes de este procesador anteriores a la línea.', 'mal');
+          const orden = xs => xs.filter(c => c.dia <= String(l.fecha).slice(0, 10))
+            .sort((a, b) => (dist(a) < dist(b) ? -1 : dist(a) > dist(b) ? 1 : dd(a) - dd(b)));
+          const cand = [...orden(cobros).slice(0, 40), ...orden(otros).slice(0, 20)];
+          if (!cand.length) return ctx.aviso('No hay cobros pendientes anteriores a la línea.', 'mal');
+          const variosPv = [...cobros, ...otros].some(x => x.punto_venta !== cand[0].punto_venta);
           const sel = el('select', { 'aria-label': 'Cobro' }, ...cand.map(c => el('option', { value: c.id,
-            textContent: `Venta #${c.id_externo} del ${fecha(c.dia)} · ${TIPO_OP[c.tipo_operacion] || c.tipo_operacion} · ${pesos(c.importe)}` + (cobros.some(x => x.punto_venta !== c.punto_venta) ? ` · ${c.punto_venta}` : '') })));
+            textContent: `Venta #${c.id_externo} del ${fecha(c.dia)} · ${TIPO_OP[c.tipo_operacion] || c.tipo_operacion} · ${pesos(c.importe)}` + (variosPv ? ` · ${c.punto_venta}` : '') + (c.otro ? ` · cargada como ${c.procesador}` : '') })));
           const motivo = el('input', { placeholder: 'Motivo de la diferencia', 'aria-label': 'Motivo de la diferencia' });
           const nota = el('small', { className: 'dif-nota' });
           const ver = () => {
             const c = cand.find(x => x.id === sel.value), D = L - centavos(c.importe);
             motivo.hidden = D === 0n;
-            nota.textContent = D === 0n ? 'Mismo importe.' : `Entró ${pesos(deCentavos(D < 0n ? -D : D))} ${D > 0n ? 'más' : 'menos'} que el cobro.`;
+            nota.textContent = (D === 0n ? 'Mismo importe.' : `Entró ${pesos(deCentavos(D < 0n ? -D : D))} ${D > 0n ? 'más' : 'menos'} que el cobro.`)
+              + (c.otro ? ` Se cargó como ${c.procesador}: al confirmar se cambia el medio a ${d.procesador.nombre || 'el de esta cuenta'}.` : '');
           };
           sel.onchange = ver; ver();
           const ok = el('button', { type: 'button', className: 'prim', textContent: 'Confirmar' });
@@ -549,8 +553,8 @@ const Conc = (() => {
             if (!motivo.hidden && !motivo.value.trim()) return (motivo.focus(), ctx.aviso('Indicá el motivo de la diferencia.', 'mal'));
             ok.disabled = true;
             try {
-              await api('fin/conciliacion/acreditar', { method: 'POST', body: { ticket_pago_id: c.id, linea_ids: [l.id], manual: true, motivo: motivo.hidden ? null : motivo.value.trim() } });
-              ctx.aviso(`Acreditada la venta #${c.id_externo}.`, 'ok'); await ctx.recargar();
+              await api('fin/conciliacion/acreditar', { method: 'POST', body: { ticket_pago_id: c.id, linea_ids: [l.id], manual: true, cambiar_medio: !!c.otro, motivo: motivo.hidden ? null : motivo.value.trim() } });
+              ctx.aviso(`Acreditada la venta #${c.id_externo}` + (c.otro ? ', con el medio cambiado.' : '.'), 'ok'); await ctx.recargar();
             } catch (e) { alert(e.message); ok.disabled = false; }
           };
           acc.replaceChildren(sel, nota, motivo, ok, el('button', { type: 'button', textContent: 'Cancelar', onclick: restaurar }));

@@ -821,7 +821,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   a BRUBANK de CORTAFUEGO el 13/11) y la grilla la registra con "Registrar transferencia" (también las que se proponen por importe).
   **Pareo manual y cobros que no llegan** (pedido de Fer, 08/11/2026; migración 20261133). En la cuenta de un procesador, cada ingreso
   sin identificar tiene "Es el cobro de una venta…": se elige el cobro pendiente (los más parecidos en importe primero) y, si no
-  coincide, con motivo y sin el tope del 10% de las sugerencias (`/fin/conciliacion/acreditar` con `manual`). **No registrar como
+  coincide, con motivo y sin el tope del 10% de las sugerencias (`/fin/conciliacion/acreditar` con `manual`). Al final de la lista van los cobros pendientes
+  cargados con un medio de otro procesador del mismo sistema de venta ("cargada como …", `cobros_otros`, últimos 45 días; Fer, 04/12/2026:
+  la #2862 se cargó como Mercado Pago y entró por PAGO 24 BLUE): confirmar uno cambia el medio (`cambiarMedio`, a un medio de ese sistema
+  que cobre con un procesador de la cuenta, del mismo tipo si hay) y lo acredita en la misma transacción (`cambiar_medio: true`). **No registrar como
   "Otros ingresos" el cobro de una venta**: queda contado dos veces (sigue en "a acreditar" y entra como ingreso); pasó en Pago24 de
   CORTAFUEGO en octubre y se corrigió así. Los cobros que el extracto ya debería traer y no trae (4 días después de la venta, dentro
   del extracto) van en "Cobros que no aparecen en el extracto": **se cobró en efectivo** (transferencia de "a acreditar" al efectivo
