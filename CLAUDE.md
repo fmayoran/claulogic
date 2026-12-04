@@ -663,7 +663,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
 - **Ventas = tablero; Procesar ventas = back office** (decisión de Fer, 25/10/2026). `ventas.html` es para ver y
   analizar, con estilo de tablero (pedido de Fer: moderno, minimalista, gráficos de resumen y el detalle a medida
   que se navega): período en botones (ayer, 7 días, este mes, mes anterior, fechas) y local; **cifras** (vendido,
-  ventas, ticket promedio, cubiertos, por cubierto) con **variación contra el período anterior** de la misma
+  cubiertos (en vez de la cantidad de ventas desde el 04/12/2026, Fer), ticket promedio, por cubierto, cobrado) con **variación contra el período anterior** de la misma
   duración y mini curva por día; **área** de ventas por día con el anterior punteado (un solo día: columnas por
   hora); **dona** de medios de pago (global, o el nombre del sistema si falta asignarlo) con cobrado contra vendido;
   por hora, **dona** por tipo de venta y ranking por mozo (por local si hay varios). **Tocar** un día, medio, hora,

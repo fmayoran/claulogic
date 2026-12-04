@@ -281,7 +281,7 @@ function pintar() {
   const tk = prom(t.vendido, t.ventas), tkA = prom(a.vendido, a.ventas), pc = prom(t.vendido_con_personas, t.personas), pcA = prom(a.vendido_con_personas, a.personas);
   $('#kpis').replaceChildren(
     kpi('Vendido', pesos(t.vendido), t.vendido, a.vendido, vend),
-    kpi('Ventas', num(String(t.ventas)), t.ventas, a.ventas, cant),
+    kpi('Cubiertos', num(String(t.personas || 0)), t.personas, a.personas, pers),   // en vez de la cantidad de ventas (Fer, 04/12/2026)
     kpi('Ticket promedio', tk && pesos(tk), tk, tkA, dias.map((_, i) => cant[i] ? vend[i] / cant[i] : 0)),
     kpi('Por cubierto', pc && pesos(pc), pc, pcA, dias.map((_, i) => pers[i] ? vcp[i] / pers[i] : 0)),
     kpi('Cobrado', pesos(t.cobrado), t.cobrado, a.cobrado, null));
