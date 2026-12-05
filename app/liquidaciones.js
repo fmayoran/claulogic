@@ -84,13 +84,16 @@ function porTienda(cobros) {
   for (const p of cobros) {
     const k = p.tienda || '';
     const t = ts.get(k) || { tienda: k, sede_id: p.sede_id, sede: p.sede, comercio_id: p.comercio_id, comercio: p.comercio, pedidos: 0,
-                             bruto: 0n, neto: 0n, sin_iva: 0n, iva: 0n, descuentos: 0n, conceptos: new Map() };
+                             bruto: 0n, neto: 0n, sin_iva: 0n, iva: 0n, descuentos: 0n, a_favor: 0n, conceptos: new Map() };
     if (p.estado !== 'anulado') t.pedidos++;
     t.bruto += centavos(p.importe); t.neto += centavos(p.neto ?? p.importe);
     for (const x of p.costos || []) {
       const v = centavos(x.importe);
       if (x.gasto === 'iva_credito') t.iva += v; else t.sin_iva += v;
       if (x.gasto === 'descuento') t.descuentos += v;
+      // Lo que va a favor del local (la compensación por pedidos cancelados) PedidosYa lo suma al pago sin facturarlo: no se compara
+      // con las facturas (Fer, 05/12/2026: en la semana del 16/11 de CORTAFUEGO, $13.300).
+      if (x.gasto !== 'iva_credito' && v < 0n) t.a_favor += v;
       t.conceptos.set(x.concepto, (t.conceptos.get(x.concepto) || 0n) + v);
     }
     ts.set(k, t);
@@ -138,9 +141,15 @@ function calcular(cobros, facturas) {
   const calculado = suma(tiendas.map(t => t.neto));
   const facturadoBase = suma(renglones.map(x => x.base));
   const descuentos = suma(tiendas.map(t => t.descuentos));
-  const descuentosFuera = facturadoBase < suma(tiendas.map(t => t.sin_iva)) && descuentos > 0n
-    && facturadoBase >= suma(tiendas.map(t => t.sin_iva)) - descuentos;
-  const sinIva = t => t.sin_iva - (descuentosFuera ? t.descuentos : 0n);
+  // Los descuentos del local no vienen en las facturas de CORTAFUEGO (PedidosYa los retiene sin facturarlos): se toman como no
+  // facturados si lo facturado queda más cerca de lo asentado sin ellos que con ellos. Antes se pedía que lo facturado no bajara de lo
+  // asentado sin descuentos, y una diferencia chica (la compensación, un reclamo) lo hacía fallar: la semana del 16/11 esperó
+  // $118.100 de más (Fer, 05/12/2026).
+  const facturable = t => t.sin_iva - t.a_favor;
+  const asentadoFact = suma(tiendas.map(facturable)), abs = v => (v < 0n ? -v : v);
+  const descuentosFuera = descuentos > 0n && facturadoBase < asentadoFact
+    && abs(facturadoBase - (asentadoFact - descuentos)) < abs(facturadoBase - asentadoFact);
+  const sinIva = t => facturable(t) - (descuentosFuera ? t.descuentos : 0n);
   const asentadoSinIva = suma(tiendas.map(sinIva)), asentadoIva = suma(tiendas.map(t => t.iva));
   const ivaFacturas = suma(facturas.map(f => suma(Object.values(f.iva).map(centavos))));
   // El IVA de la bonificación, como el de la factura: sobre la suma por alícuota (redondear renglón por renglón da un centavo de más).

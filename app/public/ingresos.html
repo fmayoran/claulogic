@@ -560,7 +560,9 @@ fL.pdf.onchange = async () => {
         ...fila('Tiene que pagar PedidosYa', plata(d.esperado), 'tot')),
       el('p', { className: 'liq-tiendas', textContent: 'Publicidad por tienda: ' + d.tiendas.map(t => `${t.comercio || t.nombre || t.sede || 'sin tienda'} ${plata(t.publicidad)}`).join(' · ') }),
       ...d.avisos.map(a => el('p', { className: 'ayuda', textContent: a })));
-    fL.total.value = aPortal(d.esperado); fL.fecha_pago.value = d.fecha_esperada;
+    // El total no se completa con lo calculado (Fer, 05/12/2026: así se confirmó la semana del 16/11 con $118.100 de más y el control
+    // contra el portal no servía): se tipea el Total que muestra el portal y se compara.
+    fL.total.value = ''; fL.fecha_pago.value = d.fecha_esperada;
     $('#lDatos').hidden = false; $('#lConfirmar').disabled = false; difLiq();
   } catch (e) { msg(e.message, 'mal', '#msgL'); } finally { fin(); }
 };
