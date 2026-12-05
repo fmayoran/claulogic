@@ -1870,6 +1870,8 @@ async function conciliarTrasCobrar(req, cobroIds) {
 // mismo importe hasta 5 días de distancia si la referencia del pago aparece en la operación o el concepto de la línea, o si es el único
 // candidato de los dos lados. Si hay dudas (dos pagos iguales sin referencia), queda para resolver a mano.
 async function parearEgresosDelSistema(c, cuenta) {
+  // Un pago a un colaborador se reconoce además por su nombre en la línea (Fer, 05/12/2026: cinco sueldos de $1.000.000 por BRUBANK el
+  // 04/12, "Sueldo - Ruben Cesar Velazquez"; con el mismo importe ninguno era único y las reglas los registraron otra vez).
   // Con cargo sobre los pagos (PAGO 24 BLUE suma un 1%; Fer, 02/12/2026), la línea es el pago más el cargo: se concilia con el pago y
   // un egreso por la diferencia, a Gastos bancarios. Hasta $1 de redondeo.
   // Los ingresos también (Fer, 03/12/2026: la transferencia de $1.000.000 de PAGO 24 ACEPTO a BRUBANK, cargada en Operaciones de
@@ -1892,7 +1894,9 @@ async function parearEgresosDelSistema(c, cuenta) {
        m AS (
          SELECT m.id, m.fecha, CASE WHEN $3 THEN m.salida ELSE m.entrada END AS importe, m.concepto,
                 (SELECT string_agg(v.referencia, ' ') FROM fin.orden_pago_valor v
-                  WHERE v.orden_pago_id = m.orden_pago_id AND v.cuenta_id = m.cuenta_id AND length(v.referencia) >= 4) AS refs
+                  WHERE v.orden_pago_id = m.orden_pago_id AND v.cuenta_id = m.cuenta_id AND length(v.referencia) >= 4) AS refs,
+                (SELECT translate(lower(co.nombre), 'áéíóúüñ', 'aeiouun') FROM rrhh.pago pg JOIN rrhh.colaborador co ON co.id = pg.colaborador_id
+                  WHERE pg.movimiento_id = m.id) AS colab
            FROM fin.movimiento_tes m
           WHERE m.cuenta_id = $1::uuid AND m.anula_a IS NULL
             AND (CASE WHEN $3 THEN m.salida > 0 AND m.tipo IN ('pago', 'egreso', 'transferencia', 'debito_cheque')
@@ -1900,7 +1904,8 @@ async function parearEgresosDelSistema(c, cuenta) {
             AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id)
             AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id))
        SELECT l.id AS linea, m.id AS mov, abs(l.fecha - m.fecha) AS dias, (l.importe - m.importe)::text AS cargo, m.concepto,
-              (m.refs IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(string_to_array(m.refs, ' ')) r WHERE r <> '' AND l.texto LIKE '%' || r || '%')) AS por_ref
+              ((m.refs IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(string_to_array(m.refs, ' ')) r WHERE r <> '' AND l.texto LIKE '%' || r || '%'))
+               OR (m.colab IS NOT NULL AND translate(lower(l.texto), 'áéíóúüñ', 'aeiouun') LIKE '%' || m.colab || '%')) AS por_ref
          FROM l JOIN m ON abs(l.fecha - m.fecha) <= 5
           AND (CASE WHEN $4 THEN l.importe <> m.importe AND abs(l.importe - m.importe) <= 1
                     ELSE m.importe = l.importe OR ($3 AND $2::numeric IS NOT NULL AND abs(l.importe - round(m.importe * (1 + $2::numeric / 100), 2)) <= 1) END)

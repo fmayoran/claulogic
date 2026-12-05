@@ -725,6 +725,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   conciliación de egresos): `parearEgresosDelSistema`, antes de las reglas y en cualquier cuenta, concilia una línea de egreso con un
   movimiento sin conciliar de la cuenta (pago de una orden, egreso manual, transferencia o débito de cheque) del mismo importe y hasta 5
   días de distancia, si la referencia del valor de la orden aparece en la operación o el concepto, o si es el único candidato de los dos lados.
+  Un pago a un colaborador (`rrhh.pago`) se reconoce también por su nombre en la línea, sin acentos ni mayúsculas (Fer, 05/12/2026: cinco
+  sueldos de $1.000.000 por BRUBANK el 04/12 no eran únicos y las reglas los registraron por segunda vez).
   **Los ingresos también** (Fer, 03/12/2026: una transferencia de PAGO 24 ACEPTO a BRUBANK cargada en Operaciones de tesorería quedaba para
   confirmar a mano): una línea de ingreso se concilia sola con un ingreso manual, una transferencia o un depósito de cheque sin conciliar
   del mismo importe, con el mismo criterio, después del pareo con las ventas.
