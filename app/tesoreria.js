@@ -3236,5 +3236,5 @@ async function asentarLote(c, loteId, fecha) {
   return ent.id;
 }
 
-Object.assign(r, { MEDIOS_SQL, sugerenciasProcesador, acreditarLotes, conciliarTrasCobrar, asentarLote, porCobrar, traerPortalesAutomaticos, traerPortal, deshacerConciliacion });
+Object.assign(r, { MEDIOS_SQL, sugerenciasProcesador, acreditarLotes, conciliarTrasCobrar, conciliarAutomatica, asentarLote, porCobrar, traerPortalesAutomaticos, traerPortal, deshacerConciliacion });
 module.exports = r;

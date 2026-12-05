@@ -576,7 +576,7 @@ fL.onsubmit = async e => {
       total: fL.total.value, fecha_pago: fL.fecha_pago.value, motivo: fL.motivo.value.trim() || null } });
     $('#dlgLiq').close();
     await refrescar();
-    msg(`Semana del ${semana(liqActual.w)} liquidada: ${d.comprobantes} factura(s) cargadas y compensadas; queda esperando el depósito.`, 'ok');
+    msg(`Semana del ${semana(liqActual.w)} liquidada: ${d.comprobantes} factura(s) cargadas y compensadas; ${d.confirmada ? 'el depósito ya estaba en el extracto y quedó conciliado' : 'queda esperando el depósito'}.`, 'ok');
   } catch (err) { msg(err.message, 'mal', '#msgL'); } finally { fin(); }
 };
 $('#lCancelar').onclick = () => $('#dlgLiq').close();

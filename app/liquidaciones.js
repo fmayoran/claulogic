@@ -19,7 +19,7 @@ const express = require('express');
 const { pool } = require('./db');
 const { ErrorUsuario, texto, fecha, h, enTransaccion } = require('./util');
 const { leerFactura } = require('./factura_pdf');
-const { asentarLote } = require('./tesoreria');
+const { asentarLote, conciliarAutomatica } = require('./tesoreria');
 
 const r = express.Router();
 const centavos = v => { const s = String(v ?? 0), neg = s.startsWith('-'), [e, d = ''] = s.replace('-', '').split('.'); const c = BigInt(e || '0') * 100n + BigInt((d + '00').slice(0, 2)); return neg ? -c : c; };
@@ -369,9 +369,19 @@ r.post('/fin/liquidaciones', h(async (req, res) => {
       await asentar(t.perc_otras, 'retencion', 'retencion', 'Otros tributos PedidosYa', t);
       await asentar(difT[i], 'otro', 'dif_acreditacion', `Diferencia con la liquidación PedidosYa${motivo ? ': ' + motivo : ''}`, t);
     }
-    return { id: liq.id, comprobantes: comprobantes.length, esperado: deCentavos(calc.esperado), diferencia: deCentavos(dif) };
+    return { id: liq.id, comprobantes: comprobantes.length, esperado: deCentavos(calc.esperado), diferencia: deCentavos(dif), cuenta: p.cuenta_acredita_id };
   });
-  res.status(201).json({ ok: true, ...out });
+  // Si el depósito ya está en el extracto (Fer, 05/12/2026: la semana del 16/11 se liquidó con el pago del 04/12 ya importado y quedó
+  // "esperando el banco"), se concilia en el acto. Si falla, la liquidación queda y se concilia con "Conciliar de nuevo".
+  const { cuenta, ...resto } = out;
+  const { rowCount } = await pool.query(
+    `SELECT 1 FROM fin.extracto_linea l WHERE l.cuenta_id = $1 AND l.importe > 0 AND l.fecha >= $2::date - 1 AND l.compensa_a IS NULL AND l.descartada IS NULL
+        AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id) LIMIT 1`, [cuenta, fechaPago]);
+  if (rowCount) {
+    try { const r = await conciliarAutomatica(req, cuenta); resto.confirmada = r.lotes_confirmados > 0; }
+    catch (e) { console.error('[liquidaciones] conciliar tras liquidar', e.message); }
+  }
+  res.status(201).json({ ok: true, ...resto });
 }));
 
 // Una semana cobrada fuera de la gestión (decisión de Fer, 09/11/2026: la del 28/09 de SORELLE): lo que está en "a acreditar"
