@@ -1315,6 +1315,7 @@ r.get('/fin/conciliacion', h(async (req, res) => {
     perdidos: lado === 'egresos' ? [] : (await pool.query(PERDIDO_SQL, [cuenta])).rows,
     transferencias: (await transferenciasPropias(cuenta)).filter(x => !lado || ladoDe(x.linea) === lado),
     pagos_otra_cuenta: lado === 'ingresos' ? [] : await pagosEnOtraCuenta(pool, cuenta),
+    pagar_facturas: lado === 'ingresos' ? [] : await facturasParaLineas(pool, cuenta),
     // El cargo que el procesador suma a los pagos que salen de esta cuenta (PAGO 24 BLUE, 1%): la grilla de egresos lo separa.
     cargo_pagos: (await pool.query(`SELECT max(cargo_pagos)::text AS pct, min(nombre) AS procesador FROM fin.procesador
                                      WHERE cuenta_acredita_id = $1::uuid AND activo AND cargo_pagos IS NOT NULL`, [cuenta])).rows[0] });
@@ -1381,6 +1382,151 @@ r.post('/fin/conciliacion/mover-pago', h(async (req, res) => {
     if (!m) throw new ErrorUsuario('No se encontró el movimiento del pago nuevo.');
     await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [linea, m.id]);
     return { anulada: p.orden, nueva: n.nro, nueva_id: n.id, desde: p.cuenta };
+  });
+  res.json({ ok: true, ...out });
+}));
+
+// Facturas por pagar que puede estar pagando una línea de egreso (pedido de Fer, 07/12/2026: "si hay una transferencia que coincide o
+// es parecida a una cuenta por pagar, que sugiera la conciliación"). Nunca automático: la grilla de egresos lo propone y se confirma.
+// El proveedor se reconoce por el CBU de destino (`fin.proveedor_cbu`), su nombre o razón social en la línea (todas sus palabras
+// significativas), o su CUIT. Con el proveedor reconocido: una factura o una combinación de hasta 4 de la misma sociedad que dé el
+// importe (hasta $1, o el importe más el cargo de la cuenta, PAGO 24 BLUE 1%), o una sola por un importe parecido (hasta 3% o $1.000:
+// se paga lo que salió; lo que falta queda pendiente y lo que sobra, a cuenta). Sin reconocerlo, sólo una factura del mismo importe,
+// única de los dos lados. La factura no puede ser de más de 10 días después de la línea.
+const PALABRAS_VACIAS = new Set(['s', 'a', 'sa', 'srl', 'sas', 'sh', 'sociedad', 'anonima', 'responsabilidad', 'limitada', 'de', 'del', 'la',
+  'el', 'los', 'las', 'y', 'e', 'cia', 'hnos', 'transferencia', 'enviada', 'pago']);
+const palabras = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+function nombreEnTexto(nombre, enTexto) {
+  const ps = palabras(nombre).filter(p => p.length >= 3 && !PALABRAS_VACIAS.has(p));
+  return ps.length > 0 && ps.some(p => p.length >= 4) && ps.every(p => enTexto.has(p));
+}
+async function facturasParaLineas(c, cuenta, lineaId = null) {
+  const { rows: lineas } = await c.query(
+    `SELECT l.id, to_char(l.fecha, 'YYYY-MM-DD') AS fecha, (-l.importe)::text AS importe, l.cuenta_destino,
+            concat_ws(' ', l.concepto, l.referencia, l.destinatario, l.operacion) AS texto
+       FROM fin.extracto_linea l
+      WHERE l.cuenta_id = $1::uuid AND l.importe < 0 AND l.compensa_a IS NULL AND l.descartada IS NULL
+        AND ($2::bigint IS NULL OR l.id = $2::bigint)
+        AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)`, [cuenta, lineaId]);
+  if (!lineas.length) return [];
+  const { rows: pend } = await c.query(
+    `SELECT cp.comprobante_id AS id, cp.proveedor_id, pv.nombre AS proveedor, pv.razon_social, pv.cuit, cp.sociedad_id, s.nombre AS sociedad,
+            to_char(cp.fecha, 'YYYY-MM-DD') AS fecha, cp.pendiente::text AS pendiente,
+            CASE cp.tipo WHEN 'nota_debito' THEN 'ND' ELSE 'FC' END || ' ' || cp.letra || ' '
+              || coalesce(lpad(cp.punto_venta::text, 5, '0') || '-', '') || lpad(cp.numero::text, 8, '0') AS comprobante,
+            (SELECT array_agg(pc.cbu) FROM fin.proveedor_cbu pc WHERE pc.proveedor_id = cp.proveedor_id) AS cbus
+       FROM fin.comprobante_pendiente cp JOIN logic.proveedor pv ON pv.id = cp.proveedor_id
+       LEFT JOIN org.sociedad s ON s.id = cp.sociedad_id
+      WHERE cp.pendiente > 0
+      ORDER BY cp.fecha, cp.numero`);
+  if (!pend.length) return [];
+  const { rows: [pc] } = await c.query(
+    `SELECT p.nombre, p.cargo_pagos::text AS pct FROM fin.procesador p WHERE p.cuenta_acredita_id = $1::uuid AND p.activo AND p.cargo_pagos IS NOT NULL
+      ORDER BY p.nombre LIMIT 1`, [cuenta]);
+  const pct = pc ? centavos(pc.pct) : null;   // 1.00 → 100n
+  const conCargo = v => pct === null ? null : (v * (10000n + pct) + 5000n) / 10000n;
+  const cerca = (a, b) => (a - b <= 100n && b - a <= 100n);
+  // Cuánto paga la combinación y cuánto es cargo o redondeo; null si no cierra.
+  const cierra = (a, suma) => cerca(a, suma) ? { pago: suma, cargo: a - suma, como: a === suma ? 'exacto' : 'redondeo' }
+    : (pct !== null && cerca(a, conCargo(suma)) ? { pago: suma, cargo: a - suma, como: 'cargo' } : null);
+  const porProv = new Map();
+  for (const p of pend) { p.c = centavos(p.pendiente); const k = p.proveedor_id + '|' + p.sociedad_id; if (!porProv.has(k)) porProv.set(k, []); porProv.get(k).push(p); }
+  const sug = [], sueltas = [];
+  for (const l of lineas) {
+    const a = centavos(l.importe), enTexto = new Set(palabras(l.texto)), digitos = String(l.texto).replace(/\D/g, '');
+    const ok = p => p.fecha <= sumarDias(l.fecha, 10);
+    const conocidos = [];
+    for (const [, ps] of porProv) {
+      const p0 = ps[0];
+      const por = l.cuenta_destino && (p0.cbus || []).includes(l.cuenta_destino) ? 'cbu'
+        : (p0.cuit && digitos.includes(p0.cuit)) ? 'cuit'
+        : (nombreEnTexto(p0.proveedor, enTexto) || (p0.razon_social && nombreEnTexto(p0.razon_social, enTexto))) ? 'nombre' : null;
+      if (por) conocidos.push({ por, ps: ps.filter(ok) });
+    }
+    let mejor = null;
+    for (const { por, ps } of conocidos) {
+      // Una sola factura primero; después combinaciones de 2 a 4 (de las 12 más viejas).
+      for (const p of ps) { const x = cierra(a, p.c); if (x && !mejor) mejor = { por, fs: [p], ...x }; }
+      if (!mejor) {
+        const base = ps.slice(0, 12);
+        const rec = (i, sel, suma) => {
+          if (mejor || sel.length > 4) return;
+          if (sel.length >= 2) { const x = cierra(a, suma); if (x) { mejor = { por, fs: [...sel], ...x }; return; } }
+          for (let j = i; j < base.length; j++) { sel.push(base[j]); rec(j + 1, sel, suma + base[j].c); sel.pop(); }
+        };
+        rec(0, [], 0n);
+      }
+      if (!mejor) {
+        // Parecido: la factura de importe más cercano, hasta 3% o $1.000.
+        let pp = null;
+        for (const p of ps) { const d = a > p.c ? a - p.c : p.c - a; if ((d * 100n <= p.c * 3n || d <= 100000n) && (!pp || d < pp.d)) pp = { p, d }; }
+        if (pp) mejor = { por, fs: [pp.p], pago: a, cargo: 0n, como: 'parecido' };
+      }
+      if (mejor) break;
+    }
+    if (mejor) { sug.push({ l, ...mejor }); continue; }
+    if (!conocidos.length) for (const p of pend) if (ok(p)) { const x = cierra(a, p.c); if (x && x.como !== 'cargo') sueltas.push({ l, por: 'importe', fs: [p], ...x }); }
+  }
+  // Sólo por importe: única de los dos lados (y la factura no la toma ya una línea con el proveedor reconocido).
+  const tomadas = new Set(sug.flatMap(s => s.fs.map(p => p.id)));
+  const nL = new Map(), nF = new Map();
+  for (const s of sueltas) { nL.set(s.l.id, (nL.get(s.l.id) || 0) + 1); nF.set(s.fs[0].id, (nF.get(s.fs[0].id) || 0) + 1); }
+  if (!lineaId) for (const s of sueltas) if (nL.get(s.l.id) === 1 && nF.get(s.fs[0].id) === 1 && !tomadas.has(s.fs[0].id)) sug.push(s);
+  if (lineaId) for (const s of sueltas) if (nL.get(s.l.id) === 1) sug.push(s);
+  return sug.map(s => {
+    const total = s.fs.reduce((t, p) => t + p.c, 0n);
+    return { linea_id: s.l.id, por: s.por, como: s.como, proveedor_id: s.fs[0].proveedor_id, proveedor: s.fs[0].proveedor,
+      sociedad_id: s.fs[0].sociedad_id, sociedad: s.fs[0].sociedad,
+      comprobantes: s.fs.map(p => ({ id: p.id, comprobante: p.comprobante, fecha: p.fecha, pendiente: p.pendiente })),
+      pendiente: deCentavos(total), pago: deCentavos(s.pago), cargo: deCentavos(s.cargo),
+      // En un pago parecido: lo que queda pendiente (positivo) o a cuenta (negativo).
+      diferencia: deCentavos(total - s.pago), procesador: s.como === 'cargo' ? pc.nombre : null, pct: s.como === 'cargo' ? pc.pct : null };
+  });
+}
+
+// Pagar las facturas sugeridas con la línea: una orden de pago de la sociedad de las facturas, fechada el día de la línea, con una
+// transferencia desde la cuenta de la línea por lo que se paga, aplicada de la más vieja a la más nueva (lo que sobra queda a cuenta),
+// conciliada con la línea; el cargo o el redondeo, un egreso (o ingreso) a Gastos bancarios conciliado con la misma línea.
+r.post('/fin/conciliacion/pagar-facturas', h(async (req, res) => {
+  const linea = numero(req.body.linea_id, { campo: 'la línea', requerido: true });
+  const pedidas = (Array.isArray(req.body.comprobantes) ? req.body.comprobantes : []).map(String).sort().join(',');
+  const out = await enTransaccion(async c => {
+    const { rows: [l] } = await c.query('SELECT id, cuenta_id, fecha, operacion, concepto FROM fin.extracto_linea WHERE id = $1 FOR UPDATE', [linea]);
+    if (!l) throw new ErrorUsuario('No existe esa línea.', 404);
+    const [s] = await facturasParaLineas(c, l.cuenta_id, linea);
+    if (!s || s.comprobantes.map(x => x.id).sort().join(',') !== pedidas)
+      throw new ErrorUsuario('La línea ya no corresponde a esas facturas: volvé a cargar la pantalla.');
+    const ref = (l.operacion || (String(l.concepto).match(/(\d{6,})/) || [])[1] || '').slice(0, 60) || null;
+    const { rows: [o] } = await c.query(
+      `INSERT INTO fin.orden_pago (proveedor_id, fecha, notas, sociedad_id) VALUES ($1, $2, $3, $4)
+       RETURNING id, 'OP-' || lpad(numero::text, 6, '0') AS nro`,
+      [s.proveedor_id, l.fecha, 'Desde la conciliación de egresos', s.sociedad_id]);
+    let resto = centavos(s.pago);
+    for (const p of s.comprobantes) {
+      const imp = resto < centavos(p.pendiente) ? resto : centavos(p.pendiente);
+      if (imp <= 0n) break;
+      await c.query('INSERT INTO fin.orden_pago_aplicacion (orden_pago_id, comprobante_id, importe) VALUES ($1,$2,$3)', [o.id, p.id, deCentavos(imp)]);
+      resto -= imp;
+    }
+    await c.query(`INSERT INTO fin.orden_pago_valor (orden_pago_id, medio, cuenta_id, importe, referencia) VALUES ($1, 'transferencia', $2, $3, $4)`,
+      [o.id, l.cuenta_id, s.pago, ref]);
+    await c.query('SELECT fin.registrar_orden_pago($1::uuid)', [o.id]);
+    const { rows: [m] } = await c.query(`SELECT id FROM fin.movimiento_tes WHERE orden_pago_id = $1 AND cuenta_id = $2 AND tipo = 'pago' ORDER BY id LIMIT 1`,
+      [o.id, l.cuenta_id]);
+    if (!m) throw new ErrorUsuario('No se encontró el movimiento del pago.');
+    await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [linea, m.id]);
+    const dif = centavos(s.cargo);
+    if (dif !== 0n) {
+      const abs = deCentavos(dif < 0n ? -dif : dif);
+      const { rows: [g] } = await c.query(
+        `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+        [l.fecha, l.cuenta_id, dif > 0n ? 'egreso' : 'ingreso', dif > 0n ? 0 : abs, dif > 0n ? abs : 0,
+         (s.como === 'cargo' ? `Cargo de ${s.procesador} (${Number(s.pct).toLocaleString('es-AR')}%) · ${o.nro} ${s.proveedor}` : `Redondeo del débito · ${o.nro} ${s.proveedor}`).slice(0, 300)]);
+      const { rows: [rb] } = await c.query(`SELECT id FROM fin.rubro WHERE clave = 'bancario'`);
+      if (rb) await c.query('INSERT INTO fin.clasificacion (movimiento_id, rubro_id) VALUES ($1,$2)', [g.id, rb.id]);
+      await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [linea, g.id]);
+    }
+    return { orden: o.nro, orden_pago_id: o.id, proveedor: s.proveedor };
   });
   res.json({ ok: true, ...out });
 }));

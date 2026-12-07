@@ -740,6 +740,16 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   referencia de un valor (transferencia o efectivo) de una orden registrada desde otra cuenta, mismo importe, hasta 5 días, con el pago sin
   conciliar (sólo por referencia, y si hay una sola orden posible). En la grilla de Conciliación de egresos se marca y se registra como las
   demás: `POST /fin/conciliacion/mover-pago` anula la orden y registra otra igual con ese valor desde la cuenta de la línea, conciliada.
+  **Facturas por pagar** (Fer, 07/12/2026: "si hay una transferencia que coincide o es parecida a una cuenta por pagar, que sugiera la
+  conciliación"): `facturasParaLineas` (`pagar_facturas` en `/fin/conciliacion`, lado egresos) propone, para una línea de egreso, facturas
+  pendientes (`fin.comprobante_pendiente`) de hasta 10 días después. El proveedor se reconoce por el CBU de destino (`fin.proveedor_cbu`), su
+  CUIT, o todas las palabras significativas de su nombre o razón social en la línea; con él, una factura o hasta 4 de la misma sociedad que
+  den el importe (hasta $1 de redondeo, o el importe más el cargo de la cuenta), o una sola parecida (hasta 3% o $1.000: se paga lo que
+  salió, lo que falta queda pendiente y lo que sobra a cuenta). Sin reconocerlo, sólo el mismo importe, único de los dos lados. En la grilla
+  la fila dice "Paga la factura … de …" con "Marcar" y "Otra cosa" (la vuelve a la fila normal); al registrar,
+  `POST /fin/conciliacion/pagar-facturas` arma una orden de pago de la sociedad de las facturas, con la fecha de la línea y una
+  transferencia desde la cuenta de la línea, la registra y la concilia; el cargo o el redondeo, a Gastos bancarios. No se deshace desde
+  "Registrado en los últimos 30 días": se anula la orden de pago.
   **Cargo sobre los pagos** (Fer, 02/12/2026; migración 20261188): PAGO 24 BLUE le suma un 1% a lo que se paga desde su cuenta
   (`fin.procesador.cargo_pagos`). Es un gasto bancario, no parte de la factura: la grilla de egresos registra esa línea en dos partes (lo
   pagado con proveedor, rubro y local, con su X por ese importe, y el cargo a Gastos bancarios), y `parearEgresosDelSistema` concilia una

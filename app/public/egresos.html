@@ -217,11 +217,12 @@ async function pintarGrilla() {
   const transf = new Map(cuentas.flatMap(({ d }) => (d.transferencias || []).map(t => [String(t.linea_id), t])));
   // Un pago a proveedor que se registró desde otra cuenta (la referencia del pago está en la línea; Fer, 02/12/2026).
   const otra = new Map(cuentas.flatMap(({ d }) => (d.pagos_otra_cuenta || []).map(t => [String(t.linea_id), t])));
+  // Facturas por pagar que coinciden con la línea, o se parecen (Fer, 07/12/2026).
+  const fact = new Map(cuentas.flatMap(({ d }) => (d.pagar_facturas || []).map(t => [String(t.linea_id), t])));
   const lineas = cuentas.flatMap(({ c, d }) => d.lineas.filter(l => String(l.importe).startsWith('-')).map(l => ({ ...l, cuenta: c.nombre, cuenta_id: c.id,
-      transf: transf.get(String(l.id)), pagoOtra: otra.get(String(l.id)), cargo: cargoDe(d.cargo_pagos, l) })))
+      transf: transf.get(String(l.id)), pagoOtra: otra.get(String(l.id)), factura: fact.get(String(l.id)), cargo: cargoDe(d.cargo_pagos, l) })))
     .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
   if (!lineas.length) { $('#grilla').replaceChildren(el('p', { className: 'vacio', textContent: 'No quedan egresos sin identificar.' })); $('#todas').disabled = true; return; }
-  const central = sedes.find(x => x.es_central);
   filasG = lineas.map(l => {
     const rub = el('select', { ariaLabel: 'Rubro' });
     opcionesConAlta(rub, rubros.map(r => [r.id, r.nombre]), null, 'Rubro…', { texto: '+ Agregar rubro nuevo…', alta: () => altaRubro(rub) });
@@ -255,6 +256,16 @@ async function pintarGrilla() {
       f.mover = true;
       return f;
     }
+    // Una factura por pagar: manda sobre la transferencia propuesta sólo por importe (el CBU de una cuenta nuestra manda sobre ella).
+    if (l.factura && !(l.transf && l.transf.por_cbu)) {
+      const otraCosa = el('button', { type: 'button', className: 'chico', textContent: 'Otra cosa', title: 'No es el pago de esa factura: clasificarla como un egreso' });
+      otraCosa.onclick = () => { chk.checked = false; f.factura = false; f.l = { ...l, factura: null, transf: null };
+        const g = armarNormal(f, celdas, acc); f.fila.replaceWith(g); f.fila = g; contar(); };
+      acc.append(otraCosa);
+      f.fila = el('div', { className: 'eg' }, ...celdas, el('span', { className: 'tr' }, textoFactura(l.factura)), acc);
+      f.factura = true;
+      return f;
+    }
     if (l.transf) {
       // Una transferencia a otra cuenta nuestra no lleva proveedor ni rubro: se registra como transferencia.
       const t = l.transf;
@@ -264,20 +275,39 @@ async function pintarGrilla() {
       f.transf = true;
       return f;
     }
-    const div = el('button', { type: 'button', className: 'chico', textContent: 'Dividir', title: 'La línea junta varios gastos: registrarla en partes' });
-    div.onclick = () => dividir(f);
-    acc.append(div);
-    f.fila = el('div', { className: 'eg' }, ...celdas, comboBuscable(prov), comboBuscable(rub), sede, acc);
-    rub.onchange = () => {
+    f.fila = armarNormal(f, celdas, acc);
+    return f;
+  });
+  pintarCuentasG();
+}
+// La fila para clasificar la línea como egreso: proveedor, rubro, local y "Dividir".
+function armarNormal(f, celdas, acc) {
+  const { rub, sede, prov } = f, central = sedes.find(x => x.es_central);
+  for (const b of [...acc.querySelectorAll('button')]) b.remove();
+  const div = el('button', { type: 'button', className: 'chico', textContent: 'Dividir', title: 'La línea junta varios gastos: registrarla en partes' });
+  div.onclick = () => dividir(f);
+  acc.append(div);
+  rub.onchange = () => {
       const tr = rub.value.startsWith('tr:'), r = rubros.find(x => x.id === rub.value);
       // Una transferencia no lleva proveedor ni local.
       if (tr) { prov.value = ''; sede.value = ''; } prov.disabled = tr; if (prov._sync) prov._sync();
       if (tr) sede.disabled = true; else if (r && r.del_centro && central) { sede.value = central.id; sede.disabled = true; } else sede.disabled = false;
       contar();
-    };
-    return f;
-  });
-  pintarCuentasG();
+  };
+  return el('div', { className: 'eg' }, ...celdas, comboBuscable(prov), comboBuscable(rub), sede, acc);
+}
+// Qué factura paga la línea, en una frase.
+function textoFactura(x) {
+  const cs = x.comprobantes.map(c => c.comprobante.replace(/^FC /, '')).join(', ');
+  const n = x.comprobantes.length > 1 ? `las facturas ${cs}` : `la factura ${cs}`;
+  const por = { cbu: ' (el CBU es suyo)', cuit: ' (su CUIT está en la línea)', nombre: '', importe: ' (mismo importe)' }[x.por] || '';
+  let extra = '';
+  if (x.como === 'cargo') extra = ` · ${pesos(x.pago)} + ${pesos(x.cargo)} de cargo de ${x.procesador}`;
+  else if (x.como === 'parecido') {
+    const d = Number(x.diferencia);
+    extra = d > 0 ? ` · pendiente ${pesos(x.pendiente)}: quedan ${pesos(x.diferencia)} por pagar` : ` · pendiente ${pesos(x.pendiente)}: ${pesos(String(-d))} quedan a cuenta`;
+  }
+  return `Paga ${n} de ${x.proveedor}${por}${extra}`;
 }
 // Por cuenta (pedido de Fer, 15/11/2026: mezcladas no se entendían): un selector con cada cuenta, su cantidad y su total; con "Todas",
 // un encabezado por cuenta. Se recuerda la elegida en este navegador.
@@ -337,6 +367,15 @@ async function moverPago(f) {
   try {
     const r = await api('fin/conciliacion/mover-pago', { method: 'POST', body: { linea_id: f.l.id, orden_pago_id: p.orden_pago_id } });
     quitar(f, `${r.anulada} anulada; ${r.nueva} desde esta cuenta`);
+  } finally { f.ok.disabled = false; contar(); }
+}
+async function pagarFacturas(f) {
+  if (f.hecha) return;
+  const x = f.l.factura;
+  f.ok.disabled = true;
+  try {
+    const r = await api('fin/conciliacion/pagar-facturas', { method: 'POST', body: { linea_id: f.l.id, comprobantes: x.comprobantes.map(c => c.id) } });
+    quitar(f, `Pagado con ${r.orden}`);
   } finally { f.ok.disabled = false; contar(); }
 }
 async function registrarTransferencia(f) {
@@ -503,6 +542,7 @@ function abrirRevision() {
     const imp = pesos(String(f.l.importe).slice(1));
     let que;
     if (f.mover) que = `${f.l.pagoOtra.orden} a ${f.l.pagoOtra.proveedor}: se anula (estaba desde ${f.l.pagoOtra.cuenta}) y se registra otra igual desde esta cuenta`;
+    else if (f.factura) que = textoFactura(f.l.factura) + ` · orden de pago de ${f.l.factura.sociedad || 'la sociedad'} desde esta cuenta`;
     else if (f.transf) que = `Transferencia a ${f.l.transf.cuenta}`;
     else if (!f.rub.value) { faltan++; que = el('span', { className: 'falta-r', textContent: 'Falta elegir el rubro' }); }
     else if (f.rub.value.startsWith('tr:')) que = textoSel(f.rub);
@@ -526,7 +566,7 @@ $('#rvOk').onclick = async () => {
   $('#rvOk').disabled = true;
   let ok = 0; const errs = [];
   for (const f of fs) {
-    try { await (f.mover ? moverPago(f) : f.transf ? registrarTransferencia(f) : registrar(f)); ok++; }
+    try { await (f.mover ? moverPago(f) : f.factura ? pagarFacturas(f) : f.transf ? registrarTransferencia(f) : registrar(f)); ok++; }
     catch (e) { errs.push(`${fecha(f.l.fecha)} ${pesos(String(f.l.importe).slice(1))}: ${e.message}`); }
     $('#rvOk').textContent = `Registrando… ${ok + errs.length} de ${fs.length}`;
   }
