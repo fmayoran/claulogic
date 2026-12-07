@@ -1328,10 +1328,16 @@ r.get('/fin/conciliacion', h(async (req, res) => {
 async function pagosEnOtraCuenta(c, cuenta, lineaId = null) {
   const { rows } = await c.query(
     `SELECT l.id AS linea_id, o.id AS orden_pago_id, 'OP-' || lpad(o.numero::text, 6, '0') AS orden, pv.nombre AS proveedor,
-            v.id AS valor_id, cu.id AS cuenta_id, cu.nombre AS cuenta, m.id AS movimiento_id, to_char(o.fecha, 'YYYY-MM-DD') AS fecha, v.referencia
+            v.id AS valor_id, cu.id AS cuenta_id, cu.nombre AS cuenta, m.id AS movimiento_id, to_char(o.fecha, 'YYYY-MM-DD') AS fecha, v.referencia,
+            (v.importe <> -l.importe) AS con_impuesto, (-l.importe)::text AS importe_linea, (v.importe + l.importe)::text AS impuesto
        FROM fin.extracto_linea l
-       JOIN fin.orden_pago_valor v ON v.importe = -l.importe AND v.medio IN ('transferencia', 'efectivo') AND length(v.referencia) >= 4
-            AND v.cuenta_id <> l.cuenta_id
+       -- El impuesto que el banco debita aparte por la misma operación (Mercado Pago: débitos y créditos, 0,6%).
+       CROSS JOIN LATERAL (SELECT coalesce(sum(-t.importe), 0) AS imp FROM fin.extracto_linea t
+                            WHERE t.cuenta_id = l.cuenta_id AND t.operacion = l.operacion AND t.id <> l.id AND t.importe < 0
+                              AND t.concepto ILIKE 'Impuesto%') ti
+       JOIN fin.orden_pago_valor v ON v.medio IN ('transferencia', 'efectivo') AND length(v.referencia) >= 4
+            AND ((v.importe = -l.importe AND v.cuenta_id <> l.cuenta_id)
+                 OR (ti.imp > 0 AND abs(v.importe - (-l.importe + ti.imp)) <= 1))
             AND (coalesce(l.operacion, '') || ' ' || coalesce(l.concepto, '') || ' ' || coalesce(l.referencia, '')) LIKE '%' || v.referencia || '%'
        JOIN fin.orden_pago o ON o.id = v.orden_pago_id AND o.estado = 'registrada' AND abs(o.fecha - l.fecha) <= 5
        JOIN logic.proveedor pv ON pv.id = o.proveedor_id
@@ -1361,8 +1367,9 @@ r.post('/fin/conciliacion/mover-pago', h(async (req, res) => {
     if (!p || p.orden_pago_id !== texto(req.body.orden_pago_id, { campo: 'la orden de pago', requerido: true }))
       throw new ErrorUsuario('La línea ya no corresponde a ese pago: volvé a cargar la pantalla.');
     const { rows: [{ nombre: aca }] } = await c.query('SELECT nombre FROM fin.cuenta WHERE id = $1', [l.cuenta_id]);
-    await c.query('SELECT fin.anular_orden_pago($1::uuid, $2)', [p.orden_pago_id,
-      `Se pagó desde ${aca}, no desde ${p.cuenta}: se vuelve a registrar desde la conciliación`]);
+    await c.query('SELECT fin.anular_orden_pago($1::uuid, $2)', [p.orden_pago_id, p.con_impuesto
+      ? `Incluía ${p.impuesto} de impuesto que el banco debita aparte: se vuelve a registrar por ${p.importe_linea} desde la conciliación`
+      : `Se pagó desde ${aca}, no desde ${p.cuenta}: se vuelve a registrar desde la conciliación`]);
     const { rows: [n] } = await c.query(
       `INSERT INTO fin.orden_pago (proveedor_id, fecha, notas, sociedad_id)
        SELECT proveedor_id, fecha, concat_ws(' · ', notas, 'Reemplaza a ' || $2::text || ' (estaba desde ' || $3::text || ')'), sociedad_id
@@ -1371,17 +1378,34 @@ r.post('/fin/conciliacion/mover-pago', h(async (req, res) => {
       const cols = t === 'orden_pago_aplicacion' ? 'comprobante_id, importe' : 'impuesto, jurisdiccion, regimen, certificado, importe';
       await c.query(`INSERT INTO fin.${t} (orden_pago_id, ${cols}) SELECT $1, ${cols} FROM fin.${t} WHERE orden_pago_id = $2`, [n.id, p.orden_pago_id]);
     }
+    // Con el impuesto adentro (Fer, 07/12/2026: el pago a Metrogas se cargó por los $557.475,84 que muestra Mercado Pago, y la línea es
+    // $554.150,93 más $3.324,91 de impuesto, que ya se asienta aparte): el valor pasa a ser lo de la línea y lo aplicado baja lo mismo,
+    // desde la última factura. Lo que la factura quede debiendo se avisa.
+    if (p.con_impuesto) {
+      let sobra = centavos(p.impuesto);
+      const { rows: aps } = await c.query(
+        `SELECT a.comprobante_id AS id, a.importe::text FROM fin.orden_pago_aplicacion a JOIN fin.comprobante cp ON cp.id = a.comprobante_id
+          WHERE a.orden_pago_id = $1 ORDER BY cp.fecha DESC, cp.numero DESC`, [n.id]);
+      for (const a of aps) {
+        if (sobra <= 0n) break;
+        const imp = centavos(a.importe), baja = sobra < imp ? sobra : imp;
+        if (baja === imp) await c.query('DELETE FROM fin.orden_pago_aplicacion WHERE orden_pago_id = $1 AND comprobante_id = $2', [n.id, a.id]);
+        else await c.query('UPDATE fin.orden_pago_aplicacion SET importe = $3 WHERE orden_pago_id = $1 AND comprobante_id = $2', [n.id, a.id, deCentavos(imp - baja)]);
+        sobra -= baja;
+      }
+    }
     await c.query(
       `INSERT INTO fin.orden_pago_valor (orden_pago_id, medio, cuenta_id, importe, referencia)
-       SELECT $1, CASE WHEN id = $3 THEN 'transferencia' ELSE medio END, CASE WHEN id = $3 THEN $4::uuid ELSE cuenta_id END, importe, referencia
-         FROM fin.orden_pago_valor WHERE orden_pago_id = $2`, [n.id, p.orden_pago_id, p.valor_id, l.cuenta_id]);
+       SELECT $1, CASE WHEN id = $3 THEN 'transferencia' ELSE medio END, CASE WHEN id = $3 THEN $4::uuid ELSE cuenta_id END,
+              CASE WHEN id = $3 AND $5::numeric IS NOT NULL THEN $5::numeric ELSE importe END, referencia
+         FROM fin.orden_pago_valor WHERE orden_pago_id = $2`, [n.id, p.orden_pago_id, p.valor_id, l.cuenta_id, p.con_impuesto ? p.importe_linea : null]);
     await c.query('SELECT fin.registrar_orden_pago($1::uuid)', [n.id]);
     const { rows: [m] } = await c.query(
       `SELECT id FROM fin.movimiento_tes WHERE orden_pago_id = $1 AND cuenta_id = $2 AND tipo = 'pago' AND salida = (SELECT -importe FROM fin.extracto_linea WHERE id = $3)
         ORDER BY id LIMIT 1`, [n.id, l.cuenta_id, linea]);
     if (!m) throw new ErrorUsuario('No se encontró el movimiento del pago nuevo.');
     await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [linea, m.id]);
-    return { anulada: p.orden, nueva: n.nro, nueva_id: n.id, desde: p.cuenta };
+    return { anulada: p.orden, nueva: n.nro, nueva_id: n.id, desde: p.cuenta, impuesto: p.con_impuesto ? p.impuesto : null };
   });
   res.json({ ok: true, ...out });
 }));
@@ -2033,7 +2057,7 @@ async function parearEgresosDelSistema(c, cuenta) {
   for (const [egreso, redondeo] of [[true, false], [true, true], [false, false]]) {
     const { rows: pares } = await c.query(
       `WITH l AS (
-         SELECT l.id, l.fecha, abs(l.importe) AS importe, coalesce(l.operacion, '') || ' ' || l.concepto || ' ' || l.referencia AS texto
+         SELECT l.id, l.fecha, abs(l.importe) AS importe, coalesce(l.operacion, '') || ' ' || l.concepto || ' ' || l.referencia AS texto, l.cuenta_destino
            FROM fin.extracto_linea l
           WHERE l.cuenta_id = $1::uuid AND (CASE WHEN $3 THEN l.importe < 0 ELSE l.importe > 0 END) AND l.compensa_a IS NULL AND l.descartada IS NULL
             AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)),
@@ -2042,7 +2066,8 @@ async function parearEgresosDelSistema(c, cuenta) {
                 (SELECT string_agg(v.referencia, ' ') FROM fin.orden_pago_valor v
                   WHERE v.orden_pago_id = m.orden_pago_id AND v.cuenta_id = m.cuenta_id AND length(v.referencia) >= 4) AS refs,
                 (SELECT translate(lower(co.nombre), 'áéíóúüñ', 'aeiouun') FROM rrhh.pago pg JOIN rrhh.colaborador co ON co.id = pg.colaborador_id
-                  WHERE pg.movimiento_id = m.id) AS colab
+                  WHERE pg.movimiento_id = m.id) AS colab,
+                (SELECT co.cbu FROM rrhh.pago pg JOIN rrhh.colaborador co ON co.id = pg.colaborador_id WHERE pg.movimiento_id = m.id) AS colab_cbu
            FROM fin.movimiento_tes m
           WHERE m.cuenta_id = $1::uuid AND m.anula_a IS NULL
             AND (CASE WHEN $3 THEN m.salida > 0 AND m.tipo IN ('pago', 'egreso', 'transferencia', 'debito_cheque')
@@ -2050,18 +2075,39 @@ async function parearEgresosDelSistema(c, cuenta) {
             AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id)
             AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id))
        SELECT l.id AS linea, m.id AS mov, abs(l.fecha - m.fecha) AS dias, (l.importe - m.importe)::text AS cargo, m.concepto,
+              to_char(l.fecha, 'YYYY-MM-DD') || '|' || l.importe::text AS grupo,
               ((m.refs IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(string_to_array(m.refs, ' ')) r WHERE r <> '' AND l.texto LIKE '%' || r || '%'))
-               OR (m.colab IS NOT NULL AND translate(lower(l.texto), 'áéíóúüñ', 'aeiouun') LIKE '%' || m.colab || '%')) AS por_ref
+               OR (m.colab IS NOT NULL AND translate(lower(l.texto), 'áéíóúüñ', 'aeiouun') LIKE '%' || m.colab || '%')
+               OR (m.colab_cbu IS NOT NULL AND l.cuenta_destino = m.colab_cbu)) AS por_ref
          FROM l JOIN m ON abs(l.fecha - m.fecha) <= 5
           AND (CASE WHEN $4 THEN l.importe <> m.importe AND abs(l.importe - m.importe) <= 1
                     ELSE m.importe = l.importe OR ($3 AND $2::numeric IS NOT NULL AND abs(l.importe - round(m.importe * (1 + $2::numeric / 100), 2)) <= 1) END)
-        ORDER BY 6 DESC, 3, l.id, m.id`, [cuenta, pc ? pc.pct : null, egreso, redondeo]);
+        ORDER BY 7 DESC, 3, l.id, m.id`, [cuenta, pc ? pc.pct : null, egreso, redondeo]);
     const nL = new Map(), nM = new Map();
     for (const p of pares) { nL.set(p.linea, (nL.get(p.linea) || 0) + 1); nM.set(p.mov, (nM.get(p.mov) || 0) + 1); }
     const usL = new Set(), usM = new Set();
+    // Intercambiables (Fer, 07/12/2026: tres sueldos de $1.000.000 por MERCADO PAGO SORELLE el 04/12, sin nombre en las líneas): si
+    // las líneas del mismo día e importe y los movimientos de ese día por ese importe se corresponden todos entre sí y son tantos
+    // de un lado como del otro, da igual cuál con cuál: se parean en orden.
+    const enGrupo = new Map();
+    if (!redondeo) {
+      const g = new Map();
+      for (const p of pares) if (p.dias === 0 && centavos(p.cargo) === 0n) {
+        if (!g.has(p.grupo)) g.set(p.grupo, { ls: new Set(), ms: new Set(), n: 0 });
+        const x = g.get(p.grupo); x.ls.add(p.linea); x.ms.add(p.mov); x.n++;
+      }
+      for (const [, x] of g) {
+        const ls = [...x.ls], ms = [...x.ms];
+        if (ls.length < 2 || ls.length !== ms.length || x.n !== ls.length * ms.length) continue;
+        // Que ninguno tenga otra opción fuera del grupo.
+        if (ls.some(l => nL.get(l) !== ms.length) || ms.some(m => nM.get(m) !== ls.length)) continue;
+        ls.sort((a, b) => Number(a) - Number(b)); ms.sort((a, b) => Number(a) - Number(b));
+        ls.forEach((l, i) => enGrupo.set(l + '|' + ms[i], true));
+      }
+    }
     for (const p of pares) {
       if (usL.has(p.linea) || usM.has(p.mov)) continue;
-      if (!p.por_ref && (nL.get(p.linea) > 1 || nM.get(p.mov) > 1)) continue;
+      if (!p.por_ref && !enGrupo.has(p.linea + '|' + p.mov) && (nL.get(p.linea) > 1 || nM.get(p.mov) > 1)) continue;
       await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [p.linea, p.mov]);
       if (egreso && centavos(p.cargo) !== 0n) {
         const { rows: [l] } = await c.query('SELECT fecha FROM fin.extracto_linea WHERE id = $1', [p.linea]);

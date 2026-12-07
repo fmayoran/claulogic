@@ -726,7 +726,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   movimiento sin conciliar de la cuenta (pago de una orden, egreso manual, transferencia o débito de cheque) del mismo importe y hasta 5
   días de distancia, si la referencia del valor de la orden aparece en la operación o el concepto, o si es el único candidato de los dos lados.
   Un pago a un colaborador (`rrhh.pago`) se reconoce también por su nombre en la línea, sin acentos ni mayúsculas (Fer, 05/12/2026: cinco
-  sueldos de $1.000.000 por BRUBANK el 04/12 no eran únicos y las reglas los registraron por segunda vez).
+  sueldos de $1.000.000 por BRUBANK el 04/12 no eran únicos y las reglas los registraron por segunda vez), o por el CBU de destino si es el
+  del colaborador. **Intercambiables** (Fer, 07/12/2026: tres sueldos de $1.000.000 por MERCADO PAGO SORELLE el 04/12, sin nombre en las
+  líneas): si las líneas de un día e importe y los movimientos de ese día por ese importe son tantos de un lado como del otro y no tienen
+  otra opción, se parean en orden.
   **Los ingresos también** (Fer, 03/12/2026: una transferencia de PAGO 24 ACEPTO a BRUBANK cargada en Operaciones de tesorería quedaba para
   confirmar a mano): una línea de ingreso se concilia sola con un ingreso manual, una transferencia o un depósito de cheque sin conciliar
   del mismo importe, con el mismo criterio, después del pareo con las ventas.
@@ -738,7 +741,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   **Pago registrado desde otra cuenta** (Fer, 02/12/2026: OP-000016 y OP-000017 quedaron desde BRUBANK y salieron de MERCADO PAGO SORELLE):
   `pagosEnOtraCuenta` (`pagos_otra_cuenta` en `/fin/conciliacion`) propone una línea de egreso cuya operación o concepto contiene la
   referencia de un valor (transferencia o efectivo) de una orden registrada desde otra cuenta, mismo importe, hasta 5 días, con el pago sin
-  conciliar (sólo por referencia, y si hay una sola orden posible). En la grilla de Conciliación de egresos se marca y se registra como las
+  conciliar (sólo por referencia, y si hay una sola orden posible). **Con el impuesto adentro** (Fer, 07/12/2026: la OP-000027 a Metrogas se cargó por
+  los $557.475,84 que muestra Mercado Pago, y el extracto trae $554.150,93 más $3.324,91 de impuesto a los débitos y créditos, que ya se
+  asienta aparte): también se propone una orden, de cualquier cuenta, por la línea más las líneas "Impuesto…" de su misma operación (hasta
+  $1); "mover-pago" la vuelve a registrar por lo de la línea, bajando lo aplicado desde la factura más nueva, y avisa revisar la factura. En la grilla de Conciliación de egresos se marca y se registra como las
   demás: `POST /fin/conciliacion/mover-pago` anula la orden y registra otra igual con ese valor desde la cuenta de la línea, conciliada.
   **Facturas por pagar** (Fer, 07/12/2026: "si hay una transferencia que coincide o es parecida a una cuenta por pagar, que sugiera la
   conciliación"): `facturasParaLineas` (`pagar_facturas` en `/fin/conciliacion`, lado egresos) propone, para una línea de egreso, facturas

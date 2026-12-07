@@ -252,7 +252,9 @@ async function pintarGrilla() {
       // Se registró el pago desde otra cuenta: al registrar se anula esa orden y se vuelve a registrar desde ésta.
       const p = l.pagoOtra;
       f.fila = el('div', { className: 'eg' }, ...celdas,
-        el('span', { className: 'tr' }, `Es el pago ${p.orden} a ${p.proveedor} (ref. ${p.referencia}), registrado desde ${p.cuenta}: pasarlo a esta cuenta`), acc);
+        el('span', { className: 'tr' }, p.con_impuesto
+          ? `Es el pago ${p.orden} a ${p.proveedor} (ref. ${p.referencia}), cargado por ${pesos(String(Number(p.importe_linea) + Number(p.impuesto)))}: incluye ${pesos(p.impuesto)} de impuesto que el banco debita aparte. Corregirlo a ${pesos(p.importe_linea)}`
+          : `Es el pago ${p.orden} a ${p.proveedor} (ref. ${p.referencia}), registrado desde ${p.cuenta}: pasarlo a esta cuenta`), acc);
       f.mover = true;
       return f;
     }
@@ -366,7 +368,7 @@ async function moverPago(f) {
   f.ok.disabled = true;
   try {
     const r = await api('fin/conciliacion/mover-pago', { method: 'POST', body: { linea_id: f.l.id, orden_pago_id: p.orden_pago_id } });
-    quitar(f, `${r.anulada} anulada; ${r.nueva} desde esta cuenta`);
+    quitar(f, r.impuesto ? `${r.anulada} anulada; ${r.nueva} sin el impuesto (revisá que la factura no lo incluya)` : `${r.anulada} anulada; ${r.nueva} desde esta cuenta`);
   } finally { f.ok.disabled = false; contar(); }
 }
 async function pagarFacturas(f) {
@@ -541,7 +543,9 @@ function abrirRevision() {
   const filas = fs.map(f => {
     const imp = pesos(String(f.l.importe).slice(1));
     let que;
-    if (f.mover) que = `${f.l.pagoOtra.orden} a ${f.l.pagoOtra.proveedor}: se anula (estaba desde ${f.l.pagoOtra.cuenta}) y se registra otra igual desde esta cuenta`;
+    if (f.mover) que = f.l.pagoOtra.con_impuesto
+      ? `${f.l.pagoOtra.orden} a ${f.l.pagoOtra.proveedor}: se anula y se registra otra por ${pesos(f.l.pagoOtra.importe_linea)}, sin el impuesto (va aparte)`
+      : `${f.l.pagoOtra.orden} a ${f.l.pagoOtra.proveedor}: se anula (estaba desde ${f.l.pagoOtra.cuenta}) y se registra otra igual desde esta cuenta`;
     else if (f.factura) que = textoFactura(f.l.factura) + ` · orden de pago de ${f.l.factura.sociedad || 'la sociedad'} desde esta cuenta`;
     else if (f.transf) que = `Transferencia a ${f.l.transf.cuenta}`;
     else if (!f.rub.value) { faltan++; que = el('span', { className: 'falta-r', textContent: 'Falta elegir el rubro' }); }
