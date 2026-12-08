@@ -1250,8 +1250,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   tienda (Publicidad y marketing, IVA de comisiones, Otras retenciones, Ingresos Brutos; la diferencia con el portal, en Diferencias de
   acreditación, con motivo si pasa de $100), y los cobros forman un `fin.lote` por el total, **esperado**. Lo confirma la conciliación
   automática del banco (busca lotes de todos los procesadores que depositan en la cuenta) o, sin extracto (SANTANDER de SORELLE, sin
-  acceso), "Confirmar con el portal" con la fecha de pago. `asentarLote` no asienta costo para PedidosYa. "Cobrada fuera de la gestión"
-  (la semana del 28/09 de SORELLE) saca lo de "a acreditar" como "No es resultado". Se deshace mientras el pago no esté conciliado.
+  acceso), "Confirmar con el portal" con la fecha de pago y lo que llegó al banco (propone lo liquidado; Fer, 08/12/2026: la semana del 16/11
+  de SORELLE se liquidó por $1.606.236,45, el total del portal todavía se precompletaba con lo esperado, y llegaron $1.590.519): si difiere,
+  pide el motivo, pasa al banco lo que llegó y la diferencia sale de "a acreditar" a Diferencias de acreditación (`asentarLote` con `recibido`). `asentarLote` no asienta costo para PedidosYa. "Cobrada fuera de la gestión"
+  (la semana del 28/09 de SORELLE) saca lo de "a acreditar" como "No es resultado". Se deshace mientras el pago no esté conciliado. Cada semana muestra sólo cuánto paga y cuándo; el neto por pedido, la explicación y las facturas van en "Detalle" (Fer, 08/12/2026).
   **Por acreditar con la liquidación** (pedido de Fer, 10/11/2026: "esperando el banco" daba $12.671.202 en SORELLE sumando el neto
   por pedido; lo que paga es $10.602.950): un cobro en una semana liquidada vale su parte de lo que va a llegar, que es el neto por
   pedido de su sede menos los costos de la liquidación asentados en esa sede (`liquidacionesEsperadas` en `tesoreria.js`, exacto y

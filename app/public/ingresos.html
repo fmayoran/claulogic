@@ -37,9 +37,13 @@
   .sem{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--g-grilla);font-size:.92rem;}
   .sem .t b{font-weight:600;} .sem .t small{display:block;color:var(--mut);font-size:.82rem;}
   .sem .acc{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;} .sem .acc button{font-size:.84rem;padding:5px 11px;}
-  .sem .form{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-left:2px;}
+  .sem .form{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;padding-left:2px;}
   .sem .form input{flex:1 1 200px;max-width:320px;padding:6px 10px;} .sem .form input[type=date]{flex:0 0 auto;}
   .sem .fact{grid-column:1/-1;color:var(--mut);font-size:.82rem;}
+  .sem .form .fecha-caja{flex:0 0 170px;max-width:170px;} .sem .form label.cmp{display:flex;flex-direction:column;gap:2px;font-size:.78rem;color:var(--mut);}
+  .sem .form label.cmp input,.sem .form label.cmp .fecha-caja{flex:0 0 auto;width:100%;max-width:none;} .sem .form label.cmp.imp{flex:0 0 170px;} .sem .form label.cmp.mot{flex:1 1 220px;max-width:320px;}
+  .sem .form label.cmp.fe{flex:0 0 170px;}
+  @media (max-width:600px){ .sem{grid-template-columns:minmax(0,1fr);} .sem .acc{justify-content:flex-start;} }
   .est{font-size:.8rem;font-weight:600;padding:2px 8px;border-radius:99px;background:var(--sel);white-space:nowrap;}
   .est.falta{background:var(--aviso-bg, var(--sel));} .est.ok{background:var(--ok-bg);color:var(--sube);}
   details.acred summary{cursor:pointer;color:var(--acento);font-weight:600;font-size:.88rem;padding:6px 0;}
@@ -434,7 +438,8 @@ const semana = w => `${corta(w.desde)} al ${corta(w.hasta)}`;
 function bloqueLiquidaciones(pr) {
   const abiertas = pr.semanas.filter(w => w.estado !== 'acreditada'), acred = pr.semanas.filter(w => w.estado === 'acreditada');
   const caja = el('div', { className: 'liq' },
-    el('p', { className: 'mut', textContent: `${pr.nombre} · deposita en ${pr.deposita || 'sin cuenta elegida (Medios de pago)'}. Lunes a domingo; paga el viernes 12 días después.` }));
+    el('p', { className: 'mut', textContent: `${pr.nombre} · deposita en ${pr.deposita || 'sin cuenta elegida (Medios de pago)'}`,
+      title: 'Liquida de lunes a domingo y paga el viernes 12 días después.' }));
   for (const w of abiertas) caja.append(filaSemana(pr, w));
   if (!abiertas.length) caja.append(el('p', { className: 'al-dia', textContent: 'Sin semanas por liquidar.' }));
   if (acred.length) caja.append(el('details', { className: 'acred' }, el('summary', { textContent: `Acreditadas (${acred.length})` }), ...acred.map(w => filaSemana(pr, w))));
@@ -443,7 +448,8 @@ function bloqueLiquidaciones(pr) {
 function filaSemana(pr, w) {
   const l = w.liquidacion, fila = el('div', { className: 'sem' });
   const est = (t, cls = '') => el('span', { className: 'est ' + cls, textContent: t });
-  const info = [], acc = [];
+  // Lo que hace falta para decidir va en la fila; el resto (neto por pedido, cómo se confirma, las facturas), en "Detalle" (Fer, 08/12/2026).
+  const info = [], acc = [], det = [];
   const pedidos = w.pedidos ? `${w.pedidos} pedido(s) · neto por pedido ${plata(w.neto_libre ?? w.neto)}` : '';
   if (w.estado === 'en_curso') { info.push(pedidos); acc.push(est('En curso')); }
   else if (w.estado === 'faltan_cobros') { info.push(pedidos, `${w.sin_cobrar} sin el cobro procesado (arriba)`); acc.push(est('Faltan cobros', 'falta')); }
@@ -452,11 +458,11 @@ function filaSemana(pr, w) {
     acc.push(boton('Cargar las facturas…', () => abrirLiq(pr, w), true), boton('Cobrada fuera de la gestión…', () => formFila(fila, 'motivo', 'por qué no pasa por la gestión', 'Confirmar',
       async v => { await api('fin/liquidaciones/fuera', { method: 'POST', body: { procesador_id: pr.id, desde: w.desde, motivo: v } }); msg(`Semana del ${semana(w)}: cobrada fuera de la gestión.`, 'ok'); })));
   } else if (w.estado === 'esperando') {
-    info.push(`Paga ${plata(l.total)} el ${diaSem(l.fecha_pago)}` + (centavos(l.calculado) !== centavos(l.total) ? ` (neto por pedido ${plata(l.calculado)})` : ''),
-      `Esperando el depósito en ${pr.deposita}: el extracto lo confirma solo; sin extracto, con el portal.`);
+    info.push(`Paga ${plata(l.total)} el ${diaSem(l.fecha_pago)}`);
+    if (centavos(l.calculado) !== centavos(l.total)) det.push(`Neto por pedido ${plata(l.calculado)}; la diferencia son la publicidad, el IVA y las percepciones de las facturas.`);
+    det.push(`Esperando el depósito en ${pr.deposita}: el extracto lo confirma solo; sin extracto, con "Confirmar con el portal", indicando lo que llegó.`);
     acc.push(est('Esperando el banco', 'falta'),
-      boton('Confirmar con el portal…', () => formFila(fila, 'fecha', l.fecha_pago, 'Confirmar el pago',
-        async v => { await api(`fin/liquidaciones/${l.id}/confirmar`, { method: 'POST', body: { fecha: v } }); msg(`Semana del ${semana(w)}: pago confirmado en ${pr.deposita}.`, 'ok'); })),
+      boton('Confirmar con el portal…', () => formConfirmar(fila, l, w, pr)),
       boton('Deshacer…', () => formFila(fila, 'motivo', 'por qué se deshace', 'Deshacer la liquidación',
         async v => { await api(`fin/liquidaciones/${l.id}`, { method: 'DELETE', body: { motivo: v } }); msg(`Semana del ${semana(w)}: liquidación deshecha.`, 'ok'); })));
   } else if (w.estado === 'acreditada') {
@@ -469,10 +475,48 @@ function filaSemana(pr, w) {
     acc.push(est('Fuera de la gestión'), boton('Deshacer…', () => formFila(fila, 'motivo', 'por qué se deshace', 'Deshacer',
       async v => { await api(`fin/liquidaciones/${l.id}`, { method: 'DELETE', body: { motivo: v } }); msg(`Semana del ${semana(w)}: vuelve a quedar por liquidar.`, 'ok'); })));
   }
+  if (l && l.facturas) for (const f of l.facturas) det.push(`Factura ${f.proveedor} ${f.numero}: ${plata(f.total)}`);
+  let caja = null;
+  if (det.length) {
+    caja = el('div', { className: 'fact', hidden: true }, ...det.map(t => el('div', { textContent: t })));
+    const b = boton('Detalle', () => { caja.hidden = !caja.hidden; b.textContent = caja.hidden ? 'Detalle' : 'Ocultar detalle'; });
+    acc.push(b);
+  }
   fila.append(el('div', { className: 't' }, el('b', { textContent: `Semana del ${semana(w)}` }), ...info.filter(Boolean).map(t => el('small', { textContent: t }))),
     el('div', { className: 'acc' }, ...acc));
-  if (l && l.facturas) fila.append(el('div', { className: 'fact', textContent: 'Facturas: ' + l.facturas.map(f => `${f.proveedor} ${f.numero} (${plata(f.total)})`).join('; ') }));
+  if (caja) fila.append(caja);
   return fila;
+}
+// Confirmar el pago de una semana sin extracto: la fecha y lo que llegó al banco (propone lo liquidado). Si difiere, pide el motivo
+// y la diferencia va a Diferencias de acreditación (Fer, 08/12/2026).
+function formConfirmar(fila, l, w, pr) {
+  fila.querySelector('.form')?.remove();
+  const fe = el('input', { type: 'date', value: l.fecha_pago });
+  const imp = el('input', { inputMode: 'decimal', value: String(l.total).replace('.', ',') });
+  const mot = el('input', { placeholder: 'por qué no coincide' });
+  const lMot = el('label', { className: 'cmp mot', hidden: true }, 'Motivo de la diferencia', mot);
+  const m = el('span', { className: 'msg' });
+  const aNum = v => Number(String(v).trim().replace(/^\$\s*/, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+  imp.oninput = () => {
+    const d = Math.round((Number(l.total) - aNum(imp.value)) * 100) / 100;
+    lMot.hidden = !d || Number.isNaN(d);
+    m.textContent = lMot.hidden ? '' : `Diferencia ${plata(String(d))}: va a Diferencias de acreditación.`; m.className = 'msg';
+  };
+  const ok = boton('Confirmar el pago', async () => {
+    const mal = t => { m.textContent = t; m.className = 'msg mal'; };
+    if (!fe.value) return mal('Elegí la fecha.');
+    if (!imp.value.trim()) return mal('Indicá lo que llegó.');
+    if (!lMot.hidden && !mot.value.trim()) return mal('Indicá por qué no coincide.');
+    const fin = trabajando();
+    try {
+      await api(`fin/liquidaciones/${l.id}/confirmar`, { method: 'POST', body: { fecha: fe.value, importe: imp.value.trim(), motivo: lMot.hidden ? null : mot.value.trim() } });
+      msg(`Semana del ${semana(w)}: pago confirmado en ${pr.deposita}.`, 'ok');
+      await refrescar();
+    } catch (e) { mal(e.message); } finally { fin(); }
+  }, true);
+  const f = el('div', { className: 'form' }, el('label', { className: 'cmp fe' }, 'Fecha del depósito', fe),
+    el('label', { className: 'cmp imp' }, 'Llegó al banco', imp), lMot, ok, boton('Cancelar', () => f.remove()), m);
+  fila.append(f); imp.focus(); imp.select();
 }
 // Un dato más en la misma fila (un motivo o una fecha) y su botón.
 function formFila(fila, tipo, ayuda, accion, fn) {

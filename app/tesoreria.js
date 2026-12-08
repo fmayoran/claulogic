@@ -3406,18 +3406,30 @@ async function acreditarLotes(req, procesadorId = null) {
 // Confirmar un lote esperado con el depósito del extracto (fecha de la línea): el neto pasa de "a acreditar" a la
 // cuenta donde deposita (transferencia) y la diferencia con el bruto queda como cargo del procesador (egreso de "a
 // acreditar"). Devuelve la entrada, que es la que se concilia con la línea.
-async function asentarLote(c, loteId, fecha) {
+// `recibido` (confirmación con el portal, Fer, 08/12/2026): lo que llegó de verdad al banco, si no es el neto del lote. Pasa eso a la
+// cuenta donde deposita y la diferencia sale de "a acreditar" como Diferencias de acreditación, con el motivo.
+async function asentarLote(c, loteId, fecha, recibido = null, motivo = null) {
   const { rows: [l] } = await c.query(
     `SELECT l.*, to_char(l.fecha, 'YYYY-MM-DD') AS dia, pr.nombre, pr.marca, pr.cuenta_id AS pendiente, pr.cuenta_acredita_id
        FROM fin.lote l JOIN fin.procesador pr ON pr.id = l.procesador_id WHERE l.id = $1 FOR UPDATE OF l`, [loteId]);
   if (l.movimiento_id) throw new ErrorUsuario(`El lote ${l.nombre} del ${l.dia} ya está confirmado.`);
   const concepto = `Lote ${l.nombre} del ${l.dia} · ${l.pagos} cobro(s)`;
+  const llega = recibido === null ? centavos(l.neto) : centavos(recibido), dif = centavos(l.neto) - llega;
+  if (llega <= 0n) throw new ErrorUsuario('El importe que llegó tiene que ser mayor que cero.');
   const { rows: [{ id: tr }] } = await c.query('SELECT gen_random_uuid() AS id');
   await c.query(`INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, salida, concepto, transferencia_id) VALUES ($1,$2,'transferencia',$3,$4,$5)`,
-    [fecha, l.pendiente, l.neto, concepto, tr]);
+    [fecha, l.pendiente, deCentavos(llega), concepto, tr]);
   const { rows: [ent] } = await c.query(
     `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, concepto, transferencia_id) VALUES ($1,$2,'transferencia',$3,$4,$5) RETURNING id`,
-    [fecha, l.cuenta_acredita_id, l.neto, concepto, tr]);
+    [fecha, l.cuenta_acredita_id, deCentavos(llega), concepto, tr]);
+  if (dif !== 0n) {
+    const abs = deCentavos(dif < 0n ? -dif : dif);
+    const { rows: [d] } = await c.query(
+      `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [fecha, l.pendiente, dif > 0n ? 'egreso' : 'ingreso', dif > 0n ? 0 : abs, dif > 0n ? abs : 0,
+       `Diferencia con lo que llegó del lote ${l.nombre} del ${l.dia}${motivo ? ': ' + motivo : ''}`.slice(0, 300)]);
+    await c.query(`INSERT INTO fin.clasificacion (movimiento_id, rubro_id) SELECT $1, id FROM fin.rubro WHERE clave = 'dif_acreditacion'`, [d.id]);
+  }
   // PedidosYa: sus costos ya están asentados (por pedido al cobrar, y lo de las facturas al liquidar la semana); el lote
   // sólo pasa el neto al banco.
   const costo = l.marca === 'pedidosya' ? 0n : centavos(l.bruto) - centavos(l.neto);

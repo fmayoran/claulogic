@@ -418,11 +418,18 @@ r.post('/fin/liquidaciones/fuera', h(async (req, res) => {
 // en que se procesó. Cuando llegue el extracto, la línea se concilia con este movimiento.
 r.post('/fin/liquidaciones/:id/confirmar', h(async (req, res) => {
   const f = fecha(req.body.fecha, { campo: 'la fecha del pago', requerido: true });
+  // Lo que llegó al banco (Fer, 08/12/2026: la semana del 16/11 de SORELLE se liquidó por $1.606.236,45 y llegaron $1.590.519). Si no
+  // coincide con lo liquidado, hace falta el motivo y la diferencia va a Diferencias de acreditación.
+  const llego = req.body.importe == null || req.body.importe === '' ? null : importePortal(req.body.importe, 'lo que llegó al banco');
+  const motivo = texto(req.body.motivo);
   await enTransaccion(async c => {
-    const { rows: [l] } = await c.query('SELECT l.*, lo.movimiento_id FROM fin.liquidacion l JOIN fin.lote lo ON lo.id = l.lote_id WHERE l.id = $1::uuid FOR UPDATE OF l', [req.params.id]);
+    const { rows: [l] } = await c.query('SELECT l.*, lo.movimiento_id, lo.neto::text AS neto FROM fin.liquidacion l JOIN fin.lote lo ON lo.id = l.lote_id WHERE l.id = $1::uuid FOR UPDATE OF l', [req.params.id]);
     if (!l) throw new ErrorUsuario('No existe esa liquidación.', 404);
     if (l.movimiento_id) throw new ErrorUsuario('Esa liquidación ya está acreditada.');
-    await asentarLote(c, l.lote_id, f);
+    const dif = llego === null ? 0n : centavos(l.neto) - centavos(llego);
+    if (dif !== 0n && !motivo)
+      throw new ErrorUsuario(`Llegaron ${deCentavos(centavos(llego))} y se liquidaron ${l.neto}: diferencia ${deCentavos(dif)}. Indicá el motivo.`, 409);
+    await asentarLote(c, l.lote_id, f, dif !== 0n ? llego : null, motivo);
   });
   res.json({ ok: true });
 }));
