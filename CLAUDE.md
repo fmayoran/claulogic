@@ -314,7 +314,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   último comprobante) y acciones (**Cargar factura** = `comprobantes.html?proveedor=`, **Pagar** = pago rápido si hay una pendiente o la
   orden de pago si hay varias, **Hacer un pedido** = `abastecimiento.html?proveedor=<id>#nuevo`, Editar), y pestañas Facturas (con
   "Pagar" por factura), Pagos (líneas `pago` de la cuenta corriente, con su orden de pago), Cuenta corriente (del más nuevo al más viejo)
-  y Compras (`/compras?proveedor=`). Reemplaza el panel lateral de "Movimientos". Compras, Facturas de proveedor, Órdenes de pago y
+  y Compras (`/compras?proveedor=`). Reemplaza el panel lateral de "Movimientos". Abierta desde Cuentas por pagar o el Tablero de compras (`?volver=<pantalla>`), "Volver" regresa a esa pantalla (Fer, 08/12/2026). Compras, Facturas de proveedor, Órdenes de pago y
   Cuenta corriente salieron del menú (`OCULTAS` en `comun.js`: las encuentra "Buscar o ir a…"). El buscador de la grilla, con 4
   dígitos o más, lista las facturas con ese número. **Exportaciones para el contador** (`exportaciones.html`, Finanzas): libro IVA
   compras y retenciones practicadas del mes (por defecto el anterior), uno por sociedad; salieron de Facturas y Órdenes de pago.
