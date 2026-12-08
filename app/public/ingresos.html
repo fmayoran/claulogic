@@ -331,6 +331,7 @@ async function cargarDatos() {
 }
 async function irPaso(k, { recargar = false } = {}) {
   if (recargar) await cargarDatos();
+  if (k !== paso) msg('');
   paso = k; history.replaceState(null, '', '#' + k);
   PASOS.forEach(x => { $('#p-' + x).hidden = x !== k; });
   pintarPasos();
@@ -510,7 +511,8 @@ function formConfirmar(fila, l, w, pr) {
     const fin = trabajando();
     try {
       await api(`fin/liquidaciones/${l.id}/confirmar`, { method: 'POST', body: { fecha: fe.value, importe: imp.value.trim(), motivo: lMot.hidden ? null : mot.value.trim() } });
-      msg(`Semana del ${semana(w)}: pago confirmado en ${pr.deposita}.`, 'ok');
+      const t = `Semana del ${semana(w)}: pago confirmado en ${pr.deposita}.`;
+      msg(t, 'ok'); setTimeout(() => { if ($('#msg').textContent === t) msg(''); }, 8000);
       await refrescar();
     } catch (e) { mal(e.message); } finally { fin(); }
   }, true);
