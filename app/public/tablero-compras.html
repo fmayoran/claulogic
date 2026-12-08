@@ -118,7 +118,7 @@ function pintarProv() {
   Graf.ranking($('#gProv'), { items: com.proveedores.slice(0, verProv).map(x => ({ clave: x.proveedor_id, etiqueta: x.proveedor, valor: Number(x.total),
     ant: Number(x.anterior), n: x.comprobantes })),
     nota: it => [`${it.n} comprobante${it.n === 1 ? '' : 's'}`, it.ant ? `anterior ${pesos(String(it.ant))}` : 'no compró en el anterior'].join(' · '),
-    alElegir: c => { location.href = 'proveedores.html#p/' + c; } });
+    alElegir: c => { location.href = 'proveedores.html?volver=tablero-compras.html#p/' + c; } });
   const resto = com.proveedores.length - verProv;
   $('#masProv').hidden = com.proveedores.length <= 10;
   $('#masProv').textContent = resto > 0 ? `Ver los ${Math.min(resto, 10)} siguientes` : 'Ver menos';
@@ -158,7 +158,7 @@ function pintarPagos() {
   $('#masPag').onclick = () => { verPag = T.length > verPag ? verPag + 20 : 20; pintarPagos(); };
   $('#tPagLista').textContent = filtroPagProv ? `Pagos a ${(provs.get(filtroPagProv) || {}).etiqueta} (tocá de nuevo el proveedor para ver todos)` : 'Pagos del período';
   filas($('#listaPag'), L, x => el('tr', {}, td(fecha(x.fecha)),
-    el('td', { className: 'prov' }, el('a', { href: 'proveedores.html#p/' + x.proveedor_id, textContent: x.proveedor }), !$('#soc').value && x.sociedad ? el('small', { textContent: x.sociedad }) : ''),
+    el('td', { className: 'prov' }, el('a', { href: 'proveedores.html?volver=tablero-compras.html#p/' + x.proveedor_id, textContent: x.proveedor }), !$('#soc').value && x.sociedad ? el('small', { textContent: x.sociedad }) : ''),
     el('td', {}, x.origen === 'op' ? el('a', { href: 'ordenes-pago.html#' + x.ref_id, textContent: x.ref }) : el('a', { href: 'comprobantes.html#' + x.ref_id, textContent: x.ref })),
     td([MEDIO[x.medio] || x.medio, x.cuenta].filter(Boolean).join(' · '), 'wrap'),
     td(pesos(x.importe), 'num')), 'No hubo pagos en el período.', 5);

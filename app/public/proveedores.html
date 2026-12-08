@@ -345,8 +345,17 @@ function rutear() {
   fichaId = null; fd = null; $('#vFicha').hidden = true; $('#vLista').hidden = false;
   if (h === 'nuevo') editar(null);
 }
-// Siempre a la grilla (Fer, 30/11/2026: al volver de pagar una factura, "atrás" llevaba de nuevo a Facturas y no se salía de la ficha).
-$('#fVolver').onclick = e => { e.preventDefault(); ruta(''); };
+// Siempre a la grilla (Fer, 30/11/2026: al volver de pagar una factura, "atrás" llevaba de nuevo a Facturas y no se salía de la ficha),
+// salvo que la ficha se haya abierto desde otra pantalla (?volver=cuentas-pagar.html; Fer, 08/12/2026): ahí vuelve a esa pantalla.
+const volverA = (() => {
+  const v = new URLSearchParams(location.search).get('volver') || '';
+  if (!/^[a-z0-9-]+\.html(#[\w\/=-]*)?$/.test(v)) return null;
+  const pag = v.split('#')[0];
+  const n = [...GRUPOS.flatMap(g => g[1]), ...OCULTAS].filter(x => x[0] === pag).sort((a, b) => b[1].length - a[1].length)[0];
+  return { url: v, nombre: n ? n[1] : 'la pantalla anterior' };
+})();
+if (volverA) $('#fVolver').textContent = '‹ Volver a ' + volverA.nombre;
+$('#fVolver').onclick = e => { e.preventDefault(); if (volverA) location.href = volverA.url; else ruta(''); };
 window.addEventListener('hashchange', rutear);
 
 // Buscar una factura por número sin saber el proveedor: con 4 dígitos o más, los comprobantes que lo tienen.

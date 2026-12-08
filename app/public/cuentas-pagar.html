@@ -156,7 +156,7 @@
 <script>
 // El nombre del proveedor lleva a su ficha (pedido de Fer, 02/12/2026), en todas las listas de esta pantalla.
 const provLink = x => x.proveedor_id
-  ? el('a', { className: 'prov-link', href: 'proveedores.html#p/' + x.proveedor_id, textContent: x.proveedor, onclick: ev => ev.stopPropagation() })
+  ? el('a', { className: 'prov-link', href: 'proveedores.html?volver=cuentas-pagar.html#p/' + x.proveedor_id, textContent: x.proveedor, onclick: ev => ev.stopPropagation() })
   : el('b', { textContent: x.proveedor || '' });
 let d = null, tramo = null, vista = 'factura', sociedades = [];
 // Las cifras de arriba filtran (Fer, 30/11/2026): vencido y vence en 7 días, las facturas; por recibir y recibido sin factura, su lista.
