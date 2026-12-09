@@ -444,7 +444,7 @@ r.get('/fin/cuentas-por-pagar', h(async (req, res) => {
   const soc = texto(req.query.sociedad);
   const [fac, cred, cheq, pedidas, sinFactura] = await Promise.all([
     pool.query(
-      `SELECT cp.comprobante_id AS id, cp.proveedor_id, pv.nombre AS proveedor, cp.tipo, cp.letra, cp.punto_venta, cp.numero,
+      `SELECT cp.comprobante_id AS id, cp.proveedor_id, pv.nombre AS proveedor, pv.razon_social, cp.tipo, cp.letra, cp.punto_venta, cp.numero,
               to_char(cp.fecha, 'YYYY-MM-DD') AS fecha, to_char(cp.vencimiento, 'YYYY-MM-DD') AS vencimiento,
               (current_date - cp.vencimiento) AS dias, c.total::text AS total, cp.pendiente::text AS pendiente,
               cp.sociedad_id, so.nombre AS sociedad,
@@ -456,27 +456,27 @@ r.get('/fin/cuentas-por-pagar', h(async (req, res) => {
         WHERE cp.pendiente >= 1 AND ($1::uuid IS NULL OR cp.sociedad_id = $1::uuid)
         ORDER BY cp.vencimiento NULLS LAST, cp.fecha`, [soc]),
     pool.query(
-      `SELECT cr.comprobante_id AS id, cr.proveedor_id, pv.nombre AS proveedor, cr.letra, cr.punto_venta, cr.numero,
+      `SELECT cr.comprobante_id AS id, cr.proveedor_id, pv.nombre AS proveedor, pv.razon_social, cr.letra, cr.punto_venta, cr.numero,
               to_char(cr.fecha, 'YYYY-MM-DD') AS fecha, cr.disponible::text AS disponible, so.nombre AS sociedad
          FROM fin.credito_pendiente cr JOIN logic.proveedor pv ON pv.id = cr.proveedor_id LEFT JOIN org.sociedad so ON so.id = cr.sociedad_id
         WHERE cr.disponible >= 1 AND ($1::uuid IS NULL OR cr.sociedad_id = $1::uuid) ORDER BY cr.fecha`, [soc]),
     pool.query(
       `SELECT ch.id, ch.numero, ch.banco, ch.importe::text AS importe, to_char(ch.fecha_pago, 'YYYY-MM-DD') AS fecha_pago,
-              (current_date - ch.fecha_pago) AS dias, ch.proveedor_id, pv.nombre AS proveedor, cu.nombre AS cuenta
+              (current_date - ch.fecha_pago) AS dias, ch.proveedor_id, pv.nombre AS proveedor, pv.razon_social, cu.nombre AS cuenta
          FROM fin.cheque ch JOIN fin.cuenta cu ON cu.id = ch.cuenta_id LEFT JOIN logic.proveedor pv ON pv.id = ch.proveedor_id
         WHERE ch.tipo = 'propio' AND ch.estado = 'emitido' AND ($1::uuid IS NULL OR cu.sociedad_id = $1::uuid OR cu.sociedad_id IS NULL)
         ORDER BY ch.fecha_pago`, [soc]),
     pool.query(
-      `SELECT co.id, co.estado, to_char(co.fecha, 'YYYY-MM-DD') AS fecha, (current_date - co.fecha) AS dias, co.proveedor_id, pv.nombre AS proveedor,
+      `SELECT co.id, co.estado, to_char(co.fecha, 'YYYY-MM-DD') AS fecha, (current_date - co.fecha) AS dias, co.proveedor_id, pv.nombre AS proveedor, pv.razon_social,
               count(ci.id)::int AS renglones, SUM(ci.precio_total)::text AS importe, bool_or(ci.precio_total IS NULL) AS sin_precio,
               string_agg(p.nombre, ', ' ORDER BY p.nombre) AS productos
          FROM logic.compra co JOIN logic.proveedor pv ON pv.id = co.proveedor_id
          LEFT JOIN logic.compra_item ci ON ci.compra_id = co.id LEFT JOIN logic.producto p ON p.id = ci.producto_id
         WHERE co.estado IN ('borrador', 'pedida')
-        GROUP BY co.id, pv.nombre ORDER BY co.fecha`),
+        GROUP BY co.id, pv.nombre, pv.razon_social ORDER BY co.fecha`),
     pool.query(
       `SELECT co.id, to_char(co.fecha, 'YYYY-MM-DD') AS fecha, to_char(co.recibida_en, 'YYYY-MM-DD') AS recibida,
-              (current_date - co.recibida_en::date) AS dias, co.proveedor_id, pv.nombre AS proveedor,
+              (current_date - co.recibida_en::date) AS dias, co.proveedor_id, pv.nombre AS proveedor, pv.razon_social,
               count(ci.id)::int AS renglones, SUM(ci.precio_total)::text AS importe,
               (SELECT c.id FROM fin.comprobante_compra x JOIN fin.comprobante c ON c.id = x.comprobante_id
                 WHERE x.compra_id = co.id AND c.estado = 'borrador' LIMIT 1) AS borrador_id
@@ -484,7 +484,7 @@ r.get('/fin/cuentas-por-pagar', h(async (req, res) => {
         WHERE co.estado = 'recibida'
           AND NOT EXISTS (SELECT 1 FROM fin.comprobante_compra x JOIN fin.comprobante c ON c.id = x.comprobante_id
                            WHERE x.compra_id = co.id AND c.estado = 'registrado')
-        GROUP BY co.id, pv.nombre ORDER BY co.recibida_en`),
+        GROUP BY co.id, pv.nombre, pv.razon_social ORDER BY co.recibida_en`),
   ]);
   const corto = { factura: 'FC', nota_debito: 'ND', nota_credito: 'NC' };
   const facturas = fac.rows.map(f => ({ ...f, nro: `${corto[f.tipo] || 'FC'} ${f.letra} ${String(f.punto_venta).padStart(5, '0')}-${String(f.numero).padStart(8, '0')}` }));
@@ -506,12 +506,12 @@ r.get('/fin/cuentas-por-pagar/calendario', h(async (req, res) => {
           AND ($1::uuid IS NULL OR c.sociedad_id = $1::uuid OR c.sociedad_id IS NULL)
         GROUP BY 1, 2 ORDER BY (c.sociedad_id IS NULL), 2`, [soc]),
     pool.query(
-      `SELECT cp.comprobante_id AS id, cp.proveedor_id, pv.nombre AS proveedor, cp.tipo, cp.letra, cp.punto_venta, cp.numero,
+      `SELECT cp.comprobante_id AS id, cp.proveedor_id, pv.nombre AS proveedor, pv.razon_social, cp.tipo, cp.letra, cp.punto_venta, cp.numero,
               to_char(cp.vencimiento, 'YYYY-MM-DD') AS vencimiento, cp.pendiente::text AS pendiente, so.nombre AS sociedad
          FROM fin.comprobante_pendiente cp JOIN logic.proveedor pv ON pv.id = cp.proveedor_id LEFT JOIN org.sociedad so ON so.id = cp.sociedad_id
         WHERE cp.pendiente >= 1 AND ($1::uuid IS NULL OR cp.sociedad_id = $1::uuid) ORDER BY cp.vencimiento NULLS FIRST`, [soc]),
     pool.query(
-      `SELECT ch.id, ch.numero, ch.banco, ch.importe::text AS importe, to_char(ch.fecha_pago, 'YYYY-MM-DD') AS fecha_pago, ch.proveedor_id, pv.nombre AS proveedor
+      `SELECT ch.id, ch.numero, ch.banco, ch.importe::text AS importe, to_char(ch.fecha_pago, 'YYYY-MM-DD') AS fecha_pago, ch.proveedor_id, pv.nombre AS proveedor, pv.razon_social
          FROM fin.cheque ch JOIN fin.cuenta cu ON cu.id = ch.cuenta_id LEFT JOIN logic.proveedor pv ON pv.id = ch.proveedor_id
         WHERE ch.tipo = 'propio' AND ch.estado = 'emitido' AND ($1::uuid IS NULL OR cu.sociedad_id = $1::uuid OR cu.sociedad_id IS NULL)
         ORDER BY ch.fecha_pago`, [soc]),

@@ -33,6 +33,7 @@
   .sem-lista .it{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;font-size:.92rem;}
   .neg{color:var(--mal);font-weight:600;}
   a.prov-link{font-weight:600;color:inherit;text-decoration:none;border-bottom:1px dotted var(--mut);} a.prov-link:hover{color:var(--acento);border-bottom-color:var(--acento);}
+  .prov-2{display:inline-flex;flex-direction:column;line-height:1.25;} .prov-rs{color:var(--mut);font-size:.8em;font-weight:400;font-style:italic;}
 </style>
 </head>
 <body>
@@ -155,9 +156,14 @@
 <script src="graficos.js"></script>
 <script>
 // El nombre del proveedor lleva a su ficha (pedido de Fer, 02/12/2026), en todas las listas de esta pantalla.
-const provLink = x => x.proveedor_id
-  ? el('a', { className: 'prov-link', href: 'proveedores.html?volver=cuentas-pagar.html#p/' + x.proveedor_id, textContent: x.proveedor, onclick: ev => ev.stopPropagation() })
-  : el('b', { textContent: x.proveedor || '' });
+// Con la razón social debajo, en gris, si es distinta del nombre comercial (Fer, 09/12/2026).
+const provLink = x => {
+  const n = x.proveedor_id
+    ? el('a', { className: 'prov-link', href: 'proveedores.html?volver=cuentas-pagar.html#p/' + x.proveedor_id, textContent: x.proveedor, onclick: ev => ev.stopPropagation() })
+    : el('b', { textContent: x.proveedor || '' });
+  const rs = x.razon_social && x.proveedor && x.razon_social.trim().toLowerCase() !== x.proveedor.trim().toLowerCase() ? x.razon_social : '';
+  return rs ? el('span', { className: 'prov-2' }, n, el('small', { className: 'prov-rs', textContent: rs })) : n;
+};
 let d = null, tramo = null, vista = 'factura', sociedades = [];
 // Las cifras de arriba filtran (Fer, 30/11/2026): vencido y vence en 7 días, las facturas; por recibir y recibido sin factura, su lista.
 let filtro = null;
@@ -272,7 +278,7 @@ function pintarFacturas() {
     const g = new Map();
     for (const f of F) {
       const key = f.proveedor_id + '|' + (f.sociedad_id || '');
-      const x = g.get(key) || { proveedor: f.proveedor, proveedor_id: f.proveedor_id, sociedad: f.sociedad, fs: [], pendiente: 0n, vencido: 0n, prox: null };
+      const x = g.get(key) || { proveedor: f.proveedor, razon_social: f.razon_social, proveedor_id: f.proveedor_id, sociedad: f.sociedad, fs: [], pendiente: 0n, vencido: 0n, prox: null };
       x.fs.push(f); x.pendiente += centavos(f.pendiente); if (f.dias > 0) x.vencido += centavos(f.pendiente);
       if (f.vencimiento && (!x.prox || f.vencimiento < x.prox)) x.prox = f.vencimiento;
       g.set(key, x);
