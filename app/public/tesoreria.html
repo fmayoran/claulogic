@@ -1264,9 +1264,10 @@ async function pintarCuadre(c) {
   if (!cero(q.sin_explicar)) partes.push(`${firmado(q.sin_explicar)} que no explican las líneas pendientes (una anulación con otra fecha o un extracto que no empalma con el anterior)`);
   caja.replaceChildren(
     el('div', { className: 'franja' },
-      k(`Saldo del sistema al ${al}`, pesos(q.sistema)),
-      k(`Saldo del extracto al ${al}`, pesos(q.extracto)),
-      k('Diferencia', cuadra ? 'Cuadra' : firmado(q.diferencia), cuadra ? 'el sistema coincide con el extracto' : 'sistema menos extracto', cuadra ? '' : 'aviso')),
+      k('Saldo hoy', pesos(q.hoy), q.despues ? `${firmado(q.despues_neto)} en ${q.despues} movimiento(s) después del ${al}` : `sin movimientos después del ${al}`),
+      k(`Sistema al ${al}`, pesos(q.sistema), 'último día del extracto'),
+      k(`Extracto al ${al}`, pesos(q.extracto)),
+      k('Diferencia', cuadra ? 'Cuadra' : firmado(q.diferencia), cuadra ? `al ${al}, el sistema coincide con el extracto` : `sistema menos extracto, al ${al}`, cuadra ? '' : 'aviso')),
     cuadra ? '' : el('p', { className: 'cap' }, 'La diferencia la explican ' + partes.join('; ') + '. ',
       el('a', { href: '#' + c.id + '/sin', textContent: 'Ver lo que falta conciliar' }), '.'));
   caja.hidden = false;

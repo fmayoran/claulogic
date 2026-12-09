@@ -460,7 +460,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   (`#<cuenta>/sin`; tocar la etiqueta "N sin conciliar" abre directo ahí). Sin fechas, todo lo pendiente: las líneas del extracto sin
   movimiento (las que cuenta la etiqueta) y los movimientos del sistema desde el primer extracto que el extracto no trae, con el mismo
   criterio que Conciliación (`GET /fin/cuentas/:id/sin-conciliar`, sin sugerencias). Se resuelve en Conciliación o en Proceso de egresos.
-- **Movimientos de una cuenta** (Fer, 28/11/2026): en un banco con extracto, arriba el saldo del sistema contra el del último extracto a
+- **Movimientos de una cuenta** (Fer, 28/11/2026): en un banco con extracto, arriba el saldo de hoy (con lo movido después del extracto; Fer, 09/12/2026) y el del sistema contra el del último extracto a
   su fecha y qué explica la diferencia (`GET /fin/cuentas/:id/cuadre`: líneas sin registrar, movimientos que el extracto no trae y lo
   que no explican). Los anulados y sus anulaciones van ocultos ("Ver anulados") y el saldo de cada renglón no los cuenta, aunque la
   anulación tenga otra fecha. El concepto no repite el nombre de la cuenta y lo conciliado no tiene "Anular".

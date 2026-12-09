@@ -587,6 +587,9 @@ r.get('/fin/cuentas/:id/cuadre', h(async (req, res) => {
   if (!e) return res.json({ ok: true, cuadre: null });
   const { rows: [x] } = await pool.query(
     `SELECT (SELECT COALESCE(SUM(entrada - salida), 0) FROM fin.movimiento_tes WHERE cuenta_id = $1::uuid AND fecha <= $2) AS sistema,
+            (SELECT COALESCE(SUM(entrada - salida), 0) FROM fin.movimiento_tes WHERE cuenta_id = $1::uuid) AS hoy,
+            (SELECT COUNT(*) FROM fin.movimiento_tes m WHERE m.cuenta_id = $1::uuid AND m.fecha > $2 AND m.tipo <> 'anulacion'
+                AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)) AS despues,
             (SELECT COALESCE(SUM(l.importe) FILTER (WHERE l.importe > 0), 0) FROM fin.extracto_linea l
               WHERE l.cuenta_id = $1::uuid AND l.fecha <= $2 AND l.compensa_a IS NULL AND l.descartada IS NULL
                 AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)) AS lin_entra,
@@ -611,6 +614,8 @@ r.get('/fin/cuentas/:id/cuadre', h(async (req, res) => {
   const sis = centavos(x.sistema), ext = centavos(e.saldo_final), dif = sis - ext;
   const explicada = centavos(x.mov_neto) - (centavos(x.lin_entra) - centavos(x.lin_sale));
   res.json({ ok: true, cuadre: {
+    // El saldo de hoy y lo que se movió después del extracto (Fer, 09/12/2026: pagó hoy y el cuadro, al día del extracto, parecía el saldo viejo).
+    hoy: x.hoy, despues: Number(x.despues), despues_neto: deCentavos(centavos(x.hoy) - sis),
     al: e.hasta, sistema: deCentavos(sis), extracto: e.saldo_final, diferencia: deCentavos(dif),
     lineas: Number(x.lineas), lineas_entra: x.lin_entra, lineas_sale: x.lin_sale,
     movimientos: Number(x.movimientos), movimientos_neto: x.mov_neto, sin_explicar: deCentavos(dif - explicada) } });
