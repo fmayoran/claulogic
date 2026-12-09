@@ -356,7 +356,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
 - **Nombre comercial y razón social** (pedido de Fer, 25/11/2026; migración 20261174): `logic.proveedor.nombre` es el nombre comercial,
   obligatorio, con el que se lo ve en toda la app; `razon_social` es **obligatoria si tiene CUIT** (CHECK en la base) y es la que va en
   el libro IVA compras y en las retenciones practicadas (`COALESCE(razon_social, nombre)`). En la grilla y la ficha aparece debajo del
-  nombre si es distinta; el buscador también la encuentra. El alta rápida (`nuevoProveedor`) la pide cuando se carga el CUIT.
+  nombre si es distinta, en su propia línea, en gris y cursiva (Fer, 09/12/2026); el buscador también la encuentra. El alta rápida (`nuevoProveedor`) la pide cuando se carga el CUIT.
 - **CUIT** validado con dígito verificador en la base y guardado sin guiones; único entre proveedores.
   Factura A exige CUIT del proveedor. Proveedor con condición IVA y plazo de pago (propone vencimiento).
   Producto con **alícuota habitual** (21 por defecto; 10,5 para carnes, frutas, verduras, harinas).

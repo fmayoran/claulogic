@@ -13,7 +13,8 @@
   .cab-p h1{margin:0 auto 0 0;}
   .barra-p{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px;}
   .barra-p input[type=search]{flex:1 1 260px;width:auto;}
-  td.prov b{display:block;font-weight:600;} td.prov .cuit{display:block;color:var(--mut);font-size:.86rem;margin-top:2px;}
+  td.prov b{display:block;font-weight:600;} td.prov .rs{display:block;color:var(--mut);font-size:.86rem;font-style:italic;margin-top:1px;} .rs-f{margin:-4px 0 2px;color:var(--mut);font-style:italic;}
+  td.prov .cuit{display:block;color:var(--mut);font-size:.86rem;margin-top:2px;}
   td.acc{white-space:nowrap;text-align:right;} td.acc button + button{margin-left:6px;}
   tr.inactivo td.prov b{text-decoration:line-through;color:var(--mut);}
   /* Ficha del proveedor (pedido de Fer, 24/11/2026: todo lo del proveedor en un lugar, facturas, pagos, cuenta corriente y compras). */
@@ -72,6 +73,7 @@
     <h1 id="fNombre"></h1>
     <div class="acc" id="fAcc"></div>
   </div>
+  <p class="rs-f" id="fRs" hidden></p>
   <p class="sub-f" id="fSub"></p>
   <div class="franja" id="fCifras" hidden></div>
   <div class="ficha-datos">
@@ -129,6 +131,8 @@
 <script>
 let proveedores = [], resumen = new Map(), yo = null, filtro = '', editando = null;
 const f = $('#f');
+// La razón social se muestra debajo del nombre comercial sólo si es distinta (Fer, 09/12/2026).
+const rsDistinta = p => !!(p.razon_social && p.razon_social.trim().toLowerCase() !== p.nombre.trim().toLowerCase());
 const CAMPOS = ['nombre', 'razon_social', 'cuit', 'contacto', 'telefono', 'email', 'notas', 'condicion_iva', 'plazo_pago_dias', 'cbu', 'alias', 'banco', 'titular'];
 const IVA = { responsable_inscripto: 'Responsable inscripto', monotributo: 'Monotributo', exento: 'Exento', no_categorizado: 'No categorizado' };
 const cuitFmt = c => c && c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c || '';
@@ -168,8 +172,9 @@ function pintar() {
   filas($('#lista'), xs, p => {
     const r = rs(p.id), venc = centavos(r.vencido || '0') > 0n;
     const tr = el('tr', { className: 'ir' + (p.activo ? '' : ' inactivo') },
-      el('td', { className: 'prov' }, el('b', { textContent: p.nombre }), el('span', { className: 'cuit' },
-        p.razon_social && p.razon_social.toLowerCase() !== p.nombre.toLowerCase() ? p.razon_social + ' · ' : '',
+      el('td', { className: 'prov' }, el('b', { textContent: p.nombre }),
+        rsDistinta(p) ? el('span', { className: 'rs', textContent: p.razon_social }) : '',
+        el('span', { className: 'cuit' },
         p.cuit ? 'CUIT ' + cuitFmt(p.cuit) : el('span', { className: 'tag aviso', textContent: 'Sin CUIT' }))),
       td(p.alias || '—'),
       ...(fin() ? [td(centavos(r.saldo || '0') ? pesos(r.saldo) : '—', 'num'),
@@ -222,7 +227,8 @@ async function verFicha(id) {
   fichaId = id; $('#vLista').hidden = true; $('#vFicha').hidden = false; window.scrollTo(0, 0);
   const r = resumen.get(id) || {};
   $('#fNombre').replaceChildren(p.nombre, p.activo ? '' : el('span', { className: 'tag', style: 'margin-left:8px;font-size:.8rem', textContent: 'inactivo' }));
-  $('#fSub').textContent = [p.razon_social && p.razon_social.toLowerCase() !== p.nombre.toLowerCase() ? p.razon_social : null, p.cuit ? 'CUIT ' + cuitFmt(p.cuit) : 'Sin CUIT', IVA[p.condicion_iva] || null, p.plazo_pago_dias ? `paga a ${p.plazo_pago_dias} días` : null].filter(Boolean).join(' · ');
+  $('#fRs').textContent = rsDistinta(p) ? p.razon_social : ''; $('#fRs').hidden = !rsDistinta(p);
+  $('#fSub').textContent = [p.cuit ? 'CUIT ' + cuitFmt(p.cuit) : 'Sin CUIT', IVA[p.condicion_iva] || null, p.plazo_pago_dias ? `paga a ${p.plazo_pago_dias} días` : null].filter(Boolean).join(' · ');
   $('#fDatos').replaceChildren(...[['Contacto', p.contacto], ['Teléfono', p.telefono], ['Email', p.email], ['Notas', p.notas]].filter(([, v]) => v)
     .flatMap(([t, v]) => [el('dt', { textContent: t }), el('dd', { textContent: v })]));
   if (!$('#fDatos').children.length) $('#fDatos').replaceChildren(el('dd', { className: 'ayuda', textContent: 'Sin contacto cargado.' }));
