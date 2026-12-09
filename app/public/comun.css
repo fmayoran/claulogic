@@ -423,6 +423,7 @@ select.cb-sel{display:none !important;}
 .cb-lista li{padding:7px 12px;cursor:pointer;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .cb-lista li.act{background:var(--sel);}
 .cb-lista li[aria-selected="true"]{font-weight:600;}
+.cb-lista li .cb-extra{color:var(--mut);font-size:.84em;font-style:italic;}
 .cb-lista li.esp{color:var(--acento);border-top:1px solid var(--line);}
 .cb-lista li.esp + li.esp{border-top:0;}
 .cb-lista li.nada{color:var(--mut);cursor:default;}

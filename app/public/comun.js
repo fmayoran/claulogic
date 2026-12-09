@@ -882,12 +882,15 @@ function comboBuscable(select) {
   };
   const abrir = filtro => {
     const q = sinAc(filtro);
-    const ops = [...select.options].filter(o => o.value && !o.disabled && (o.value.startsWith('__') || !q || sinAc(o.textContent).includes(q)));
+    // Una opción puede traer más texto donde buscar (data-buscar: la razón social y el CUIT de un proveedor; Fer, 09/12/2026).
+    const ops = [...select.options].filter(o => o.value && !o.disabled && (o.value.startsWith('__') || !q || sinAc(o.textContent).includes(q) || sinAc(o.dataset.buscar).includes(q)));
     items = ops.map((o, i) => {
       const li = el('li', { role: 'option', id: `cb-${Math.random().toString(36).slice(2)}`, className: o.value.startsWith('__') ? 'esp' : '' });
       const t = o.textContent, k = q ? sinAc(t).indexOf(q) : -1;
       if (k >= 0 && !o.value.startsWith('__')) li.append(t.slice(0, k), el('mark', { textContent: t.slice(k, k + q.length) }), t.slice(k + q.length));
       else li.textContent = t;
+      // Encontrada por lo otro: se muestra qué coincidió, en gris.
+      if (q && k < 0 && o.dataset.buscar) li.append(' ', el('small', { className: 'cb-extra', textContent: o.dataset.buscar }));
       if (o.value === select.value) li.setAttribute('aria-selected', 'true');
       li.dataset.v = o.value;
       li.onmousedown = e => { e.preventDefault(); elegir(o.value); };
@@ -1054,7 +1057,12 @@ function opcionesConAlta(select, items, valor, vacio, { texto, alta }) {
 function opcionesProveedor(select, proveedores, valor, vacio, alAgregar) {
   opcionesConAlta(select, proveedores.map(p => [p.id, p.nombre]), valor, vacio, { texto: '+ Agregar proveedor nuevo…',
     alta: async () => { const p = await nuevoProveedor(); if (!p) return null; if (alAgregar) alAgregar(p); return [p.id, p.nombre]; } });
+  // La búsqueda encuentra al proveedor también por su razón social o su CUIT (Fer, 09/12/2026).
+  const extra = new Map(proveedores.map(p => [String(p.id), buscarProveedor(p)]));
+  for (const o of select.options) { const x = extra.get(o.value); if (x) o.dataset.buscar = x; }
 }
+const buscarProveedor = p => [p.razon_social && p.razon_social.trim().toLowerCase() !== String(p.nombre || '').trim().toLowerCase() ? p.razon_social : '',
+  p.cuit ? 'CUIT ' + p.cuit : ''].filter(Boolean).join(' · ');
 
 // ── Producto nuevo sin salir de la pantalla ─────────────────────────────────────────────────
 // Lo mínimo para empezar a comprarlo: nombre, categoría, unidad, perecedero e IVA. El SKU lo genera la
