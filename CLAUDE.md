@@ -1056,7 +1056,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   también llegan a la cuenta de éste ("Recibe también los cobros cargados como", en Medios de pago). `PROCS_CUENTA` en `tesoreria.js` (los que
   depositan en la cuenta y sus `cobros_de`) arma el pareo uno a uno de la automática, la lista de cobros de la conciliación (para revisar,
   sólo los propios), las sugerencias, los perdidos y la acreditación a mano; el cobro sale del "a acreditar" de su procesador. El rango del
-  portal toma las ventas de los puntos que cobran con cualquiera de los dos.
+  portal toma las ventas de los puntos que cobran con cualquiera de los dos. El pareo a mano (`/fin/conciliacion/acreditar` con `manual`) acepta un cobro de cualquier procesador
+  de la cuenta (Fer, 10/12/2026: un crédito de Acepto de $98.000 estaba cargado en Fudo como Pago24 Transferencia, venta 3087).
 - **Operaciones del portal de Pago24** (pedido de Fer, 29/11/2026; migración 20261184, `operaciones` en `pago24.js`): en Acepto se cobra con
   crédito y débito y en Fudo todo queda como "Pago 24 Débito". Reportes > Ventas > "Por Filtros" lista cada cobro (de a 7 días: con más de 8
   el portal devuelve el resumen por estado) y la lupa abre su consulta: pestaña Detalles (Pago Cliente, gasto, IVA, AR_DCB, neto) y
