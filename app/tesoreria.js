@@ -2643,7 +2643,6 @@ r.post('/fin/conciliacion/acreditar', h(async (req, res) => {
       if (!nm) throw new ErrorUsuario('El sistema de venta de esa venta no tiene un medio que cobre con un procesador de esta cuenta.');
       cambio = await cambiarMedio(c, pagoId, nm.id, motivo || `entró por ${nm.procesador}`);
     }
-    // El procesador: el del cobro    await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['conciliar:' + cuenta]);
     // El procesador: el del cobro si deposita en esta cuenta (una cuenta puede recibir de varios: BRUBANK, Fudo Pagos y la
     // transferencia directa); si no, el principal de la cuenta (cobro cargado con otro procesador o como efectivo).
     const { rows: [pr] } = await c.query(
@@ -2669,8 +2668,8 @@ r.post('/fin/conciliacion/acreditar', h(async (req, res) => {
         `SELECT p.id, p.importe::text, t.id_externo, to_char(t.dia, 'YYYY-MM-DD') AS dia, m.cuenta_id
            FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.medio m ON m.id = p.medio_id
            JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
-          WHERE p.id = $1::uuid AND mp.procesador_id = $2 AND NOT p.anulado AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
-          FOR UPDATE OF p`, [pagoId, pr.id]);
+          WHERE p.id = $2::uuid AND mp.procesador_id IN ${PROCS_CUENTA} AND NOT p.anulado AND p.cobro_id IS NOT NULL AND p.acreditado_linea_id IS NULL AND p.resuelto_movimiento_id IS NULL
+          FOR UPDATE OF p`, [cuenta, pagoId]);
     if (!p) throw new ErrorUsuario('Ese cobro no está pendiente de acreditar con este procesador (o sus cobros no se procesaron).');
     if (porFecha && distanciaPorFecha(ls[0], p) === null)
       throw new ErrorUsuario(`La venta #${p.id_externo} es del ${p.dia} y el cobro del extracto es de ${diaVentaDe(ls[0]) === ls[0].fecha ? 'una fecha que no corresponde' : 'una venta del ' + diaVentaDe(ls[0])}: no pueden ser la misma.`);
