@@ -59,8 +59,9 @@
         </fieldset>
 
         <label class="check" id="sdWrap" style="margin:4px 0 2px"><input type="checkbox" name="sin_detalle"> Sin detalle: registrarlo sólo por el total</label>
-        <p class="ayuda" style="margin:0 0 14px">Temporal. Entra en la cuenta corriente y se paga como cualquier otro, pero queda fuera del libro IVA y su
-          pago no se reparte por rubros hasta que se cargue con su detalle.</p>
+        <p class="ayuda" style="margin:0 0 8px">Temporal. Entra en la cuenta corriente y se paga como cualquier otro, pero queda fuera del libro IVA.</p>
+        <label id="sdRubro" hidden style="max-width:360px;margin:0 0 14px">Rubro<select name="rubro_id"></select>
+          <span class="ayuda">Su pago va entero a este rubro en el estado de resultados. Se propone el habitual del proveedor.</span></label>
 
         <fieldset class="compras" id="fsCompras">
           <legend>Compras que factura</legend>
@@ -263,8 +264,16 @@ function recalcular() {
 // Sin detalle (30/11/2026): sólo el total. Sin renglones, compras ni percepciones, y nada que comparar.
 function aplicarSinDetalle() {
   const sd = f.sin_detalle.checked;
-  $('#fsItems').hidden = sd; $('#fsCompras').hidden = sd;
-  if (sd) $('#difTotal').replaceChildren();
+  $('#fsItems').hidden = sd; $('#fsCompras').hidden = sd; $('#sdRubro').hidden = !sd;
+  if (sd) { $('#difTotal').replaceChildren(); proponerRubro(); }
+}
+// El rubro habitual del proveedor, si todavía no se eligió uno.
+function proponerRubro() {
+  const p = provSel();
+  if (!p || !f.sin_detalle.checked || f.rubro_id.value) return;
+  api('fin/rubro-sugerido?proveedor=' + p.id).then(d => {
+    if (d.rubro_id && !f.rubro_id.value && f.sin_detalle.checked) { f.rubro_id.value = d.rubro_id; marcarCambios(f); }
+  }).catch(() => {});
 }
 f.sin_detalle.onchange = () => { aplicarSinDetalle(); if (!f.sin_detalle.checked) recalcular(); };
 function compararTotal() {
@@ -292,6 +301,7 @@ async function alCambiarProveedor(vinculadas = []) {
   // Comprobante nuevo sin sociedad elegida: la que se propone para el proveedor (la de su último comprobante).
   if (p && !actual && !f.sociedad_id.value) api('fin/sociedad-sugerida?proveedor=' + p.id).then(d => { if (d.sociedad_id && !f.sociedad_id.value) { f.sociedad_id.value = d.sociedad_id; cargarAsociables(); } }).catch(() => {});
   f.letra.onchange();
+  if (!actual) { f.rubro_id.value = ''; proponerRubro(); }
   await Promise.all([cargarCompras(vinculadas), cargarAsociables()]);
 }
 async function cargarCompras(vinculadas) {
@@ -397,7 +407,7 @@ async function abrir(id) {
       $('#items tbody').replaceChildren(); comp.items.forEach(filaItem);
       $('#tributos tbody').replaceChildren(); comp.tributos.forEach(filaTrib);
       await alCambiarProveedor(comp.compras.map(c => c.id)); await cargarAsociables(comp.asociado_id);
-      f.total.value = ''; f.sin_detalle.checked = !!comp.sin_detalle; aplicarSinDetalle();
+      f.total.value = ''; f.rubro_id.value = comp.rubro_id || ''; f.sin_detalle.checked = !!comp.sin_detalle; aplicarSinDetalle();
       $('#registrar').hidden = false; $('#borrar').hidden = false;
       $('#recibirE').hidden = !yo.puede.catalogo || comp.compras.length > 0;
       $('#guardar').textContent = 'Guardar borrador';
@@ -426,7 +436,7 @@ async function editarRegistrado() {
   $('#items tbody').replaceChildren(); c.items.forEach(filaItem);
   $('#tributos tbody').replaceChildren(); c.tributos.forEach(filaTrib);
   await alCambiarProveedor(c.compras.map(x => x.id)); await cargarAsociables(c.asociado_id);
-  f.sin_detalle.checked = !!c.sin_detalle; aplicarSinDetalle();
+  f.rubro_id.value = c.rubro_id || ''; f.sin_detalle.checked = !!c.sin_detalle; aplicarSinDetalle();
   const pagada = !!((c.pagos_previos || []).length || (c.ordenes_pago || []).length);
   editandoReg = true; totalTocado = false; fijos(pagada);
   f.total.value = miles(String(Math.round(Number(c.total))));
@@ -439,7 +449,7 @@ async function editarRegistrado() {
 function ver() {
   const c = comp;
   $('#vTitulo').textContent = `${TIPO[c.tipo]} ${c.letra} ${String(c.punto_venta).padStart(5, '0')}-${String(c.numero).padStart(8, '0')}`;
-  $('#vSub').textContent = [c.sociedad, c.letra === 'X' ? 'no fiscal' : null, c.sin_detalle ? 'sin detalle (sólo el total; fuera del libro IVA)' : null, c.proveedor, c.cuit ? 'CUIT ' + c.cuit : null, 'fecha ' + fecha(c.fecha), c.vencimiento ? 'vence ' + fecha(c.vencimiento) : null,
+  $('#vSub').textContent = [c.sociedad, c.letra === 'X' ? 'no fiscal' : null, c.sin_detalle ? 'sin detalle (sólo el total; fuera del libro IVA)' + (c.rubro ? ' · rubro ' + c.rubro : ' · sin rubro') : null, c.proveedor, c.cuit ? 'CUIT ' + c.cuit : null, 'fecha ' + fecha(c.fecha), c.vencimiento ? 'vence ' + fecha(c.vencimiento) : null,
     c.asociado ? 'corrige ' + c.asociado : null, c.compras.length ? 'compras ' + c.compras.map(x => x.numero || fecha(x.fecha)).join(', ') : null,
     c.estado === 'registrado' ? `registrado por ${c.registrado_por || '—'} el ${fechaHora(c.registrado_en)}` : null,
     c.estado === 'anulado' ? `ANULADO por ${c.anulado_por || '—'}: ${c.motivo_anulacion}` : null].filter(Boolean).join(' · ');
@@ -516,7 +526,7 @@ async function elegirPagoPrevio(c) {
 function leer() {
   return { proveedor_id: f.proveedor_id.value, sociedad_id: f.sociedad_id.value, tipo: f.tipo.value, letra: f.letra.value, punto_venta: f.punto_venta.value,
     numero: f.numero.value, fecha: f.fecha.value, vencimiento: f.vencimiento.value, cae: f.cae.value, notas: f.notas.value,
-    asociado_id: f.tipo.value === 'factura' ? null : f.asociado_id.value || null, sin_detalle: f.sin_detalle.checked,
+    asociado_id: f.tipo.value === 'factura' ? null : f.asociado_id.value || null, sin_detalle: f.sin_detalle.checked, rubro_id: f.sin_detalle.checked ? f.rubro_id.value || null : null,
     items: f.sin_detalle.checked ? [] : $$('#items tbody tr').map(tr => tr.leer()).filter(x => x.descripcion || x.cantidad || x.precio),
     tributos: f.sin_detalle.checked ? [] : $$('#tributos tbody tr').map(tr => tr.leer()).filter(t => t.importe),
     compras: f.sin_detalle.checked ? [] : $$('#compras input[type=checkbox]:checked').map(x => x.value) };
@@ -618,6 +628,7 @@ if (new URLSearchParams(location.search).get('sin_detalle') !== '1') $('.grid').
     // Los rubros que se eligen a mano (sin ventas ni el costo de mercadería vendida, que los arma el sistema), por nombre.
     rubros = rs.rubros.filter(r => r.activo && r.linea !== 'ventas' && r.clave !== 'cmv').sort((a, b) => a.nombre.localeCompare(b.nombre));
     rubroDeCategoria = new Map(cats.categorias.filter(c => c.rubro).map(c => [c.id, c.rubro]));
+    opciones(f.rubro_id, rubros.map(r => [r.id, r.nombre]), '', 'Elegí el rubro');
     opciones($('#fsoc'), sociedades.filter(s => s.activa).map(s => [s.id, s.nombre]), null, 'Todas las sociedades');
     $('#dlProductos').replaceChildren(...productos.filter(p => p.activo).map(p => el('option', { value: etiquetaProducto(p) })));
     await cargarLista();

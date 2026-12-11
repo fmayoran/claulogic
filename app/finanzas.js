@@ -49,7 +49,7 @@ r.get('/fin/comprobantes', h(async (req, res) => {
 r.get('/fin/comprobantes/:id', h(async (req, res) => {
   const { rows: [c] } = await pool.query(
     `SELECT c.*, c.total::text AS total, c.ajuste_redondeo::text AS ajuste_redondeo,
-            pv.nombre AS proveedor, pv.cuit, pv.condicion_iva, pv.plazo_pago_dias, so.nombre AS sociedad,
+            pv.nombre AS proveedor, pv.cuit, pv.condicion_iva, pv.plazo_pago_dias, so.nombre AS sociedad, rb.nombre AS rubro,
             a.tipo AS asociado_tipo, a.letra AS asociado_letra, a.punto_venta AS asociado_pv, a.numero AS asociado_numero,
             t.neto_gravado::text, t.iva::text, t.no_gravado::text, t.tributos::text,
             (t.neto_gravado + t.iva + t.no_gravado + t.tributos)::text AS calculado,
@@ -59,6 +59,7 @@ r.get('/fin/comprobantes/:id', h(async (req, res) => {
        JOIN fin.comprobante_totales t ON t.comprobante_id = c.id
        LEFT JOIN fin.comprobante a ON a.id = c.asociado_id
        JOIN org.sociedad so ON so.id = c.sociedad_id
+       LEFT JOIN fin.rubro rb ON rb.id = c.rubro_id
       WHERE c.id = $1::uuid`, [req.params.id]);
   if (!c) throw new ErrorUsuario('No existe ese comprobante.', 404);
   const [items, tributos, compras, iva, movs, previos, ops] = await Promise.all([
@@ -157,6 +158,8 @@ function leerComprobante(b) {
   c.sin_detalle = !!b.sin_detalle;
   c.items = c.sin_detalle ? [] : leerItems(b, c.letra);
   c.tributos = c.sin_detalle ? [] : leerTributos(b);
+  // Su pago va entero a este rubro en el estado de resultados (fin.reparto_pago; 11/12/2026: sin rubro no entraba en ninguna línea).
+  c.rubro_id = c.sin_detalle ? texto(b.rubro_id, { campo: 'el rubro (sin detalle, el pago va entero a ese rubro)', requerido: true }) : null;
   c.compras = (Array.isArray(b.compras) ? b.compras : []).map(String);
   return c;
 }
@@ -191,9 +194,9 @@ const VENCIMIENTO = `COALESCE($7::date, $6::date + (SELECT plazo_pago_dias FROM 
 // estas rutas y el proceso de abastecimiento.
 async function insertarComprobante(cn, c) {
   const { rows: [n] } = await cn.query(
-    `INSERT INTO fin.comprobante (proveedor_id, tipo, letra, punto_venta, numero, fecha, vencimiento, cae, asociado_id, notas, sociedad_id, sin_detalle)
-     VALUES ($1,$2,$3,$4,$5,$6,${VENCIMIENTO},$8,$9,$10,$11,$12) RETURNING id`,
-    [c.proveedor_id, c.tipo, c.letra, c.punto_venta, c.numero, c.fecha, c.vencimiento, c.cae, c.asociado_id, c.notas, c.sociedad_id, !!c.sin_detalle]);
+    `INSERT INTO fin.comprobante (proveedor_id, tipo, letra, punto_venta, numero, fecha, vencimiento, cae, asociado_id, notas, sociedad_id, sin_detalle, rubro_id)
+     VALUES ($1,$2,$3,$4,$5,$6,${VENCIMIENTO},$8,$9,$10,$11,$12,$13) RETURNING id`,
+    [c.proveedor_id, c.tipo, c.letra, c.punto_venta, c.numero, c.fecha, c.vencimiento, c.cae, c.asociado_id, c.notas, c.sociedad_id, !!c.sin_detalle, c.rubro_id || null]);
   await guardarDetalle(cn, n.id, c);
   return n.id;
 }
@@ -206,8 +209,8 @@ async function actualizarComprobante(cn, id, c) {
   await cn.query('DELETE FROM fin.comprobante_item WHERE comprobante_id = $1', [id]);
   await cn.query(
     `UPDATE fin.comprobante SET proveedor_id=$1, tipo=$2, letra=$3, punto_venta=$4, numero=$5, fecha=$6,
-            vencimiento=${VENCIMIENTO}, cae=$8, asociado_id=$9, notas=$10, sociedad_id=$12, sin_detalle=$13 WHERE id=$11`,
-    [c.proveedor_id, c.tipo, c.letra, c.punto_venta, c.numero, c.fecha, c.vencimiento, c.cae, c.asociado_id, c.notas, id, c.sociedad_id, !!c.sin_detalle]);
+            vencimiento=${VENCIMIENTO}, cae=$8, asociado_id=$9, notas=$10, sociedad_id=$12, sin_detalle=$13, rubro_id=$14 WHERE id=$11`,
+    [c.proveedor_id, c.tipo, c.letra, c.punto_venta, c.numero, c.fecha, c.vencimiento, c.cae, c.asociado_id, c.notas, id, c.sociedad_id, !!c.sin_detalle, c.rubro_id || null]);
   await guardarDetalle(cn, id, c);
 }
 
@@ -297,8 +300,8 @@ r.put('/fin/comprobantes/:id/registrado', h(async (req, res) => {
       await cn.query('SELECT fin.abrir_edicion_registrado($1::uuid)', [ant.id]);
       await cn.query(
         `UPDATE fin.comprobante SET punto_venta = COALESCE($2::int, punto_venta), numero = COALESCE($3::bigint, numero),
-                vencimiento = COALESCE($4::date, fecha), cae = $5, notas = $6 WHERE id = $1`,
-        [ant.id, c.punto_venta, c.numero, c.vencimiento, c.cae, c.notas]);
+                vencimiento = COALESCE($4::date, fecha), cae = $5, notas = $6, rubro_id = $7 WHERE id = $1`,
+        [ant.id, c.punto_venta, c.numero, c.vencimiento, c.cae, c.notas, c.rubro_id || null]);
       if (!ant.sin_detalle) await guardarDetalle(cn, ant.id, c);
       await cn.query('SELECT fin.cerrar_edicion_registrado($1::uuid)', [ant.id]);
       return { id: ant.id, cambios };
@@ -330,8 +333,8 @@ r.post('/fin/comprobantes/:id/corregir', h(async (req, res) => {
     if (Number(c.liquidado)) throw new ErrorUsuario('Es una factura de una liquidación de PedidosYa: se corrige deshaciendo la liquidación.');
     await cn.query('SELECT fin.anular_comprobante($1::uuid, $2)', [c.id, 'Se corrige: se vuelve a cargar como borrador']);
     const { rows: [n] } = await cn.query(
-      `INSERT INTO fin.comprobante (proveedor_id, tipo, letra, punto_venta, numero, fecha, vencimiento, cae, asociado_id, notas, sociedad_id, sin_detalle)
-       SELECT proveedor_id, tipo, letra, punto_venta, numero, fecha, vencimiento, cae, asociado_id, notas, sociedad_id, sin_detalle
+      `INSERT INTO fin.comprobante (proveedor_id, tipo, letra, punto_venta, numero, fecha, vencimiento, cae, asociado_id, notas, sociedad_id, sin_detalle, rubro_id)
+       SELECT proveedor_id, tipo, letra, punto_venta, numero, fecha, vencimiento, cae, asociado_id, notas, sociedad_id, sin_detalle, rubro_id
          FROM fin.comprobante WHERE id = $1 RETURNING id`, [c.id]);
     await cn.query(
       `INSERT INTO fin.comprobante_item (comprobante_id, orden, producto_id, compra_item_id, descripcion, unidad, cantidad, precio_unitario, descuento_pct, alicuota, rubro_id)
@@ -566,7 +569,9 @@ r.get('/fin/cuentas-por-pagar/compras', h(async (req, res) => {
     pool.query(
       `SELECT COALESCE(ci.rubro_id, ca.rubro_id) AS rubro_id, COALESCE(r.nombre, CASE WHEN ca.elaborados THEN 'Elaborados' ELSE 'Sin rubro' END) AS rubro,
               r.linea, SUM(${signo} * ci.importe)::text AS total, COUNT(DISTINCT c.proveedor_id)::int AS proveedores
-         FROM fin.comprobante c JOIN fin.comprobante_item ci ON ci.comprobante_id = c.id
+         FROM fin.comprobante c
+         JOIN (SELECT comprobante_id, producto_id, rubro_id, importe FROM fin.comprobante_item
+               UNION ALL SELECT id, NULL, rubro_id, total - COALESCE(ajuste_redondeo, 0) FROM fin.comprobante WHERE sin_detalle) ci ON ci.comprobante_id = c.id
          LEFT JOIN logic.producto p ON p.id = ci.producto_id LEFT JOIN logic.categoria ca ON ca.id = p.categoria_id
          LEFT JOIN fin.rubro r ON r.id = COALESCE(ci.rubro_id, ca.rubro_id)
         WHERE c.estado = 'registrado' AND c.fecha BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR c.sociedad_id = $3::uuid)
@@ -752,6 +757,18 @@ async function sociedadSugerida(cn, proveedorId) {
                      (SELECT CASE WHEN COUNT(*) = 1 THEN MIN(id::text)::uuid END FROM org.sociedad WHERE activa)) AS id`, [proveedorId]);
   return x.id;
 }
+// El rubro habitual del proveedor: el de más importe en sus comprobantes registrados (con detalle, por renglón; sin detalle, el suyo).
+r.get('/fin/rubro-sugerido', h(async (req, res) => {
+  const prov = texto(req.query.proveedor, { campo: 'el proveedor', requerido: true });
+  const { rows: [x] } = await pool.query(
+    `SELECT rubro_id FROM (
+       SELECT COALESCE(i.rubro_id, ca.rubro_id) AS rubro_id, i.importe FROM fin.comprobante c JOIN fin.comprobante_item i ON i.comprobante_id = c.id
+         LEFT JOIN logic.producto p ON p.id = i.producto_id LEFT JOIN logic.categoria ca ON ca.id = p.categoria_id
+        WHERE c.proveedor_id = $1::uuid AND c.estado = 'registrado'
+       UNION ALL SELECT rubro_id, total FROM fin.comprobante WHERE proveedor_id = $1::uuid AND estado = 'registrado' AND sin_detalle) x
+      WHERE rubro_id IS NOT NULL GROUP BY rubro_id ORDER BY sum(importe) DESC NULLS LAST LIMIT 1`, [prov]);
+  res.json({ ok: true, rubro_id: x ? x.rubro_id : null });
+}));
 r.get('/fin/sociedad-sugerida', h(async (req, res) => {
   res.json({ ok: true, sociedad_id: await sociedadSugerida(pool, texto(req.query.proveedor, { campo: 'el proveedor', requerido: true })) });
 }));

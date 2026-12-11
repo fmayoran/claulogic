@@ -298,7 +298,7 @@ const SOLO_ADMIN_LECTURA = /^\/(usuarios|dispositivos|accesos)(\/|$)/;
 //   · proveedores: facturas, órdenes de pago, cuenta corriente y lo que esas pantallas leen. Lo que mueve plata lo vuelve a
 //     controlar la base (sólo órdenes de pago, sólo desde una caja).
 //   · ingresos (sólo ver): lo que lee el proceso de ingresos, únicamente con GET.
-const FIN_PROVEEDORES = /^\/(fin\/(comprobantes|ordenes-pago|cuenta-corriente|pendientes|facturas|sociedad-sugerida|proveedores\/resumen|compras|cuentas-por-pagar)(\/|$)|abastecimiento\/[^/]+\/comprobante$)/;
+const FIN_PROVEEDORES = /^\/(fin\/(comprobantes|ordenes-pago|cuenta-corriente|pendientes|facturas|sociedad-sugerida|rubro-sugerido|proveedores\/resumen|compras|cuentas-por-pagar)(\/|$)|abastecimiento\/[^/]+\/comprobante$)/;
 const FIN_PROVEEDORES_LECTURA = /^\/fin\/(cuentas|rubros|cheques|pagos-sin-factura|procesadores)$/;
 // Ver ingresos y el tablero de tesorería (Fer, 30/11/2026: controlar que todo se ejecutó y avisar si algo falla): sus lecturas de
 // finanzas, y todas las de ventas (/pos/, que sin finanzas recortan importes o se niegan, como el cierre).

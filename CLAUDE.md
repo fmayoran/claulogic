@@ -343,7 +343,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
 - **Comprobantes sin detalle** (pedido de Fer, 30/11/2026, temporal: avanzar con la cuenta corriente de proveedores sin cargar los
   renglones; migración 20261186): tilde "Sin detalle" en Facturas (`fin.comprobante.sin_detalle`): se registra sólo por el total impreso,
   sin renglones, compras ni percepciones, y sin el control contra lo calculado (`fin.registrar_comprobante`). Entra en la cuenta corriente,
-  se paga y se aplica como cualquier otro; queda **fuera del libro IVA** (no se sabe el neto ni el IVA) y su pago no se reparte por rubros.
+  se paga y se aplica como cualquier otro; queda **fuera del libro IVA** (no se sabe el neto ni el IVA). **Lleva un rubro**
+  (`fin.comprobante.rubro_id`, obligatorio al cargarlo; se propone el habitual del proveedor, `GET /fin/rubro-sugerido`; migración 20261192,
+  Fer 11/12/2026: sin renglones, sus pagos no entraban en ninguna línea del estado de resultados, $17,8 M en diciembre): su pago va entero a
+  ese rubro (`fin.reparto_pago`) y el Tablero de compras lo cuenta en él. Se cambia con Editar aunque esté pagado.
   En el menú, Abastecimiento > "Comprobantes sin detalle" (`comprobantes.html?sin_detalle=1`, filtro "Sin detalle" de la lista).
   Pendiente: completar el detalle de uno registrado (hoy, anularlo y volver a cargarlo si no tiene pagos).
 - **Eliminar un proveedor** (pedido de Fer, 30/11/2026: duplicados inactivos que tenían el CUIT tomado): en su ficha, "Eliminar" sólo
