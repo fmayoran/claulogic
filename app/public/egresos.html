@@ -71,7 +71,7 @@
       compra), el rubro y el local (mercadería e insumos van siempre a CF Central) y tocá Registrar: queda el egreso conciliado y, con proveedor, su
       comprobante ya pagado. "Dividir" registra una línea que pagó varias cosas. Para pasarla a otra cuenta propia, elegí "Transferencia a …" en el
       rubro. Debajo de cada línea van la hora, el número de operación (para encontrarla en Mercado Pago) y el CBU de destino. <b>Otras acciones</b>:
-      conciliar con una orden de pago ya cargada, no tener en cuenta una línea o aplicar las reglas, cuenta por cuenta. Los extractos se importan en el
+      conciliar con una orden de pago ya cargada o no tener en cuenta una línea, cuenta por cuenta. <b>Conciliar de nuevo</b>: si cargaste el pago por otro lado (una orden de pago, el pago rápido de una factura, una transferencia), lo parea con su línea; con una cuenta elegida, sólo esa. Los extractos se importan en el
       <a href="ingresos.html#extractos">proceso de ingresos</a>.</p>
   </div>
   <div class="barra-eg">
@@ -79,6 +79,7 @@
     <div class="segm vistas" id="vistas" role="group" aria-label="Vista">
       <button type="button" data-v="grilla" class="act">Para registrar</button><button type="button" data-v="cuenta">Otras acciones</button>
     </div>
+    <button type="button" id="autoG" title="Vuelve a correr la conciliación automática: parea las líneas con las órdenes de pago, egresos y transferencias ya registrados y aplica las reglas">Conciliar de nuevo</button>
   </div>
   <section id="vGrilla">
     <div class="grilla-eg" id="grilla"><p class="vacio">Consultando…</p></div>
@@ -99,7 +100,7 @@
   <div class="segm" id="cuentas" role="group" aria-label="Cuenta" style="margin:0 0 14px"></div>
   <section class="card estado-c" id="estado" hidden>
     <div><p class="titulo" id="titulo"></p><p class="detalle" id="detalle"></p></div>
-    <button type="button" id="auto">Aplicar las reglas</button>
+    <button type="button" id="auto">Conciliar de nuevo</button>
     <span class="msg msg-b" id="msgE" style="flex-basis:100%"></span>
   </section>
   <div id="resolver"></div>
@@ -613,7 +614,7 @@ async function pintarHechas() {
 $('#hechas').addEventListener('toggle', () => { if ($('#hechas').open) pintarHechas().catch(e => msg(e.message, 'mal', '#msgH')); });
 $$('#vistas button').forEach(b => b.onclick = () => {
   $$('#vistas button').forEach(x => x.classList.toggle('act', x === b));
-  $('#vGrilla').hidden = b.dataset.v !== 'grilla'; $('#vCuenta').hidden = b.dataset.v !== 'cuenta'; $('#cuentasG').hidden = b.dataset.v !== 'grilla';
+  $('#vGrilla').hidden = b.dataset.v !== 'grilla'; $('#vCuenta').hidden = b.dataset.v !== 'cuenta'; $('#cuentasG').hidden = b.dataset.v !== 'grilla'; $('#autoG').hidden = b.dataset.v !== 'grilla';
   if (b.dataset.v === 'grilla') cargar().catch(e => msg(e.message, 'mal', '#msgG'));
 });
 
@@ -637,6 +638,22 @@ $('#auto').onclick = async () => {
   $('#auto').disabled = true; msg('Aplicando…', '', '#msgE');
   try { const t = await Conc.automatica(cuenta); await cargar(); msg(t, 'ok', '#msgE'); } catch (e) { msg(e.message, 'mal', '#msgE'); }
   finally { $('#auto').disabled = false; }
+};
+// Conciliar de nuevo desde la grilla (Fer, 12/12/2026: pagó una factura con el pago rápido y no encontraba cómo parearla con su línea):
+// la automática de la cuenta elegida, o de todas las que tienen egresos pendientes.
+$('#autoG').onclick = async () => {
+  const ids = [...new Set(filasG.filter(f => !f.hecha && (!cuentaG || f.l.cuenta === cuentaG)).map(f => f.l.cuenta_id))];
+  if (!ids.length) { msg('No hay líneas pendientes para conciliar.', 'aviso', '#msgG'); return; }
+  $('#autoG').disabled = true; const fin = trabajando('Conciliando…');
+  try {
+    const t = [];
+    for (const id of ids) {
+      const r = await Conc.automatica(id);
+      if (!/^No había/.test(r)) t.push(ids.length > 1 ? `${cuentas.find(x => x.c.id === id)?.c.nombre}: ${r}` : r);
+    }
+    await cargar(); msg(t.join(' ') || 'No había nada nuevo para conciliar.', 'ok', '#msgG');
+  } catch (e) { msg(e.message, 'mal', '#msgG'); }
+  finally { fin(); $('#autoG').disabled = false; }
 };
 cargar().catch(e => msg(e.message, 'mal', '#msgE'));
 </script>

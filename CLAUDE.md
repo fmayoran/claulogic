@@ -994,6 +994,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   `?lado=` y el resumen del procesador trae `lineas_ingresos` y `lineas_egresos`. El paso 4 de Ingresos cuenta y muestra sólo los
   ingresos; **`egresos.html`** (Tesorería, "Proceso de egresos") muestra, cuenta por cuenta (bancos con extracto), los egresos sin
   resolver, con "Aplicar las reglas"; ahí van a ir las órdenes de pago a proveedores. Conciliación sigue mostrando todo.
+  **"Conciliar de nuevo"** (Fer, 12/12/2026; antes "Aplicar las reglas", sólo en Otras acciones): también arriba de la grilla; corre la automática de la cuenta elegida o de todas las que tienen egresos pendientes, así un pago cargado por otro lado (pago rápido, orden de pago) se parea con su línea.
   **Se llama "Conciliación de egresos"** (Fer, 29/11/2026; antes "Proceso de egresos"): arriba sólo las cuentas y las dos vistas, **Para
   registrar** (la grilla) y **Otras acciones** (el "Por cuenta" de antes); toda la explicación va en el "?" del título.
   **Marcar, revisar y registrar** (pedido de Fer, 29/11/2026: registró una línea por error con un toque): cada fila tiene "Marcar" en vez de

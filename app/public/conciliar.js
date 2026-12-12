@@ -184,6 +184,7 @@ const Conc = (() => {
     if (d.acreditadas || costos) p.push(`Se conciliaron ${d.acreditadas} cobro(s) por ${pesos(d.acreditado)}` + (costos ? ` y ${pesos(deCentavos(costos))} de cargos e impuestos` : '') + '.');
     if (d.lotes_liquidados) p.push(`${d.lotes_liquidados} lote(s) nuevos esperando el depósito.`);
     if (d.lotes_confirmados) p.push(`${d.lotes_confirmados} lote(s) confirmados con el extracto.`);
+    if (d.egresos_registrados) p.push(`${d.egresos_registrados} línea(s) conciliadas con pagos o movimientos ya registrados.`);
     if (d.reglas) p.push(`${d.reglas} línea(s) clasificadas por las reglas.`);
     return p.length || d.compensadas ? p.join(' ') : 'No había nada nuevo para conciliar.';
   }
