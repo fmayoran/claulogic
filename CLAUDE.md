@@ -76,7 +76,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   el pago rápido y el asistente de abastecimiento ofrecían sólo las cuentas de la sociedad del comprobante y las del grupo. **Desde el
   30/11/2026 (Fer) se paga desde cualquier cuenta con saldo, de cualquier sociedad** (migración 20261187 sacó el trigger
   `orden_pago_valor_sociedad`; la orden de pago sigue siendo de la sociedad de sus comprobantes y no se lleva deuda entre sociedades):
-  `cuentasParaPagar` lista bancos y cajas con saldo, primero los de la sociedad y el grupo, con la sociedad entre paréntesis, sin el
+  `cuentasParaPagar` lista bancos con saldo y las cajas aunque estén en cero o en negativo (Fer, 12/12/2026: la caja mayor queda negativa hasta el arqueo), primero los de la sociedad y el grupo, con la sociedad entre paréntesis, sin el
   efectivo de los locales.
 
 ### Las cuatro decisiones del modelo (no las deshagas sin entender por qué están)
