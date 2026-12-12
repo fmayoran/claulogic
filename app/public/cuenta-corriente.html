@@ -95,7 +95,8 @@ async function detalle(id) {
   filas($('#dPend'), pendientes, c => el('tr', {},
     el('td', {}, el('a', { href: 'comprobantes.html#' + c.comprobante_id, textContent: c.nro })), td(c.sociedad), td(fecha(c.fecha)),
     el('td', {}, fecha(c.vencimiento), ' ', tagDias(c.dias)), td(pesos(c.pendiente), 'num')), 'No hay nada pendiente.', 5);
-  filas($('#dMovs'), movimientos, m => el('tr', { className: m.tipo === 'anulacion' ? 'anulacion' : '' },
+  // Del más nuevo al más viejo (Fer, 12/12/2026), como en la ficha del proveedor; el saldo de cada renglón es el acumulado hasta él.
+  filas($('#dMovs'), [...movimientos].reverse(), m => el('tr', { className: m.tipo === 'anulacion' ? 'anulacion' : '' },
     td(fecha(m.fecha)), el('td', { className: 'wrap' }, m.comprobante_id ? el('a', { href: 'comprobantes.html#' + m.comprobante_id, textContent: m.detalle }) : m.detalle),
     td(m.sociedad), td(signoCero(m.debe) ? '' : pesos(m.debe), 'num'), td(signoCero(m.haber) ? '' : pesos(m.haber), 'num'),
     td(pesos(m.saldo), 'num'), td(m.registrado_por)), 'Sin movimientos.', 7);
