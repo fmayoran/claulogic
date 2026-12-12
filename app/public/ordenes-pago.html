@@ -106,7 +106,8 @@ let ordenes = [], proveedores = [], cuentas = [], cartera = [], sociedades = [],
 const llenarSociedad = valor => opciones(f.sociedad_id, sociedades.filter(s => s.activa || s.id === valor).map(s => [s.id, s.nombre]), valor, 'Elegir…');
 // Las cuentas desde las que paga la orden: las de su sociedad y las del grupo.
 // Cualquier cuenta con saldo, de cualquier sociedad (Fer, 30/11/2026); sin el efectivo de los locales.
-const deLaOrden = c => !c.punto_venta && centavos(c.saldo || '0') > 0n;
+// Las cajas, aunque estén en cero o en negativo (Fer, 12/12/2026: el efectivo de la caja mayor no se lleva al día hasta el arqueo).
+const deLaOrden = c => !c.punto_venta && (c.tipo === 'caja' || centavos(c.saldo || '0') > 0n);
 const f = $('#f');
 const vista = id => { $('#vEditar').hidden = id !== 'editar'; $('#vVer').hidden = id !== 'ver'; };
 const pesosC = c => pesos(deCentavos(c));
