@@ -1589,7 +1589,10 @@ async function transferenciasPropias(cuenta) {
     `SELECT l.id, l.cuenta_id, cu.nombre AS cuenta, to_char(l.fecha, 'YYYY-MM-DD') AS fecha, l.importe::text, l.concepto FROM fin.extracto_linea l
        JOIN fin.cuenta cu ON cu.id = l.cuenta_id JOIN fin.cuenta yo ON yo.id = $1::uuid
       WHERE l.cuenta_id <> $1::uuid AND l.compensa_a IS NULL AND l.descartada IS NULL
-        AND (cu.sociedad_id IS NULL OR yo.sociedad_id IS NULL OR cu.sociedad_id = yo.sociedad_id)
+        AND (cu.sociedad_id IS NULL OR yo.sociedad_id IS NULL OR cu.sociedad_id = yo.sociedad_id
+             -- Entre sociedades, si la salida trae como destino el CBU de esta cuenta (12/12/2026: SORELLE pasó $1.000.000 de Mercado
+             -- Pago a BRUBANK y en BRUBANK quedaba como ingreso sin identificar: la entrada no trae CBU de origen).
+             OR (yo.cbu IS NOT NULL AND l.cuenta_destino = yo.cbu))
         AND l.importe = ANY($2::numeric[]) AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)`,
     [cuenta, lineas.map(l => opuesto(l.importe))]);
   const { rows: [apartado] } = await pool.query(
