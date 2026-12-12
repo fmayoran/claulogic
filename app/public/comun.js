@@ -668,12 +668,13 @@ async function pagoRapido({ proveedor_id, comprobante_id, pendiente, nro, alPaga
   const dlg = el('dialog', {}, el('h2', { textContent: 'Pagar ' + nro }),
     el('p', { className: 'ayuda', style: 'margin:0 0 12px', textContent: `Pendiente: ${pesos(pendiente)}. Se registra como orden de pago, con transferencia o efectivo.` }),
     f);
-  // Al pagar por transferencia, los datos del proveedor para copiar al home banking (o dónde cargarlos si faltan).
+  // Los datos del proveedor para copiar al home banking, siempre a la vista (Fer, 12/12/2026: con una caja elegida por defecto no
+  // aparecían); si faltan, dónde cargarlos, sólo al pagar desde un banco.
   const tr = el('div', {});
   const pintarTr = () => {
     const c = usables.find(x => x.id === cuenta.value);
     const d = datosTransferencia(prov);
-    tr.replaceChildren(...(!c || c.tipo === 'caja' ? [] : d ? [d] : [el('p', { className: 'ayuda', style: 'margin:0 0 12px' },
+    tr.replaceChildren(...(d ? [d] : !c || c.tipo === 'caja' ? [] : [el('p', { className: 'ayuda', style: 'margin:0 0 12px' },
       'El proveedor no tiene CBU ni alias cargados. ', el('a', { href: 'proveedores.html', textContent: 'Cargalos en Proveedores' }), '.')]));
   };
   cuenta.addEventListener('change', pintarTr);

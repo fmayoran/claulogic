@@ -320,7 +320,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   compras y retenciones practicadas del mes (por defecto el anterior), uno por sociedad; salieron de Facturas y Órdenes de pago.
 - **Datos para transferir** (pedido de Fer, 17/11/2026; migración 20261154): el proveedor tiene banco, titular de la cuenta, **CBU o CVU**
   (22 dígitos, sin espacios; la base controla los dos verificadores con `fin.cbu_valido`, el mismo cálculo para CVU) y **alias** (6 a 20
-  letras, números, punto o guion). Se cargan en Proveedores ("Para transferir"); en su panel y en el **pago rápido** (al elegir un banco)
+  letras, números, punto o guion). Se cargan en Proveedores ("Para transferir"); en su panel y en el **pago rápido** (siempre, también si arranca en una caja; Fer, 12/12/2026)
   se muestran con "Copiar" (`datosTransferencia` en `comun.js`, `dl.datos-tr`). El CBU cargado entra en `fin.proveedor_cbu` y **manda**
   sobre el deducido de los pagos, así la grilla de egresos reconoce al proveedor desde la primera transferencia.
 - **Cuentas por pagar** (pedido de Fer, 18/11/2026; `cuentas-pagar.html`, primera de Compras, sólo finanzas; `GET /fin/cuentas-por-pagar?sociedad=`; el proveedor con su razón social debajo si es distinta, Fer, 09/12/2026):
