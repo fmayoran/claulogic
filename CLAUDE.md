@@ -839,7 +839,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   guarda: se deduce** (`fin.proveedor_cbu`) de las transferencias ya conciliadas con un egreso que paga un comprobante (`fin.pago_previo`);
   manda el pago más reciente. La grilla de egresos lo propone como proveedor. Si el CBU es de una cuenta nuestra (`fin.cuenta.cbu`), la
   línea se propone como **transferencia entre cuentas propias aunque sea entre sociedades** (el CBU lo confirma; SORELLE pasó $2.500.000
-  a BRUBANK de CORTAFUEGO el 13/11) y la grilla la registra con "Registrar transferencia" (también las que se proponen por importe).
+  a BRUBANK de CORTAFUEGO el 13/11) y la grilla la registra con "Registrar transferencia" (también las que se proponen por importe). Desde la cuenta que recibe (que no trae CBU de origen), la entrada se propone igual con la salida que trae su CBU (12/12/2026).
   **Pareo manual y cobros que no llegan** (pedido de Fer, 08/11/2026; migración 20261133). En la cuenta de un procesador, cada ingreso
   sin identificar tiene "Es el cobro de una venta…": se elige el cobro pendiente (los más parecidos en importe primero) y, si no
   coincide, con motivo y sin el tope del 10% de las sugerencias (`/fin/conciliacion/acreditar` con `manual`). Al final de la lista van los cobros pendientes
