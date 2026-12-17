@@ -2011,15 +2011,30 @@ r.get('/pos/cierre', h(async (req, res) => {
              FROM pos.ticket_pago p JOIN pos.ticket t ON t.id = p.ticket_id JOIN pos.medio m ON m.id = p.medio_id
              JOIN pos.importacion im ON im.id = t.importacion_id AND im.estado = 'recibida'
             WHERE t.integracion_id = $1 AND t.estado = 'cerrado' AND NOT p.anulado AND t.dia >= current_date - $2::int
-            GROUP BY t.dia)
+            GROUP BY t.dia),
+         -- Plata de la caja que no viene de una venta del punto de venta pero hay que rendir (pedido de Fer, 17/12/2026: los $850.000 de
+         -- Sorelle que quedaron en la caja de Cortafuego en el evento del 16/12 caían en el 21/11 y el 22/11): un traspaso desde (o hacia)
+         -- la caja de otro punto de venta y un sobrante de caja cuentan en el día de su fecha. Lo que no es eso (rendiciones, gastos,
+         -- faltantes, acreditaciones de ventas cargadas como efectivo) sigue cubriendo lo más viejo.
+         tr AS (
+           SELECT m.fecha AS dia, SUM(m.entrada - m.salida) AS traspasos
+             FROM fin.movimiento_tes m
+            WHERE m.cuenta_id = $3 AND m.fecha >= current_date - $2::int AND m.anula_a IS NULL
+              AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id)
+              AND ((m.tipo = 'ingreso' AND m.ticket_pago_id IS NULL AND m.concepto LIKE 'Sobrante de caja%')
+                OR (m.tipo = 'transferencia' AND m.transferencia_id IS NOT NULL AND EXISTS (
+                      SELECT 1 FROM fin.movimiento_tes o JOIN pos.integracion oi ON oi.cuenta_efectivo_id = o.cuenta_id
+                       WHERE o.transferencia_id = m.transferencia_id AND o.cuenta_id <> $3)))
+            GROUP BY m.fecha)
          SELECT to_char(d.dia, 'YYYY-MM-DD') AS dia, j.ventas, j.anuladas, j.vendido::text, j.cobrado::text, j.por_cobrar::text, j.pagos_pendientes,
                 j.pagos_sin_asignar, j.pagos_procesados, COALESCE(sd.abiertas, j.abiertas, 0) AS abiertas, sd.abiertas_detalle, sd.dia IS NOT NULL AS sincronizado,
-                COALESCE(pg.efectivo, 0)::text AS efectivo, COALESCE(pg.electronico, 0)::text AS electronico,
+                COALESCE(pg.efectivo, 0)::text AS efectivo, COALESCE(tr.traspasos, 0)::text AS efectivo_traspasos, COALESCE(pg.electronico, 0)::text AS electronico,
                 COALESCE(pg.acreditado, 0)::text AS acreditado, COALESCE(pg.liquidado, 0)::text AS liquidado, ${PEYA_SIN_PEDIDO_SQL} AS peya_sin_pedido
            FROM d LEFT JOIN pos.jornada j ON j.integracion_id = $1 AND j.dia = d.dia
            JOIN pos.integracion ji ON ji.id = $1
            LEFT JOIN pos.sincronizacion_dia sd ON sd.integracion_id = $1 AND sd.dia = d.dia
            LEFT JOIN pg ON pg.dia = d.dia
+           LEFT JOIN tr ON tr.dia = d.dia
           ORDER BY d.dia DESC`, [i.id, n, i.cuenta_efectivo_id]),
       // Lo electrónico ya procesado que no llegó: por procesador, lo más viejo primero.
       pool.query(
@@ -2051,7 +2066,7 @@ r.get('/pos/cierre', h(async (req, res) => {
     const aplicado = new Map(aplic.map(a => [a.dia, centavos(a.importe)]));
     let falta = centavos(i.efectivo_a_rendir);
     for (const d of dias) {
-      const e0 = centavos(d.efectivo) - (aplicado.get(d.dia) || 0n), e = e0 > 0n ? e0 : 0n;
+      const e0 = centavos(d.efectivo) + centavos(d.efectivo_traspasos) - (aplicado.get(d.dia) || 0n), e = e0 > 0n ? e0 : 0n;
       d.efectivo_pendiente = deCentavos(falta <= 0n || e === 0n ? 0n : falta >= e ? e : falta);
       falta -= e;
     }
