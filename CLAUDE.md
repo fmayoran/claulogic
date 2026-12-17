@@ -1049,7 +1049,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   "Elegir el rango") y el archivo como alternativa. Si el portal cambia, el error lo dice y el extracto sigue por archivo.
   **No se trae sin las ventas**: cada punto de venta que cobra con el procesador tiene que tener traído hasta el último día del rango;
   a mano lo rechaza diciendo hasta dónde llega cada uno, la automática no corre. **Tramos de 31 días**: con un rango más largo
-  el portal devuelve el CSV vacío sin error, así que se trae en tramos (un extracto cada uno) y se concilia al final. Pasó el 03/11/2026: la automática trajo
+  el portal devuelve el CSV vacío sin error, así que se trae en tramos (un extracto cada uno) y se concilia al final. **Esperas**: cada pedido al portal corta a los 30 s (`ESPERA_MS`), salvo la búsqueda por fechas (extracto y operaciones) y la descarga del CSV, que esperan 2 minutos (`ESPERA_BUSQUEDA_MS`; 17/12/2026: el 16/12 la 210973 tuvo 424 líneas, la búsqueda pasó los 30 s y la automática y la manual fallaron con "no respondió a tiempo"). Pasó el 03/11/2026: la automática trajo
   noviembre con las ventas sólo hasta octubre, asentó una apertura al 31/10 y pareó cobros con ventas de otros días (se deshizo y se
   volvió a traer del 01/10). La apertura de un extracto no cuenta lo anulado: una cuenta a la que se le deshizo todo vuelve a empezar.
 - **Nombres de las cuentas de Pago24** (Fer, 02/12/2026): la del portal 210973 es **PAGO 24 BLUE** (antes "PAGO 24 - 210973"), con
