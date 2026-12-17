@@ -12,6 +12,11 @@
 // Etapa 1 (esta): entrar y contar qué se ve después ("Probar conexión"), sin guardar nada. El recorrido hasta la
 // pestaña, la búsqueda por fechas y el paginado se arman con lo que devuelva esta prueba desde el servidor.
 const ESPERA_MS = 30000;
+// La búsqueda por fechas (extracto y operaciones) y la descarga del CSV tardan según el movimiento del día: el 16/12/2026
+// la cuenta 210973 tuvo 424 líneas y la búsqueda pasó los 30 s (el día anterior, 12 líneas, 7 s en total), así que la
+// corrida automática y la manual fallaron con "no respondió a tiempo". Sólo esos pasos esperan más: el resto sigue en
+// 30 s, para que un portal caído se note igual de rápido.
+const ESPERA_BUSQUEDA_MS = 120000;
 class ErrorPago24 extends Error {}
 
 // Lo mínimo de HTML que hace falta: atributos de una etiqueta y texto visible, sin dependencias.
@@ -25,10 +30,10 @@ const sinAcentos = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
 // Una sesión del portal: las cookies (SERVERID) y la última página, de donde sale la próxima `_k`.
 class Sesion {
   constructor(base) { this.base = base; this.cookies = new Map(); }
-  async pedir(url, { method = 'GET', cuerpo, ajax } = {}) {
+  async pedir(url, { method = 'GET', cuerpo, ajax, espera = ESPERA_MS } = {}) {
     let r;
     try {
-      r = await fetch(new URL(url, this.base), { method, redirect: 'manual', signal: AbortSignal.timeout(ESPERA_MS), headers: {
+      r = await fetch(new URL(url, this.base), { method, redirect: 'manual', signal: AbortSignal.timeout(espera), headers: {
         Accept: '*/*', 'User-Agent': 'Mozilla/5.0 (ClauLogic)',
         ...(this.cookies.size ? { Cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ') } : {}),
         ...(cuerpo ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
@@ -174,7 +179,7 @@ async function extracto(cred, desde, hasta) {
     : 'El usuario de Pago24 no tiene ninguna cuenta de punto de venta.');
   await s.pedir(`/tr4?_s=${ses.s}&_k=${ses.k}&${elegir[1]}&${elegir[2]}=${encodeURIComponent(cuenta.id)}`, { ajax: 'XMLHttpRequest' });
   const cuerpo = new URLSearchParams({ [f.desde]: dmy(desde), [f.oculto]: '', [f.hasta]: dmy(hasta), [f.dist]: '', [f.producto]: '1', [boton]: '' });
-  const res = await s.pedir(`/tr4?_s=${ses.s}&_k=${ses.k}`, { method: 'POST', cuerpo: cuerpo.toString(), ajax: 'Ajaxifier' });
+  const res = await s.pedir(`/tr4?_s=${ses.s}&_k=${ses.k}`, { method: 'POST', cuerpo: cuerpo.toString(), ajax: 'Ajaxifier', espera: ESPERA_BUSQUEDA_MS });
   const hExp = (res.match(/href="([^"]*)"[^>]*>(?:\s*<i[^>]*><\/i>)?\s*Exportar a Excel/i) || [])[1];
   if (!hExp) {
     const aviso = textoVisible(res).match(/[^.]*(no se encontr|sin datos|inv[aá]lid|error)[^.]*\.?/i);
@@ -183,7 +188,7 @@ async function extracto(cred, desde, hasta) {
   // La descarga es un archivo común (no Ajaxifier), en ISO-8859-1.
   let r;
   try {
-    r = await fetch(new URL(entidades(hExp), s.base), { signal: AbortSignal.timeout(ESPERA_MS),
+    r = await fetch(new URL(entidades(hExp), s.base), { signal: AbortSignal.timeout(ESPERA_BUSQUEDA_MS),
       headers: { Accept: '*/*', 'User-Agent': 'Mozilla/5.0 (ClauLogic)', Cookie: [...s.cookies].map(([k, v]) => `${k}=${v}`).join('; ') } });
   } catch { throw new ErrorPago24('No se pudo bajar el reporte de Pago24.'); }
   if (!r.ok) throw new ErrorPago24(`Pago24 respondió ${r.status} al bajar el reporte.`);
@@ -320,7 +325,7 @@ async function operaciones(cred, desde, hasta, conocidas = new Set()) {
       cuentaElegida = true;
     }
     const campos = new Map(camposForm(tab)); campos.set(fd, dmy(d)); campos.set(fh, dmy(h));
-    pagina = await s.pedir(`/tr4?_s=${ses.s}&_k=${ses.k}`, { method: 'POST', cuerpo: new URLSearchParams([...campos, [boton, 'Buscar']]).toString(), ajax: 'Ajaxifier' });
+    pagina = await s.pedir(`/tr4?_s=${ses.s}&_k=${ses.k}`, { method: 'POST', cuerpo: new URLSearchParams([...campos, [boton, 'Buscar']]).toString(), ajax: 'Ajaxifier', espera: ESPERA_BUSQUEDA_MS });
     const r = filasVentas(pagina);
     if (!r) throw cambio('el resultado de la consulta de ventas');
     return r;
