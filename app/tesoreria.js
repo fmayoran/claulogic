@@ -541,7 +541,7 @@ r.get('/fin/cuentas/:id/movimientos', h(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT * FROM (
        SELECT m.id, m.fecha, m.ocurrido_en, m.tipo, m.entrada::text, m.salida::text, m.concepto, m.orden_pago_id,
-              m.cheque_id, m.transferencia_id, m.anula_a, m.registrado_por,
+              m.cheque_id, m.transferencia_id, m.anula_a, m.registrado_por, COALESCE((SELECT u.nombre FROM org.usuario u WHERE u.usuario = m.registrado_por), m.registrado_por) AS registrado_por_nombre,
               -- Un movimiento anulado y su anulación suman cero y no cuentan en el saldo de cada renglón, aunque la anulación
               -- tenga otra fecha (pedido de Fer, 28/11/2026: el lote del 16/10 de SANTANDER, anulado el 28/11, desacomodaba
               -- el saldo de todo octubre y noviembre). El saldo final es el mismo.
@@ -765,6 +765,9 @@ r.post('/fin/cheques/:id/debitar', h(async (req, res) => {
 r.get('/fin/ordenes-pago', h(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT o.id, o.numero, o.fecha, o.estado, o.proveedor_id, pv.nombre AS proveedor, o.sociedad_id, so.nombre AS sociedad,
+            -- Quién y cuándo (pedido de Fer, 18/12/2026): el nombre del usuario, no su login.
+            COALESCE((SELECT u.nombre FROM org.usuario u WHERE u.usuario = o.creado_por), o.creado_por) AS creado_por_nombre, o.creado_en, COALESCE((SELECT u.nombre FROM org.usuario u WHERE u.usuario = o.registrado_por), o.registrado_por) AS registrado_por_nombre, o.registrado_en,
+            COALESCE((SELECT u.nombre FROM org.usuario u WHERE u.usuario = o.anulado_por), o.anulado_por) AS anulado_por_nombre, o.anulado_en,
             COALESCE(o.total_valores + o.total_retenciones,
                      (SELECT SUM(importe) FROM fin.orden_pago_valor v WHERE v.orden_pago_id = o.id), 0)::text AS total,
             -- Desde dónde salió y qué pagó (Fer, 01/12/2026: en la ficha del proveedor no se veía el detalle del pago).
@@ -801,7 +804,8 @@ r.get('/fin/pendientes', h(async (req, res) => {
 r.get('/fin/ordenes-pago/:id', h(async (req, res) => {
   const { rows: [o] } = await pool.query(
     `SELECT o.*, o.total_valores::text, o.total_retenciones::text, o.total_aplicado::text, o.a_cuenta::text,
-            pv.nombre AS proveedor, pv.cuit, so.nombre AS sociedad
+            pv.nombre AS proveedor, pv.cuit, so.nombre AS sociedad,
+            COALESCE((SELECT u.nombre FROM org.usuario u WHERE u.usuario = o.creado_por), o.creado_por) AS creado_por_nombre, COALESCE((SELECT u.nombre FROM org.usuario u WHERE u.usuario = o.registrado_por), o.registrado_por) AS registrado_por_nombre, COALESCE((SELECT u.nombre FROM org.usuario u WHERE u.usuario = o.anulado_por), o.anulado_por) AS anulado_por_nombre
        FROM fin.orden_pago o JOIN logic.proveedor pv ON pv.id = o.proveedor_id JOIN org.sociedad so ON so.id = o.sociedad_id
       WHERE o.id = $1::uuid`, [req.params.id]);
   if (!o) throw new ErrorUsuario('No existe esa orden de pago.', 404);
@@ -815,7 +819,8 @@ r.get('/fin/ordenes-pago/:id', h(async (req, res) => {
                        ch.fecha_pago AS cheque_pago, ch.estado AS cheque_estado
                   FROM fin.orden_pago_valor v LEFT JOIN fin.cuenta cu ON cu.id = v.cuenta_id LEFT JOIN fin.cheque ch ON ch.id = v.cheque_id
                  WHERE v.orden_pago_id = $1`, [o.id]),
-    pool.query(`SELECT m.id, m.ocurrido_en, cu.nombre AS cuenta, m.tipo, m.entrada::text, m.salida::text, m.concepto
+    pool.query(`SELECT m.id, m.fecha, m.ocurrido_en, cu.nombre AS cuenta, m.tipo, m.entrada::text, m.salida::text, m.concepto,
+                       COALESCE((SELECT u.nombre FROM org.usuario u WHERE u.usuario = m.registrado_por), m.registrado_por) AS registrado_por_nombre
                   FROM fin.movimiento_tes m JOIN fin.cuenta cu ON cu.id = m.cuenta_id WHERE m.orden_pago_id = $1 ORDER BY m.id`, [o.id]),
   ]);
   res.json({ ok: true, orden: { ...o, nro: nroOP(o.numero), aplicaciones: ap.rows.map(a => ({ ...a, nro: nroComp(a) })),

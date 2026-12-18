@@ -139,6 +139,7 @@
   .kpi.alarma-k{border:1px solid var(--mal);background:var(--mal-bg);} .kpi.alarma-k .va{color:var(--mal);}
   .cerrar-x{all:unset;position:absolute;top:14px;right:16px;font-size:1.6rem;line-height:1;cursor:pointer;color:var(--mut);padding:4px 8px;border-radius:8px;}
   .cerrar-x:hover{background:var(--sel);color:var(--fg);}
+  #cMovs td.por{white-space:nowrap;} #cMovs td.por .det{color:var(--mut);font-size:.8rem;}
 </style>
 </head>
 <body>
@@ -299,7 +300,7 @@
     </div>
     <div id="cCuadre" hidden></div>
     <div class="tabla-wrap"><table class="datos">
-      <thead><tr><th>Fecha</th><th>Movimiento</th><th class="num">Entrada</th><th class="num">Salida</th><th class="num">Saldo</th><th>Por</th><th></th></tr></thead>
+      <thead><tr><th>Fecha</th><th>Movimiento</th><th class="num">Entrada</th><th class="num">Salida</th><th class="num">Saldo</th><th>Cargado</th><th></th></tr></thead>
       <tbody id="cMovs"></tbody></table></div>
     <div id="cPend" hidden></div>
   </section>
@@ -1240,12 +1241,15 @@ async function verCuenta(id, ver) {
       m.conciliado ? el('span', { className: 'tag ok', textContent: 'conciliado' }) : '',
       m.orden_pago_id ? el('a', { href: 'ordenes-pago.html#' + m.orden_pago_id, textContent: ' ver orden' }) : ''),
     td(cero(m.entrada) ? '' : pesos(m.entrada), 'num'), td(cero(m.salida) ? '' : pesos(m.salida), 'num'),
-    td(par ? '' : pesos(m.saldo), 'num'), td(m.registrado_por),
+    td(par ? '' : pesos(m.saldo), 'num'),
+    // Quién y cuándo lo cargó (pedido de Fer, 18/12/2026).
+    el('td', { className: 'por' }, quien(m.registrado_por_nombre), el('div', { className: 'det', textContent: fechaHora(m.ocurrido_en) })),
     el('td', {}, ['ingreso', 'egreso', 'transferencia'].includes(m.tipo) && !m.anulado && !m.conciliado ?
       el('button', { className: 'chico', textContent: 'Anular', onclick: () => anular(m) }) : '')); }, 'Sin movimientos en el período.', 7);
 }
 // El concepto de los cargos asentados por la conciliación empieza con el nombre de la cuenta ("MERCADO PAGO SORE · Comisión…"):
 // en la vista de esa cuenta sobra (pedido de Fer, 28/11/2026: la pantalla "se veía rara").
+const quien = n => !n ? '—' : n === 'sistema' ? 'automático' : n;
 const sinCuenta = t => actual && t.startsWith(actual.nombre + ' · ') ? t.slice(actual.nombre.length + 3) : t;
 // El saldo contra el del último extracto y qué explica la diferencia (pedido de Fer, 28/11/2026: "no me cierra el saldo").
 async function pintarCuadre(c) {

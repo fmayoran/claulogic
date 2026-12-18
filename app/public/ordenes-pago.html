@@ -18,6 +18,7 @@
     body{padding:0!important;background:#fff;color:#000;} .grid{display:block;} .grid > main{max-width:none;padding:0;}
     .tabla-wrap{border:0;overflow:visible;} .firmas{display:grid;}
   }
+  .hist{list-style:none;padding:0;margin:0 0 12px;font-size:.9rem;} .hist li{margin:2px 0;} .item .m.quien{font-size:.78rem;opacity:.85;}
 </style>
 </head>
 <body>
@@ -88,6 +89,10 @@
       <h3>Valores</h3>
       <div class="tabla-wrap"><table class="datos"><thead><tr><th>Medio</th><th>Detalle</th><th class="num">Importe</th></tr></thead><tbody id="vVal"></tbody></table></div>
       <div class="resumen" id="vResumen"></div>
+      <div id="vMovWrap" hidden><h3>Movimientos de tesorería</h3>
+        <div class="tabla-wrap"><table class="datos"><thead><tr><th>Fecha</th><th>Cuenta</th><th>Concepto</th><th class="num">Importe</th><th>Cargado</th></tr></thead><tbody id="vMov"></tbody></table></div></div>
+      <h3>Historial</h3>
+      <ul class="hist" id="vHist"></ul>
       <div class="firmas"><div>Autorizó</div><div>Recibí conforme (firma, aclaración y DNI)</div></div>
       <div class="acciones">
         <button type="button" onclick="print()">Imprimir</button>
@@ -111,6 +116,7 @@ const deLaOrden = c => !c.punto_venta && (c.tipo === 'caja' || centavos(c.saldo 
 const f = $('#f');
 const vista = id => { $('#vEditar').hidden = id !== 'editar'; $('#vVer').hidden = id !== 'ver'; };
 const pesosC = c => pesos(deCentavos(c));
+const quienEs = n => !n ? '—' : n === 'sistema' ? 'el sistema' : n;
 
 async function cargarLista() {
   const p = new URLSearchParams(); if ($('#fest').value) p.set('estado', $('#fest').value); if ($('#fsoc').value) p.set('sociedad', $('#fsoc').value);
@@ -119,7 +125,11 @@ async function cargarLista() {
   $('#lista').replaceChildren(...ordenes.map(o => {
     const b = el('button', { type: 'button', className: 'item' + (o.id === actual ? ' sel' : '') + (o.estado === 'anulada' ? ' inactivo' : '') },
       el('div', { className: 'n' }, `${o.nro} · ${o.proveedor}`, ' ', o.estado === 'borrador' ? el('span', { className: 'tag aviso', textContent: 'borrador' }) : ''),
-      el('div', { className: 'm', textContent: [fecha(o.fecha), pesos(o.total), $('#fsoc').value ? null : o.sociedad].filter(Boolean).join(' · ') }));
+      el('div', { className: 'm', textContent: [fecha(o.fecha), pesos(o.total), $('#fsoc').value ? null : o.sociedad].filter(Boolean).join(' · ') }),
+      // Quién la hizo y cuándo (pedido de Fer, 18/12/2026): el último paso.
+      el('div', { className: 'm quien', textContent: o.anulado_en ? `anulada por ${quienEs(o.anulado_por_nombre)} el ${fechaHora(o.anulado_en)}`
+        : o.registrado_en ? `registrada por ${quienEs(o.registrado_por_nombre)} el ${fechaHora(o.registrado_en)}`
+        : `creada por ${quienEs(o.creado_por_nombre)} el ${fechaHora(o.creado_en)}` }));
     b.onclick = () => abrir(o.id);
     return b;
   }));
@@ -256,8 +266,17 @@ function ver() {
   const o = orden;
   $('#vTitulo').textContent = `Orden de pago ${o.nro}`;
   $('#vSub').textContent = [o.sociedad, o.proveedor, o.cuit ? 'CUIT ' + o.cuit : null, 'fecha ' + fecha(o.fecha),
-    o.estado === 'registrada' ? `registrada por ${o.registrado_por || '—'} el ${fechaHora(o.registrado_en)}` : null,
-    o.estado === 'anulada' ? `ANULADA por ${o.anulado_por || '—'}: ${o.motivo_anulacion}` : null, o.notas].filter(Boolean).join(' · ');
+    o.estado === 'anulada' ? 'ANULADA' : null, o.notas].filter(Boolean).join(' · ');
+  // Quién hizo cada paso y cuándo (pedido de Fer, 18/12/2026); va también en la impresión.
+  $('#vHist').replaceChildren(...[
+    ['Creada', o.creado_por_nombre, o.creado_en],
+    o.registrado_en ? ['Registrada', o.registrado_por_nombre, o.registrado_en] : null,
+    o.anulado_en ? ['Anulada', o.anulado_por_nombre, o.anulado_en, o.motivo_anulacion] : null,
+  ].filter(Boolean).map(([que, quien, cuando, motivo]) => el('li', {}, el('b', { textContent: que }),
+    ` por ${quienEs(quien)} el ${fechaHora(cuando)}` + (motivo ? ` · motivo: ${motivo}` : ''))));
+  $('#vMovWrap').hidden = !(o.movimientos || []).length;
+  filas($('#vMov'), o.movimientos || [], m => el('tr', {}, td(fecha(m.fecha)), td(m.cuenta), td(m.concepto || m.tipo, 'wrap'),
+    td(Number(m.salida) ? '−' + pesos(m.salida) : pesos(m.entrada), 'num'), td(`${quienEs(m.registrado_por_nombre)} · ${fechaHora(m.ocurrido_en)}`)), '', 5);
   filas($('#vAp'), o.aplicaciones, a => el('tr', {}, td(a.nro), td(fecha(a.fecha)), td(pesos(a.total), 'num'),
     td((a.tipo === 'nota_credito' ? '-' : '') + pesos(a.importe), 'num')), 'Pago a cuenta, sin comprobantes aplicados.', 4);
   filas($('#vRet'), o.retenciones, r => el('tr', {}, td(IMP[r.impuesto]), td(r.jurisdiccion), td(r.regimen), td(r.certificado), td(pesos(r.importe), 'num')),
