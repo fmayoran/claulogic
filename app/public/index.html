@@ -35,6 +35,13 @@
   .ind-barra i{display:block;height:100%;border-radius:4px;background:var(--serie-1);}
   .ind-barra b{position:absolute;top:-4px;width:2px;height:16px;margin-left:-1px;border-radius:1px;background:var(--fg);}
   .ind-nota{font-size:.8rem;color:var(--mut);margin-top:6px;}
+  /* Alarmas plegadas (pedido de Fer, 18/12/2026: ocupaban toda la pantalla): un renglón con el resumen; se despliegan tocándolo. */
+  .alarmas-res{display:flex;align-items:center;gap:12px;width:100%;text-align:left;cursor:pointer;font:inherit;color:inherit;}
+  .alarmas-res > div{flex:1;min-width:0;} .alarmas-res p{margin:2px 0 0;}
+  .alarmas-res .et-flecha{width:9px;height:9px;flex:none;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);margin:0 6px 4px;transition:transform .15s;}
+  .alarmas-res[aria-expanded="true"] .et-flecha{transform:rotate(-135deg);margin-bottom:-2px;}
+  .alarmas-lista{margin:0 0 12px;}
+  .alarma.alarmas-res:hover{border-color:var(--mal);filter:brightness(1.03);} .alarma.alarmas-res.aviso:hover{border-color:var(--aviso);}
 </style>
 </head>
 <body>
@@ -421,7 +428,8 @@ let motivosPeya = { cancelado: [], reclamo: [] };
 async function alarmas() {
   const { pedidosya, motivos } = await api('pos/alertas');
   motivosPeya = motivos;
-  $('#alarmas').replaceChildren(...pedidosya.map(g => {
+  if (!pedidosya.length) { $('#alarmas').replaceChildren(); return; }
+  const tarjetas = pedidosya.map(g => {
     const d = new Date(g.dia + 'T12:00:00');
     return el('div', { className: 'alarma' + (g.nivel === 'mal' ? '' : ' aviso') },
       el('div', {}, el('b', { textContent: 'PedidosYa: ' + [
@@ -432,8 +440,23 @@ async function alarmas() {
       el('span', { className: 'alarma-acc' },
         el('button', { type: 'button', className: 'chico', textContent: 'Justificar', onclick: () => revisar(g) }),
         el('a', { href: `ventas.html?sede=${g.sede_id}`, textContent: 'Tablero' })));
-  }));
+  });
+  // Plegadas por defecto: el resumen dice cuántas son y de qué; al tocarlo aparece cada una con su Justificar.
+  const canc = pedidosya.reduce((t, g) => t + (g.cancelados || 0), 0), recl = pedidosya.reduce((t, g) => t + (g.reclamos || 0), 0);
+  const locales = [...new Set(pedidosya.map(g => g.sede))];
+  const lista = el('div', { className: 'alarmas-lista', hidden: !alarmasAbiertas }, ...tarjetas);
+  const res = el('button', { type: 'button', className: 'alarma alarmas-res' + (pedidosya.some(g => g.nivel === 'mal') ? '' : ' aviso'), ariaExpanded: String(alarmasAbiertas) },
+    el('div', {}, el('b', { textContent: `PedidosYa: ${pedidosya.length} alarma${pedidosya.length === 1 ? '' : 's'} para justificar` }),
+      el('p', { textContent: [canc ? `${canc} cancelado${canc === 1 ? '' : 's'}` : '', recl ? `${recl} con reclamo` : ''].filter(Boolean).join(' y ')
+        + ` · ${locales.join(', ')}` })),
+    el('span', { className: 'mut', textContent: alarmasAbiertas ? 'Ocultar' : 'Ver' }), el('span', { className: 'et-flecha', ariaHidden: 'true' }));
+  res.onclick = () => {
+    alarmasAbiertas = lista.hidden; lista.hidden = !alarmasAbiertas;
+    res.setAttribute('aria-expanded', String(alarmasAbiertas)); res.querySelector('.mut').textContent = alarmasAbiertas ? 'Ocultar' : 'Ver';
+  };
+  $('#alarmas').replaceChildren(res, lista);
 }
+let alarmasAbiertas = false;
 // Un motivo por pedido, de la lista (cancelado o reclamo); "Otro" pide el detalle. La alarma sale cuando todos lo tienen.
 function revisar(g) {
   const pend = g.pedidos.filter(x => !x.motivo);
