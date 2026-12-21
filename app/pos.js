@@ -2003,6 +2003,9 @@ r.get('/pos/cierre', h(async (req, res) => {
          pg AS (
            -- Un cobro electrónico que se resolvió como cobrado en efectivo cuenta como efectivo de su día; uno que no llega, como resuelto.
            SELECT t.dia, SUM(p.importe) FILTER (WHERE m.cuenta_id = $3 OR p.resuelto_como = 'efectivo') AS efectivo,
+                  -- Lo que ya entró a la cuenta de efectivo (con el día cobrado): el reparto del saldo por día va sólo con esto (Fer,
+                  -- 21/12/2026: el 20/12 sin cobrar se comía $1.336.500 del saldo y el 18/12 mostraba $702.000 en vez de $2.038.500).
+                  SUM(p.importe) FILTER (WHERE (m.cuenta_id = $3 OR p.resuelto_como = 'efectivo') AND p.cobro_id IS NOT NULL) AS efectivo_cobrado,
                   SUM(p.importe) FILTER (WHERE m.cuenta_id IS DISTINCT FROM $3 AND p.resuelto_como IS DISTINCT FROM 'efectivo') AS electronico,
                   SUM(p.importe) FILTER (WHERE m.cuenta_id IS DISTINCT FROM $3 AND (p.acreditado_linea_id IS NOT NULL OR p.resuelto_como = 'no_llega' OR (p.lote_id IS NOT NULL
                        AND EXISTS (SELECT 1 FROM fin.lote l JOIN fin.conciliacion k ON k.movimiento_id = l.movimiento_id WHERE l.id = p.lote_id)))) AS acreditado,
@@ -2028,7 +2031,7 @@ r.get('/pos/cierre', h(async (req, res) => {
             GROUP BY m.fecha)
          SELECT to_char(d.dia, 'YYYY-MM-DD') AS dia, j.ventas, j.anuladas, j.vendido::text, j.cobrado::text, j.por_cobrar::text, j.pagos_pendientes,
                 j.pagos_sin_asignar, j.pagos_procesados, COALESCE(sd.abiertas, j.abiertas, 0) AS abiertas, sd.abiertas_detalle, sd.dia IS NOT NULL AS sincronizado,
-                COALESCE(pg.efectivo, 0)::text AS efectivo, COALESCE(tr.traspasos, 0)::text AS efectivo_traspasos, COALESCE(pg.electronico, 0)::text AS electronico,
+                COALESCE(pg.efectivo, 0)::text AS efectivo, COALESCE(pg.efectivo_cobrado, 0)::text AS efectivo_cobrado, COALESCE(tr.traspasos, 0)::text AS efectivo_traspasos, COALESCE(pg.electronico, 0)::text AS electronico,
                 COALESCE(pg.acreditado, 0)::text AS acreditado, COALESCE(pg.liquidado, 0)::text AS liquidado, ${PEYA_SIN_PEDIDO_SQL} AS peya_sin_pedido
            FROM d LEFT JOIN pos.jornada j ON j.integracion_id = $1 AND j.dia = d.dia
            JOIN pos.integracion ji ON ji.id = $1
@@ -2066,7 +2069,7 @@ r.get('/pos/cierre', h(async (req, res) => {
     const aplicado = new Map(aplic.map(a => [a.dia, centavos(a.importe)]));
     let falta = centavos(i.efectivo_a_rendir);
     for (const d of dias) {
-      const e0 = centavos(d.efectivo) + centavos(d.efectivo_traspasos) - (aplicado.get(d.dia) || 0n), e = e0 > 0n ? e0 : 0n;
+      const e0 = centavos(d.efectivo_cobrado) + centavos(d.efectivo_traspasos) - (aplicado.get(d.dia) || 0n), e = e0 > 0n ? e0 : 0n;
       d.efectivo_pendiente = deCentavos(falta <= 0n || e === 0n ? 0n : falta >= e ? e : falta);
       falta -= e;
     }
