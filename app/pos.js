@@ -1053,6 +1053,9 @@ r.get('/pos/peya/pendientes', h(async (req, res) => {
     const [{ rows: pedidos }, { rows: ventas }] = await Promise.all([
       pool.query(
         `SELECT pp.id, pp.nro, to_char(pp.dia, 'YYYY-MM-DD') AS dia, pp.abierto_en, pp.total::text, pp.datos->>'tienda' AS tienda,
+                -- Vino sin liquidar (sin forma de pago ni ingreso): espera el archivo de nuevo (sinLiquidarPeya).
+                NOT EXISTS (SELECT 1 FROM jsonb_array_elements(pp.datos->'pagos') x
+                             WHERE x->>'codigo' <> 'Sin forma de pago' OR COALESCE((x->>'neto')::numeric, 0) <> 0) AS sin_liquidar,
                 (SELECT COALESCE(json_agg(json_build_object('id', v.id, 'nro', v.id_externo, 'abierto_en', v.abierto_en, 'total', v.total::text,
                                                             'pagos_peya', v.pagos_peya) ORDER BY abs(extract(epoch FROM v.abierto_en - pp.abierto_en))), '[]')
                    FROM (SELECT v.*, t.id_externo FROM (${VENTAS_PEYA_SQL.replace('$1', '$2')}) v JOIN pos.ticket t ON t.id = v.id) v
@@ -2138,7 +2141,7 @@ r.get('/pos/cierre', h(async (req, res) => {
     porDia('mal', 'diferencia', d => d.ventas && !d.pagos_sin_asignar && !d.peya_sin_pedido && d.pagos_pendientes && !cuadra(d), ds => `Lo cobrado no coincide con lo vendido${enDias(ds)}.`);
     porDia('aviso', 'abiertas', d => d.abiertas, ds => `${ds.reduce((a, d) => a + d.abiertas, 0)} venta(s) seguían abiertas: falta volver a traer ${ds.length === 1 ? 'el día' : 'esos días'}.`);
     porDia('aviso', 'listos', d => d.ventas && !d.pagos_sin_asignar && !d.peya_sin_pedido && d.pagos_pendientes && cuadra(d), ds => `Cobros listos para procesar${enDias(ds)}.`);
-    if (i.peya_pendientes) tareas.push({ tipo: 'peya', clase: 'peya_pendientes', nivel: 'mal',
+    if (i.peya_pendientes) tareas.push({ tipo: 'peya', clase: 'peya_pendientes', nivel: 'mal', n: i.peya_pendientes,
       texto: `${i.peya_pendientes} pedido(s) de PedidosYa no encontraron su venta en el sistema de venta del local.` });
     if (centavos(i.efectivo_a_rendir) > 0n) tareas.push({ tipo: 'efectivo', nivel: pendEf.length > 2 ? 'mal' : 'aviso', importe: i.efectivo_a_rendir,
       desde: pendEf.length ? pendEf.at(-1).dia : null,

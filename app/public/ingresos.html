@@ -292,7 +292,7 @@ function porCuenta(lista) {
   return [...m.values()];
 }
 function estadoPasos() {
-  const nVentas = puntos.reduce((s, p) => s + tareasVentas(p).length, 0);
+  const nVentas = puntos.reduce((s, p) => s + tareasVentas(p).reduce((a, t) => a + (t.tipo === 'importar' ? 1 : t.n || 1), 0), 0);
   const efectivo = puntos.reduce((s, p) => s + (centavos(p.efectivo_a_rendir) > 0n ? centavos(p.efectivo_a_rendir) : 0n), 0n);
   const cobradoEf = puntos.reduce((s, p) => s + p.dias.reduce((a, d) => a + centavos(d.efectivo || '0'), 0n), 0n);
   const conCuenta = procs.filter(x => x.resumen);
@@ -403,7 +403,7 @@ async function bloquePedidosYa(grupo) {
       : 'Ventas por archivo: el detalle de pedidos del portal.' }));
   // VENTAS DIARIAS: cuántos días faltan importar, en el título (pedido de Fer, 10/11/2026: antes recién se veía abajo).
   const faltan = grupo.map((p, i) => ({ p, dias: [...new Set(tss[i].filter(t => t.tipo === 'importar').flatMap(t => t.dias || []))].sort() }));
-  const nFaltan = new Set(faltan.flatMap(f => f.dias)).size, otras = tss.reduce((n, ts) => n + ts.filter(t => t.tipo !== 'importar').length, 0);
+  const nFaltan = new Set(faltan.flatMap(f => f.dias)).size, otras = tss.reduce((n, ts) => n + ts.filter(t => t.tipo !== 'importar').reduce((a, t) => a + (t.n || 1), 0), 0);
   const tramo = ds => ds.length === 1 ? `el ${corta(ds[0])}` : `del ${corta(ds[0])} al ${corta(ds[ds.length - 1])}`;
   const detVentas = faltan.filter(f => f.dias.length).map(f => (varios ? `${f.p.sede}: ` : '') + `${f.dias.length} día(s), ${tramo(f.dias)}`).join(' · ');
   const ventas = el('section', { className: 'sec-peya' }, el('div', { className: 'sec-peya-cab' }, el('h3', { textContent: 'VENTAS DIARIAS' }),
@@ -852,6 +852,13 @@ async function tareaVenta(p, t, { agrupado = false } = {}) {
     // Cada pedido con las ventas del sistema que pueden ser (sin pedido, del mismo día o el de al lado, las más cercanas en hora primero).
     const loc = (await pendientesPeya()).find(x => x.id === p.id);
     for (const pp of loc ? loc.pedidos : []) {
+      // Vino sin forma de pago ni ingreso (PedidosYa todavía no lo había liquidado): se resuelve volviendo a importar el archivo.
+      if (pp.sin_liquidar) {
+        caja.append(el('div', { className: 'renglon' }, el('b', { textContent: `Pedido ${pp.nro}` }),
+          el('span', { className: 'mut', textContent: `${fecha(pp.dia)} ${hora(pp.abierto_en)} · ${pesos(pp.total)}` }),
+          el('span', { className: 'tag aviso', textContent: `Vino sin liquidar: volvé a importar el archivo de PedidosYa del ${fecha(pp.dia)}` })));
+        continue;
+      }
       const s = el('select', { 'aria-label': 'Venta del sistema' }, el('option', { value: '', textContent: pp.candidatas.length ? 'Elegí la venta…' : 'No hay ventas sin pedido cerca' }),
         ...pp.candidatas.map(v => el('option', { value: v.id, textContent: `#${v.nro} · ${fecha(v.abierto_en.slice(0, 10))} ${hora(v.abierto_en)} · ${pesos(v.total)}`
           + (v.pagos_peya ? '' : ' · sin pago de PedidosYa') })));
