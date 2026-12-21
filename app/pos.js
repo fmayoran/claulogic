@@ -833,7 +833,8 @@ const VENTAS_PEYA_SQL = `
          (SELECT COUNT(*)::int FROM pos.ticket_pago p JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
             JOIN fin.procesador pr ON pr.id = mp.procesador_id WHERE p.ticket_id = t.id AND NOT p.anulado AND pr.marca = 'pedidosya') AS pagos_peya
     FROM pos.ticket t JOIN pos.importacion im ON im.id = t.importacion_id AND im.estado = 'recibida'
-   WHERE t.integracion_id = $1 AND t.estado = 'cerrado' AND t.pedido_peya IS NULL AND NOT t.peya_omitido AND t.tipo IN ('delivery', 'pedidosya')`;
+   WHERE t.integracion_id = $1 AND t.estado = 'cerrado' AND t.pedido_peya IS NULL AND t.tipo IN ('delivery', 'pedidosya')`;
+// Una venta que se cobró "sin pedido" (peya_omitido) sigue siendo candidata: si el pedido aparece después, se empareja (Fer, 21/12/2026).
 async function principalDe(c, peya) {
   const { rows: [p] } = await c.query(
     `SELECT i.*, s.nombre AS sede FROM pos.integracion i JOIN org.sede s ON s.id = i.sede_id
@@ -845,6 +846,10 @@ const descuentoPeya = p => (p.pagos.find(x => x.costos) || { costos: [] }).costo
   .reduce((s, k) => s + centavos(k.importe), 0n);
 const pagoLiquidacion = p => p.pagos.find(x => x.costos || x.neto != null);
 const enEfectivoPeya = p => p.pagos.some(x => x.codigo === MEDIO_COMISION_EFECTIVO);
+// Un pedido entregado que PedidosYa todavía no liquidó viene sin forma de pago ni ingreso estimado: con esos datos todo el total
+// sería costo. No se empareja ni se crea su venta hasta volver a importar el archivo (Fer, 21/12/2026: dos pedidos del 20/12 a la
+// noche, en el archivo bajado el 21 a la mañana).
+const sinLiquidarPeya = p => !p.pagos.length || p.pagos.every(x => x.codigo === 'Sin forma de pago' && !centavos(x.neto ?? '0'));
 
 // Lo que cambió en un pago ya cobrado se asienta en su cobro: la diferencia de importe y los costos (con signo = -1, al revés: sacar
 // un pago de un cobro).
@@ -875,6 +880,7 @@ async function aplicarPedido(c, req, peya, pr, p, ticketId) {
   if (!t) throw new ErrorUsuario('Esa venta no es del sistema de venta de este local.');
   if (t.estado !== 'cerrado') throw new ErrorUsuario('Esa venta está anulada.');
   if (t.pedido_peya) throw new ErrorUsuario(`La venta ${t.id_externo} ya es el pedido ${t.pedido_peya} de PedidosYa.`);
+  if (sinLiquidarPeya(p)) throw new ErrorUsuario(`El pedido ${p.id} vino sin forma de pago ni ingreso estimado (PedidosYa todavía no lo había liquidado): volvé a importar el archivo de ese día.`);
   const finanzas = puede(req.usuario, 'finanzas');
   // El pedido importado antes como venta de PedidosYa: se saca (con su cobro, si lo tenía) para no contarlo dos veces.
   const { rows: [previo] } = await c.query(
@@ -921,7 +927,7 @@ async function aplicarPedido(c, req, peya, pr, p, ticketId) {
       [t.id, m.id, liq.importe, liq.neto ?? null, liq.costos ? JSON.stringify(liq.costos) : null]);
   }
   await c.query(
-    `UPDATE pos.ticket SET pedido_peya = $2, total_pos = COALESCE(total_pos, total), total = $3, tipo = 'pedidosya', tienda = $4, aceptado_en = $5::timestamptz
+    `UPDATE pos.ticket SET pedido_peya = $2, peya_omitido = false, total_pos = COALESCE(total_pos, total), total = $3, tipo = 'pedidosya', tienda = $4, aceptado_en = $5::timestamptz
       WHERE id = $1`, [t.id, p.id, p.total, p.tienda || null, p.aceptado_en || null]);
   await c.query('DELETE FROM pos.peya_pendiente WHERE integracion_id = $1 AND nro = $2', [peya.id, p.id]);
   return { dia: t.dia, dia_previo: previo ? previo.dia : null };
@@ -937,8 +943,17 @@ async function vincularPedidos(c, req, peya, pedidos, archivo = null) {
     [pr.id, pedidos.map(p => p.id)]);
   const yaSet = new Set(ya.map(x => x.pedido_peya));
   await c.query('DELETE FROM pos.peya_pendiente WHERE integracion_id = $1 AND nro = ANY($2::text[])', [peya.id, [...yaSet]]);
-  const libres = pedidos.filter(p => !yaSet.has(p.id));
-  out.ya = pedidos.length - libres.length;
+  const libres = pedidos.filter(p => !yaSet.has(p.id) && !sinLiquidarPeya(p));
+  out.ya = pedidos.length - pedidos.filter(p => !yaSet.has(p.id)).length;
+  // Los que vinieron sin liquidar quedan pendientes con lo que trajeron, hasta volver a importar el archivo.
+  for (const p of pedidos.filter(p => !yaSet.has(p.id) && sinLiquidarPeya(p))) {
+    await c.query(
+      `INSERT INTO pos.peya_pendiente (integracion_id, nro, dia, abierto_en, total, datos, archivo)
+       VALUES ($1, $2, $3::date, $4::timestamp AT TIME ZONE 'America/Argentina/Buenos_Aires', $5, $6, $7)
+       ON CONFLICT (integracion_id, nro) DO UPDATE SET datos = EXCLUDED.datos, total = EXCLUDED.total, abierto_en = EXCLUDED.abierto_en, dia = EXCLUDED.dia`,
+      [peya.id, p.id, p.abierto_en.slice(0, 10), p.abierto_en, p.total, JSON.stringify(p), archivo]);
+    out.pendientes++; out.sin_liquidar = (out.sin_liquidar || 0) + 1;
+  }
   if (libres.length) {
     const dias = libres.map(p => p.abierto_en.slice(0, 10)).sort();
     const { rows: pares } = await c.query(
@@ -973,11 +988,17 @@ async function vincularPedidos(c, req, peya, pedidos, archivo = null) {
           ORDER BY seg, p.nro`,
         [pr.id, dias[0], dias.at(-1), JSON.stringify(resto.map(p => ({ nro: p.id, abierto: p.abierto_en, total: p.total,
           sin_desc: deCentavos(centavos(p.total) - descuentoPeya(p)), efectivo: enEfectivoPeya(p) }))), VENTANA_PEYA_SEG, [...usadoT]]);
-      const nP = new Map(), nT = new Map();
-      for (const x of cand) { nP.set(x.nro, (nP.get(x.nro) || 0) + 1); nT.set(x.ticket_id, (nT.get(x.ticket_id) || 0) + 1); }
-      for (const x of cand) {
-        if (nP.get(x.nro) > 1 || nT.get(x.ticket_id) > 1 || usadoP.has(x.nro) || usadoT.has(x.ticket_id)) continue;
+      // Por descarte (Fer, 21/12/2026: el 20/12 un pedido de $30.000 podía ser la venta de $24.000 o la de $29.000, y el otro sólo la
+      // de $29.000; ninguno era único y quedaron los dos sin emparejar): un pedido con una sola venta posible, o una venta con un solo
+      // pedido posible, se empareja, se sacan los dos y se vuelve a mirar lo que queda.
+      let quedan = cand.slice();
+      for (;;) {
+        const nP = new Map(), nT = new Map();
+        for (const x of quedan) { nP.set(x.nro, (nP.get(x.nro) || 0) + 1); nT.set(x.ticket_id, (nT.get(x.ticket_id) || 0) + 1); }
+        const x = quedan.find(x => nP.get(x.nro) === 1 || nT.get(x.ticket_id) === 1);
+        if (!x) break;
         usadoP.add(x.nro); usadoT.add(x.ticket_id);
+        quedan = quedan.filter(y => y.nro !== x.nro && y.ticket_id !== x.ticket_id);
         const r = await aplicarPedido(c, req, peya, pr, dePedido.get(x.nro), x.ticket_id);
         out.emparejados++; out.otro_descuento = (out.otro_descuento || 0) + 1; out.dias.add(r.dia); if (r.dia_previo) out.dias_peya.add(r.dia_previo);
       }
@@ -1084,6 +1105,7 @@ r.post('/pos/peya/pendientes/:id/venta-propia', h(async (req, res) => {
   let ctx;
   await enTransaccion(async c => {
     const { pp, peya } = await pendientePeya(c, req, req.params.id);
+    if (sinLiquidarPeya(pp.datos)) throw new ErrorUsuario(`El pedido ${pp.nro} vino sin forma de pago ni ingreso estimado (PedidosYa todavía no lo había liquidado): volvé a importar el archivo de ese día.`);
     const o = await recibir(c, peya, 'archivo', { archivo: pp.archivo, tickets: [pp.datos] });
     if (!o.nuevos) throw new ErrorUsuario(`El pedido ${pp.nro} ya está importado como venta de PedidosYa.`);
     await c.query('DELETE FROM pos.peya_pendiente WHERE id = $1', [pp.id]);

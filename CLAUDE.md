@@ -1155,12 +1155,12 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   delivery cerrado del mismo local, a menos de 20 min, total de Fudo = total parcial menos descuento y vale del local, o = total
   parcial; un solo pago de PedidosYa, o ninguno si el pedido es en efectivo; del par más cercano al más lejano) y, en un **segundo intento**
   (Fer, 03/12/2026: Fudo aplicó otro descuento que PedidosYa en tres pedidos del 02/12), un total de Fudo entre el total parcial menos el
-  descuento y el total parcial, si es el único par posible de los dos lados en la ventana y la completa: número
+  descuento y el total parcial, si es el único par posible de los dos lados en la ventana, **por descarte** (Fer, 21/12/2026: un pedido con una sola venta posible, o una venta con un solo pedido, se empareja y se vuelve a mirar lo que queda), y la completa: número
   (`pos.ticket.pedido_peya`), tienda, aceptación, canal PedidosYa, **total = total parcial** (opción B, el descuento es costo; lo de
   Fudo queda en `total_pos`) y el pago de PedidosYa con importe, neto y costos del pedido (lo de Fudo en `importe_pos`); en efectivo
   se suma el renglón "Pedidos en efectivo · liquidación PedidosYa". Si el día ya estaba cobrado, la diferencia y los costos se asientan
   **en el mismo cobro** (anularlo revierte todo). Un pedido ya importado como venta de PedidosYa se saca (con lo que movió su cobro) al
-  emparejarse; sin pareja, queda como estaba (los de la tarde del 17/11). Los cancelados entran como siempre. Lo que no encuentra venta
+  emparejarse; sin pareja, queda como estaba (los de la tarde del 17/11). Los cancelados entran como siempre. Una venta cobrada "sin pedido" (`peya_omitido`) sigue siendo candidata si el pedido aparece después. Un pedido que vino **sin forma de pago ni ingreso estimado** (PedidosYa todavía no lo liquidó: todo el total sería costo) no se empareja ni crea venta; queda pendiente hasta volver a importar el archivo (`sinLiquidarPeya`). Lo que no encuentra venta
   queda en `pos.peya_pendiente`, se vuelve a buscar al traer las ventas del sistema y se resuelve en el paso 1 de Ingresos (emparejar con
   una venta, o "Es una venta sólo de PedidosYa"). **Un día del sistema con cobros de PedidosYa sin su pedido no se cobra**
   (`PEYA_SIN_PEDIDO_SQL`: estado pendientes, tarea `peya` del cierre) hasta importar el archivo; si el pedido no está, "No está en el
