@@ -964,6 +964,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
      el extracto de Pago24 importado en Brubank), qué archivo va (Mercado Pago: los dos juntos) y hasta cuándo llega el
      último; al importar se concilia solo. "Cómo bajarlo" (a pedido, `comoBajar`) dice dónde se saca: Pago24 en Reportes >
      Financiero > Cta. Cte. Disponible, con el rango de fechas y la cuenta (210973 de CORTAFUEGO).
+     **Huecos entre extractos** (Fer, 21/12/2026: faltó el reporte del 18/12 de MERCADO PAGO SORELLE y el paso 3 decía "al día" porque
+     el último llegaba al 20/12): `huecosExtracto` en `tesoreria.js` da los días que ningún extracto cubre entre el primero y el último, y
+     dos extractos seguidos cuyo saldo no cierra. Van en el resumen del procesador (`extracto.huecos`): la cuenta no está al día en el
+     paso 3 ni en Inicio, y al importar un extracto se avisan.
   4. **Conciliación manual** (el 3 ya concilia solo al importar: "Importar y conciliar"): cuenta por cuenta, sólo lo que falta resolver, lo más nuevo arriba (Fer, 29/11/2026); cada grupo muestra 8
      líneas y el resto con "Ver N más".
   5. **Resultado**: lo que falta por paso, ventas de los últimos 30 días por punto de venta y, por procesador, lo que falta

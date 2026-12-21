@@ -389,7 +389,8 @@ const Conc = (() => {
         const d = await api('fin/extractos', { method: 'POST', body: { cuenta_id: opc.cuenta(), archivo: csv.nombre, decimal: dec, filas, formato: csv.mp ? 'mercadopago' : csv.fmt && csv.fmt.clave || null } });
         let t = `Importado: ${d.nuevas} línea(s) nueva(s)` + (d.repetidas ? `, ${d.repetidas} ya estaban` : '') + (d.apertura ? `; saldo de apertura ${pesos(d.apertura)}` : '')
           + (d.cuentas_destino ? `; ${d.cuentas_destino} ya importada(s) tomaron la cuenta de destino` : '') + '.';
-        const nota = csv.nota || '';
+        // Días sin extracto entre los importados, o saldos que no cierran entre dos seguidos (Fer, 21/12/2026).
+        const nota = [csv.nota, ...(d.huecos || []).map(h => h + '.')].filter(Boolean).join(' ');
         cerrar();
         // Se concilia en el mismo paso: los cobros de un procesador y, en cualquier cuenta, las reglas de clasificación.
         opc.listo(t + ' Conciliando…', ''); t += ' ' + await automatica(opc.cuenta());

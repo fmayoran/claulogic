@@ -180,7 +180,8 @@ function gruposExtracto(procs) {
     const res = (ps.find(x => x.resumen) || {}).resumen || null, puntos = ps.flatMap(x => (x.ventas || {}).puntos || []);
     const vs = ps.map(x => x.ventas || {}).filter(v => v.hasta);
     const hasta = vs.map(v => v.hasta).sort().at(-1) || null, eh = res && res.extracto.hasta;
-    return { pr, ps, res, cuenta: pr.cuenta, hasta, eh, alDia: !hasta ? !!eh || !puntos.length : !!eh && eh >= hasta };
+    const huecos = (res && res.extracto.huecos || []).map(h => h.texto);   // días que faltan entre extractos importados
+    return { pr, ps, res, cuenta: pr.cuenta, hasta, eh, huecos, alDia: (!hasta ? !!eh || !puntos.length : !!eh && eh >= hasta) && !huecos.length };
   });
 }
 function etapaExtractos(grupos) {
@@ -190,7 +191,7 @@ function etapaExtractos(grupos) {
     ayuda: 'El extracto de cada cuenta donde depositan los procesadores, hasta el último día de ventas traídas. Al importarlo se concilia solo.',
     acc: faltan.length ? [ir('Importar', 'ingresos.html#extractos', 'chico prim')] : [],
     filas: grupos.map(g => g.alDia ? fila('ok', g.cuenta, g.ps.map(x => x.nombre).join(', '), el('span', { textContent: g.eh ? `Al día hasta el ${corta(g.eh)}` : 'Al día' }), '') : fila('aviso', g.cuenta, g.ps.map(x => x.nombre).join(', '),
-      el('span', { className: 'aviso', textContent: !g.eh ? 'Todavía no se importó ningún extracto' : `Falta del ${corta(correrDia(g.eh, 1))} al ${corta(g.hasta)}` }),
+      el('span', { className: 'aviso', textContent: !g.eh ? 'Todavía no se importó ningún extracto' : g.hasta && g.eh < g.hasta ? `Falta del ${corta(correrDia(g.eh, 1))} al ${corta(g.hasta)}` : g.huecos[0] }),
       g.pr.portal ? 'Se puede traer del portal.' : g.pr.marca === 'mercadopago' ? 'El reporte de liberaciones de Mercado Pago.' : 'El extracto en CSV con la columna de saldo.',
       ir('Importar', 'ingresos.html#extractos', 'chico'))) };
 }

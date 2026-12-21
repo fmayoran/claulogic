@@ -1119,8 +1119,10 @@ function cuentasExtracto() {
     const desde = vs.map(v => v.desde).sort()[0] || null, hasta = vs.map(v => v.hasta).sort().at(-1) || null;
     const sinVentas = [...new Set(puntos.filter(p => !p.ultimo).map(p => p.sede))];
     const eh = res && res.extracto.hasta;
-    const alDia = !hasta ? !!eh || !puntos.length : !!eh && eh >= hasta;
-    return { pr, ps, res, cuenta_id: pr.cuenta_id, cuenta: pr.cuenta, desde, hasta, sinVentas, eh, alDia };
+    // Los días que faltan entre extractos ya importados (Fer, 21/12/2026) también dejan la cuenta sin estar al día.
+    const huecos = (res && res.extracto.huecos || []).map(h => h.texto);
+    const alDia = (!hasta ? !!eh || !puntos.length : !!eh && eh >= hasta) && !huecos.length;
+    return { pr, ps, res, cuenta_id: pr.cuenta_id, cuenta: pr.cuenta, desde, hasta, sinVentas, eh, alDia, huecos };
   });
   return { grupos, sinCuenta };
 }
@@ -1156,7 +1158,8 @@ function corridaPortal(x) {
     : c.ok === false ? `falló (${c.error}).` : 'en curso.');
 }
 // Lo que falta, en una frase: el tramo del extracto que hay que importar.
-const faltaExtracto = g => !g.eh ? (g.hasta ? `Falta el extracto del ${fecha(g.desde)} al ${fecha(g.hasta)}` : 'Todavía no se importó ningún extracto')
+const faltaExtracto = g => [faltaUltimo(g), ...(g.huecos || [])].filter(Boolean).join('. ');
+const faltaUltimo = g => !g.eh ? (g.hasta ? `Falta el extracto del ${fecha(g.desde)} al ${fecha(g.hasta)}` : 'Todavía no se importó ningún extracto')
   : g.eh < g.hasta ? (sumarDias(g.eh, 1) === g.hasta ? `Falta el extracto del ${fecha(g.hasta)}` : `Falta el extracto del ${fecha(sumarDias(g.eh, 1))} al ${fecha(g.hasta)}`) : '';
 function pintarExtractos() {
   const { grupos, sinCuenta } = cuentasExtracto();

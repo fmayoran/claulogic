@@ -1080,6 +1080,32 @@ function periodoDeclarado(archivo, fechas) {
 
 // Importar un extracto ya separado en columnas (fecha, concepto, referencia, débito y crédito o importe, saldo): lo usan la
 // pantalla (que mapea las columnas del archivo) y el portal de Pago24 (que baja el CSV). Reimportar no duplica.
+// Huecos entre los extractos de una cuenta (Fer, 21/12/2026: faltó el reporte del 18/12 de MERCADO PAGO SORELLE y, como el último
+// llegaba al 20/12, nada lo avisaba): días que ningún extracto cubre entre el primero y el último, y dos extractos seguidos cuyo
+// saldo no cierra (el inicial de uno distinto del final del anterior). Sin movimientos de por medio, los saldos de los dos lados
+// del hueco coinciden: se dice, pero el extracto falta igual.
+async function huecosExtracto(q, cuenta) {
+  const { rows } = await q.query(
+    `WITH o AS (
+       SELECT desde, hasta, saldo_inicial, saldo_final,
+              MAX(hasta) OVER (ORDER BY desde, hasta, importado_en ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS cubierto,
+              LAG(hasta) OVER (ORDER BY desde, hasta, importado_en) AS hasta_prev,
+              LAG(saldo_final) OVER (ORDER BY desde, hasta, importado_en) AS saldo_prev
+         FROM fin.extracto WHERE cuenta_id = $1::uuid AND desde IS NOT NULL AND hasta IS NOT NULL)
+     SELECT 'dias' AS tipo, to_char(cubierto + 1, 'YYYY-MM-DD') AS desde, to_char(desde - 1, 'YYYY-MM-DD') AS hasta,
+            saldo_prev::text AS saldo_antes, saldo_inicial::text AS saldo_despues
+       FROM o WHERE desde > cubierto + 1
+     UNION ALL
+     SELECT 'saldo', to_char(hasta_prev, 'YYYY-MM-DD'), to_char(desde, 'YYYY-MM-DD'), saldo_prev::text, saldo_inicial::text
+       FROM o WHERE desde = hasta_prev + 1 AND saldo_prev IS NOT NULL AND saldo_inicial IS NOT NULL AND saldo_prev <> saldo_inicial
+     ORDER BY desde`, [cuenta]);
+  const f = d => d.split('-').reverse().join('/');
+  const $ = v => '$ ' + Number(v).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return rows.map(x => ({ ...x, texto: x.tipo === 'dias'
+    ? `Falta el extracto ${x.desde === x.hasta ? `del ${f(x.desde)}` : `del ${f(x.desde)} al ${f(x.hasta)}`}`
+      + (x.saldo_antes != null && x.saldo_antes === x.saldo_despues ? ' (los saldos de los dos lados coinciden: puede no tener movimientos)' : '')
+    : `El extracto del ${f(x.hasta)} arranca en ${$(x.saldo_despues)} y el del ${f(x.desde)} terminó en ${$(x.saldo_antes)}: falta algo entre los dos` }));
+}
 async function importarExtracto(b) {
   const cuenta = texto(b.cuenta_id, { campo: 'la cuenta', requerido: true });
   const decimal = b.decimal === '.' ? '.' : ',';
@@ -1203,6 +1229,7 @@ async function importarExtracto(b) {
     await c.query('UPDATE fin.extracto SET lineas_nuevas = $1, lineas_repetidas = $2 WHERE id = $3', [nuevas, lineas.length - nuevas, e.id]);
     return { nuevas, repetidas: lineas.length - nuevas, cuentas_destino: completadas, apertura, saldo_final: saldoFinal };
   });
+  out.huecos = (await huecosExtracto(pool, cuenta)).map(x => x.texto);
   return out;
 }
 // El resumen de cuenta de Mercado Pago importado solo (pedido de Fer, 10/11/2026): no crea líneas; completa a quién se pagó o de
@@ -3021,7 +3048,7 @@ async function resumenProcesador(cuenta) {
                  WHERE mp.procesador_id = $1 AND p.lote_id IS NOT NULL GROUP BY mp.tipo_operacion ORDER BY SUM(p.importe) DESC`, [pr.id]),
   ]);
   const todosCostos = [...costos, ...costosLote.map(x => ({ ...x, comision: x.costo, iva: '0', imp_debitos_creditos: '0', retencion: '0' }))];
-  return { ...pr, extracto: { ...ext, lineas_ingresos: porLado.ingresos, lineas_egresos: porLado.egresos, cobros_revisar: cr.n,
+  return { ...pr, extracto: { ...ext, huecos: await huecosExtracto(pool, cuenta), lineas_ingresos: porLado.ingresos, lineas_egresos: porLado.egresos, cobros_revisar: cr.n,
     para_resolver: porLado.ingresos + cr.n }, pendientes, costos: todosCostos, gastos_sin_venta: sinLinea, lotes, por_liquidar: porLiquidar };
 }
 
