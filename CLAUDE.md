@@ -218,6 +218,9 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   esconde todos los botones, campos, archivos y "cómo bajarlo" del proceso, salvo los que sólo muestran (`.ver`, `.ir`, ayuda, ver más,
   imprimir, la cuenta elegida, seguir y volver) y, con rendir efectivo, los del paso 2. En Inicio, sin finanzas, no hay "Traer ahora" y las
   acciones de la jornada dicen "Ver" (salvo Rendir para quien rinde).
+- **Menú por perfil** (Fer, 22/12/2026; migración 20261196): `org.perfil.menu_oculto` (los href del menú de `comun.js` que no muestra;
+  se eligen en el perfil, un tilde por área y por pantalla). Es sólo el menú: los permisos no cambian. Operaciones no ve Ventas importadas,
+  Abastecimiento ni Producción (todavía no se usan).
 - Entrada con **usuario y clave** (scrypt N=2^15, ojo con la RAM antes de subirlo). Cookie HttpOnly,
   SameSite=Lax, en la base sólo el sha256 del token. Las mutaciones exigen `application/json` (CSRF).
   12 h de inactividad, 7 días como máximo. Al quinto fallo, 15 min de bloqueo; además, freno por IP.

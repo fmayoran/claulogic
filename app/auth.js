@@ -143,6 +143,7 @@ async function sesionDe(req) {
   const { rows: [s] } = await pool.query(
     `SELECT s.id AS sesion_id, s.metodo, s.dispositivo_id, s.ver_como, now() - s.usada_en > interval '1 minute' AS tocar,
             u.id, u.usuario, u.nombre, u.es_admin, u.finanzas, u.fin_ingresos_ver, u.fin_proveedores, u.fin_efectivo, u.debe_cambiar_clave, u.pin_hash IS NOT NULL AS tiene_pin,
+            COALESCE((SELECT pf.menu_oculto FROM org.perfil pf WHERE pf.id = u.perfil_id), '{}') AS menu_oculto,
             COALESCE((SELECT json_agg(json_build_object('sede_id', se.id, 'sede', se.nombre, 'tipo', se.tipo, 'rol', x.rol)
                                       ORDER BY se.nombre)
                         FROM org.usuario_sede x JOIN org.sede se ON se.id = x.sede_id
@@ -162,14 +163,14 @@ async function sesionDe(req) {
   const verComo = s.ver_como; s.ver_como = null;
   if (verComo && s.es_admin) {
     const { rows: [p] } = await pool.query(
-      `SELECT p.id, p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.fin_efectivo,
+      `SELECT p.id, p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.fin_efectivo, p.menu_oculto,
               CASE WHEN p.rol_sedes IS NULL OR p.es_admin THEN '[]'::json ELSE
                 (SELECT json_agg(json_build_object('sede_id', se.id, 'sede', se.nombre, 'tipo', se.tipo, 'rol', p.rol_sedes) ORDER BY se.nombre)
                    FROM org.sede se WHERE se.activa) END AS roles
          FROM org.perfil p WHERE p.id = $1`, [verComo]);
     if (p) Object.assign(s, { admin_real: true, ver_como: { id: p.id, nombre: p.nombre }, es_admin: p.es_admin, finanzas: p.finanzas,
       fin_ingresos_ver: p.fin_ingresos_ver && !p.finanzas, fin_proveedores: p.fin_proveedores && !p.finanzas,
-      fin_efectivo: p.fin_efectivo && !p.finanzas, roles: p.roles || [] });
+      fin_efectivo: p.fin_efectivo && !p.finanzas, roles: p.roles || [], menu_oculto: p.menu_oculto });
   }
   return s;
 }
@@ -375,7 +376,7 @@ function publico(u) {
            tiene_pin: u.tiene_pin, metodo: u.metodo, en_dispositivo: !!u.dispositivo_id,
            debe_cambiar_clave: u.debe_cambiar_clave,
            puede: Object.fromEntries(['ver', 'operar', 'gestionar', 'catalogo', 'admin', 'finanzas', 'fin_ingresos', 'fin_proveedores', 'fin_efectivo'].map(p => [p, puede(u, p)])),
-           avisos: u.avisos || 0, ver_como: u.ver_como || null, admin_real: !!(u.admin_real || u.es_admin), perfiles: u.perfiles || [] };
+           avisos: u.avisos || 0, menu_oculto: u.menu_oculto || [], ver_como: u.ver_como || null, admin_real: !!(u.admin_real || u.es_admin), perfiles: u.perfiles || [] };
 }
 
 // Estado: quién está adentro y, en un dispositivo de cocina, quiénes pueden entrar con PIN.

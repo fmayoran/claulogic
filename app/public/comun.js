@@ -292,6 +292,8 @@ function navegacion() {
     const u = sesion = d.usuario;
     for (const [href, permiso] of Object.entries(PERMISO_SECCION))
       if (!u.puede[permiso]) $$(`a[href="${href}"]`).forEach(a => a.remove());
+    // Lo que el perfil no muestra en el menú (22/12/2026). Sólo el menú: el permiso es el mismo.
+    for (const href of u.menu_oculto || []) $$(`a[href="${href}"]`).forEach(a => a.remove());
     // Puntos de venta: los configura el encargado y finanzas les asigna las cuentas de cobro.
     // El tablero: encargados (sus sedes) y finanzas (todas, con el flujo de caja).
     if (!u.puede.gestionar && !u.puede.finanzas) $$('a[href="tablero.html"]').forEach(a => a.remove());
