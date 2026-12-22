@@ -666,7 +666,7 @@ $('#dlgVenta').addEventListener('click', e => { if (e.target === $('#dlgVenta'))
       const coincide = [...PERIODOS, 'meses'].find(k => { const r = rango(k); return r[0] === p.get('desde') && r[1] === p.get('hasta'); });
       elegirPeriodo(coincide || 'otro');
       if (!coincide) { $('#desde').value = p.get('desde'); $('#hasta').value = p.get('hasta'); }
-    } else elegirPeriodo('7');
+    } else elegirPeriodo('ayer'); // Fer, 22/12/2026: arranca en ayer
     await cargar();
   } catch (e) { msg(e.message, 'mal'); }
 })();
