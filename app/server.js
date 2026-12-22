@@ -89,7 +89,9 @@ const srv = app.listen(PUERTO, () => console.log(`claulogic escuchando en ${PUER
 // están procesados para conciliar), los extractos que se traen de un portal (Pago24).
 require('./programador').iniciar(async req => { await require('./pos').correrAutomaticas(req); await require('./tesoreria').traerPortalesAutomaticos(req); },
   // A las 8:00, los artículos de Maxirest que a las 6:00 todavía no estaban.
-  async req => { await require('./pos').reintentarArticulos(req); });
+  async req => { await require('./pos').reintentarArticulos(req); },
+  // A las 10:00, lo que los portales ya acreditaron en el día (extracto parcial de hoy).
+  async req => { await require('./tesoreria').traerPortalesDelDia(req); });
 
 // Apagado ordenado: Docker manda SIGTERM y espera. Sin esto, un deploy corta pedidos a la mitad
 // y deja conexiones de la base colgadas hasta que vencen solas.

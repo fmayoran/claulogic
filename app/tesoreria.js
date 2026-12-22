@@ -3191,22 +3191,27 @@ async function ventasDelProcesador(procesadorId) {
     hasta: rows.length && conVentas.length === rows.length ? conVentas.map(r => r.ultimo).sort()[0] : null };
 }
 const dmy = iso => iso.split('-').reverse().join('/');
-async function traerPortal(req, pr, automatica, desdePedido = null, hastaPedido = null) {
+// `parcial` (Fer, 22/12/2026: lo que Pago24 acredita a la mañana figuraba por acreditar hasta el día siguiente): trae lo del día en
+// curso, sin exigir las ventas (lo que se liquida hoy es de ventas anteriores; un cobro de hoy queda como ingreso hasta que se traigan
+// y se cobren sus ventas, y ahí lo concilia `conciliarTrasCobrar`). Ese extracto queda marcado "(parcial)" y no cuenta para el "desde"
+// de la corrida siguiente, que vuelve a traer el día entero (las líneas ya importadas no se repiten).
+async function traerPortal(req, pr, automatica, desdePedido = null, hastaPedido = null, parcial = false) {
   if (!pr.portal_url || !pr.portal_credenciales) throw new ErrorUsuario('Falta la conexión con el portal en la ficha del procesador.');
   if (!pr.cuenta_acredita_id) throw new ErrorUsuario(`Primero indicá en qué cuenta deposita ${pr.nombre}.`);
   // Sin rango: desde el día siguiente al último extracto (sin extractos, el primer día de ventas traídas) hasta el último día de
   // ventas traídas de todos sus puntos de venta (nunca hoy). Con rango, el que se pidió, que igual no puede pasar de las ventas.
   const ventas = await ventasDelProcesador(pr.id);
   if (!ventas.puntos.length) throw new ErrorUsuario(`Ningún punto de venta cobra con ${pr.nombre}: asigná sus medios en la ficha de la sede.`);
-  const sinNada = ventas.puntos.filter(v => !v.ultimo);
+  const sinNada = parcial ? [] : ventas.puntos.filter(v => !v.ultimo);
   if (sinNada.length && !automatica) throw new ErrorUsuario(`Todavía no hay ventas traídas de ${sinNada.map(v => v.sede).join(', ')}: traelas primero (paso 1).`);
   if (sinNada.length) return null;
   const { rows: [x] } = await pool.query(
     `SELECT to_char(x.desde, 'YYYY-MM-DD') AS desde, to_char(x.hasta, 'YYYY-MM-DD') AS hasta,
             x.desde < current_date - 62 AS muy_atras, x.hasta > current_date - 1 AS adelante, x.desde > x.hasta AS al_reves
-       FROM (SELECT COALESCE($2::date, (SELECT MAX(hasta) + 1 FROM fin.extracto WHERE cuenta_id = $1), $4::date) AS desde,
+       FROM (SELECT COALESCE($2::date, (SELECT MAX(hasta) + 1 FROM fin.extracto WHERE cuenta_id = $1 AND archivo NOT LIKE '%(parcial)'), $4::date) AS desde,
                     COALESCE($3::date, LEAST($5::date, current_date - 1)) AS hasta) x`,
-    [pr.cuenta_acredita_id, desdePedido, hastaPedido, ventas.desde, ventas.hasta]);
+    parcial ? [pr.cuenta_acredita_id, 'today', 'today', null, null] : [pr.cuenta_acredita_id, desdePedido, hastaPedido, ventas.desde, ventas.hasta]);
+  if (parcial) x.adelante = false;
   if (!desdePedido && !hastaPedido && x.al_reves) {
     if (automatica) return null;
     throw new ErrorUsuario(`El extracto ya llega hasta el ${dmy(ventas.hasta)}, como las ventas traídas. Traé más ventas en el paso 1, o elegí el rango para volver a traer días.`);
@@ -3217,7 +3222,7 @@ async function traerPortal(req, pr, automatica, desdePedido = null, hastaPedido 
   // Sin las ventas del rango, los cobros no tienen contra qué parearse y la conciliación queda a medias o parea mal (pasó el
   // 03/11/2026: se trajo noviembre con las ventas sólo hasta octubre). Se exige que cada punto de venta que cobra con este
   // procesador tenga traído hasta el último día del rango; la automática, sin eso, no corre (y vuelve a probar más tarde).
-  const faltan = ventas.puntos.filter(v => v.ultimo < x.hasta);
+  const faltan = parcial ? [] : ventas.puntos.filter(v => v.ultimo < x.hasta);
   if (faltan.length) {
     if (automatica) return null;
     throw new ErrorUsuario(`Las ventas de ${faltan.map(f => `${f.sede} llegan hasta el ${dmy(f.ultimo)}`).join(', ')}: el extracto se puede traer hasta ese día, `
@@ -3236,7 +3241,7 @@ async function traerPortal(req, pr, automatica, desdePedido = null, hastaPedido 
       const h = sumarDiasTes(d, 30) < x.hasta ? sumarDiasTes(d, 30) : x.hasta;
       const ex = await pago24.extracto({ url: pr.portal_url, ...cred, cuenta: pr.portal_cuenta || undefined }, d, h);
       if (!ex.filas.some(f => f.fecha)) throw new ErrorUsuario(`El portal no devolvió datos del ${d.split('-').reverse().join('/')} al ${h.split('-').reverse().join('/')}.`, 424);
-      const imp = await importarExtracto({ cuenta_id: pr.cuenta_acredita_id, filas: ex.filas, decimal: ',', archivo: `Portal Pago24 ${d} a ${h}` });
+      const imp = await importarExtracto({ cuenta_id: pr.cuenta_acredita_id, filas: ex.filas, decimal: ',', archivo: `Portal Pago24 ${d} a ${h}${parcial ? ' (parcial)' : ''}` });
       cuentaPortal = ex.cuenta; filas += ex.filas.length; nuevas += imp.nuevas; repetidas += imp.repetidas; saldoFinal = imp.saldo_final;
     }
     // Las operaciones (forma de pago, neto, liquidación) de la última semana del rango, antes de conciliar: así la conciliación parea
@@ -3373,6 +3378,19 @@ r.post('/fin/procesadores/:id/traer', h(async (req, res) => {
   res.status(201).json({ ok: true, ...await traerPortal(req, pr, false, fecha(req.body.desde, { campo: 'Desde' }), fecha(req.body.hasta, { campo: 'Hasta' })) });
 }));
 // Las automáticas pendientes de hoy (las llama el programador después de las ventas, firmadas por el usuario de sistema).
+// Lo del día en curso, una vez por día a media mañana (HORA_HOY en el programador), en los procesadores con la corrida automática
+// prendida: sin esperar a la del día siguiente para ver en el disponible lo que el procesador ya acreditó. No es la automática
+// (que sigue siendo una por día): queda como corrida manual de `sistema` hasta hoy.
+async function traerPortalesDelDia(req) {
+  const { rows } = await pool.query(
+    `SELECT p.* FROM fin.procesador p WHERE p.activo AND p.portal_auto AND p.portal_credenciales IS NOT NULL AND p.cuenta_acredita_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM fin.portal_corrida c WHERE c.procesador_id = p.id AND c.fecha = current_date AND c.hasta = current_date)`);
+  for (const pr of rows) {
+    try { await traerPortal(req, pr, false, null, null, true); }
+    catch (e) { console.error(`Portal ${pr.nombre} (del día):`, e.message); }
+  }
+  return rows.length;
+}
 async function traerPortalesAutomaticos(req) {
   const { rows } = await pool.query(
     `SELECT p.* FROM fin.procesador p WHERE p.activo AND p.portal_auto AND p.portal_credenciales IS NOT NULL AND p.cuenta_acredita_id IS NOT NULL
@@ -3483,5 +3501,5 @@ async function asentarLote(c, loteId, fecha, recibido = null, motivo = null) {
   return ent.id;
 }
 
-Object.assign(r, { MEDIOS_SQL, sugerenciasProcesador, acreditarLotes, conciliarTrasCobrar, conciliarAutomatica, asentarLote, porCobrar, traerPortalesAutomaticos, traerPortal, deshacerConciliacion });
+Object.assign(r, { MEDIOS_SQL, sugerenciasProcesador, acreditarLotes, conciliarTrasCobrar, conciliarAutomatica, asentarLote, porCobrar, traerPortalesAutomaticos, traerPortalesDelDia, traerPortal, deshacerConciliacion });
 module.exports = r;
