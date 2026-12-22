@@ -84,6 +84,10 @@ r.get('/fin/colaboradores', h(async (req, res) => {
            FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id
           WHERE pg.colaborador_id = co.id AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)) p ON true
       ORDER BY co.activo DESC, co.nombre`, [pd, ph || pd]);
+  // Quien sólo paga en efectivo (22/12/2026) ve lo justo para pagar: los activos, con lo que cobran y lo pagado; sin datos personales.
+  if (req.usuario.finanzas_parte === 'colaboradores')
+    return res.json({ ok: true, conceptos: CONCEPTOS, colaboradores: rows.filter(c => c.activo).map(c => ({ id: c.id, nombre: c.nombre, tipo: c.tipo,
+      modalidad: c.modalidad, puesto: c.puesto, sede_id: c.sede_id, sede: c.sede, importe_ref: c.importe_ref, activo: c.activo, pagado_mes: c.pagado_mes })) });
   res.json({ ok: true, colaboradores: rows, conceptos: CONCEPTOS });
 }));
 
@@ -185,6 +189,7 @@ const PAGOS_SQL = `
 r.get('/fin/colaboradores/pagos', h(async (req, res) => {
   const desde = fecha(req.query.desde, { campo: 'Desde' }), hasta = fecha(req.query.hasta, { campo: 'Hasta' });
   const col = texto(req.query.colaborador), soc = texto(req.query.sociedad), sede = texto(req.query.sede), tipo = tipoDe(req.query.tipo);
+  if (req.usuario.finanzas_parte === 'colaboradores' && !col) throw new ErrorUsuario('Elegí el colaborador.');
   const { rows } = await pool.query(PAGOS_SQL + `
      JOIN org.sede sc ON sc.id = co.sede_id
      WHERE ($1::date IS NULL OR m.fecha >= $1) AND ($2::date IS NULL OR m.fecha <= $2) AND ($3::uuid IS NULL OR pg.colaborador_id = $3)
@@ -232,6 +237,9 @@ r.post('/fin/colaboradores/pagos', h(async (req, res) => {
     const dia = fecha(b.fecha, { campo: 'La fecha de pago', requerido: true });
     const { rows: [cu] } = await c.query('SELECT tipo, activa FROM fin.cuenta WHERE id = $1::uuid', [texto(b.cuenta_id, { campo: 'la cuenta', requerido: true })]);
     if (!cu || !cu.activa || !['caja', 'banco', 'socios'].includes(cu.tipo)) throw new ErrorUsuario('Elegí la caja, el banco o préstamos de socios.');
+    // Sin finanzas completo, sólo en efectivo de la caja mayor (22/12/2026). La base lo vuelve a controlar.
+    if (req.usuario.finanzas_parte === 'colaboradores' && !(await c.query('SELECT fin.es_caja_mayor($1::uuid) AS ok', [b.cuenta_id])).rows[0].ok)
+      throw new ErrorUsuario('El pago se registra en efectivo de la caja mayor.');
     const concepto = `${NOMBRE_CONCEPTO[p.concepto]} · ${co.nombre}` + (p.detalle ? ` · ${p.detalle}` : '');
     const { rows: [m] } = await c.query(
       `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto) VALUES ($1, $2, 'egreso', 0, $3, $4) RETURNING id`,

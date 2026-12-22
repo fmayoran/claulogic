@@ -410,7 +410,7 @@ const cargarSesion = () => _sesion ||= api('sesion');
 function describirRoles(u) {
   if (u.es_admin) return 'Administrador';
   const R = { encargado: 'encargado', operador: 'operador', consulta: 'consulta' };
-  return [u.finanzas ? 'Finanzas' : null, !u.finanzas && u.fin_ingresos_ver ? 'Ve ingresos' : null, !u.finanzas && u.fin_proveedores ? 'Proveedores y pagos' : null, !u.finanzas && u.fin_efectivo ? 'Rinde efectivo' : null, ...u.roles.map(r => `${r.sede}: ${R[r.rol]}`)].filter(Boolean).join(' · ') || 'Sin sedes asignadas';
+  return [u.finanzas ? 'Finanzas' : null, !u.finanzas && u.fin_ingresos_ver ? 'Ve ingresos' : null, !u.finanzas && u.fin_proveedores ? 'Proveedores y pagos' : null, !u.finanzas && u.fin_efectivo ? 'Rinde efectivo' : null, !u.finanzas && u.fin_colab_efectivo ? 'Paga colaboradores' : null, ...u.roles.map(r => `${r.sede}: ${R[r.rol]}`)].filter(Boolean).join(' · ') || 'Sin sedes asignadas';
 }
 async function salir() {
   await api('sesion/salir', { method: 'POST' }).catch(() => {});

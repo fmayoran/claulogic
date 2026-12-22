@@ -67,6 +67,7 @@
 </main>
 <script src="comun.js"></script>
 <script src="graficos.js"></script>
+<script src="pago-colaborador.js"></script>
 <script>
 // Inicio (pedido de Fer, 15/11/2026): la primera pantalla de la jornada. En el centro, en orden, lo que hay que hacer para quedar al
 // día: primero las ventas de ayer de cada punto de venta (cuáles se trajeron solas, cuáles faltan, a mano o por archivo, y si sus
@@ -325,8 +326,20 @@ function atajos() {
     // Finanzas en partes (30/11/2026).
     if (u.puede.fin_proveedores) xs.push(ir('Cargar factura', 'comprobantes.html'), ir('Proveedores', 'proveedores.html'));
     if (u.puede.fin_ingresos) xs.push(ir('Proceso de ingresos', 'ingresos.html'));
+    // Pagar a colaboradores en efectivo (22/12/2026): el diálogo de siempre, con la caja mayor como única cuenta.
+    if (u.puede.fin_colab_efectivo) xs.push(el('button', { type: 'button', textContent: 'Pagar a un colaborador', onclick: pagarColaborador }));
   }
   return xs;
+}
+async function pagarColaborador() {
+  try {
+    const [{ colaboradores, conceptos }, { cuentas }, { sedes }] = await Promise.all([api('fin/colaboradores'), api('fin/cuentas'), api('sedes')]);
+    const central = sedes.find(s => s.es_central);
+    PagoColab.iniciar({ colaboradores: () => colaboradores, conceptos: () => conceptos, sedes: () => sedes.filter(s => s.activa),
+      cuentas: () => cuentas.filter(c => c.tipo === 'caja' && central && c.sede_id === central.id && !c.punto_venta), central: () => central,
+      alListo: async () => msg('Pago al colaborador registrado.', 'ok') });
+    PagoColab.abrir();
+  } catch (e) { msg(e.message, 'mal'); }
 }
 async function cargar() {
   const u = usuario;

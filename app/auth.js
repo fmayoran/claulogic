@@ -142,7 +142,7 @@ async function sesionDe(req) {
   if (!t) return null;
   const { rows: [s] } = await pool.query(
     `SELECT s.id AS sesion_id, s.metodo, s.dispositivo_id, s.ver_como, now() - s.usada_en > interval '1 minute' AS tocar,
-            u.id, u.usuario, u.nombre, u.es_admin, u.finanzas, u.fin_ingresos_ver, u.fin_proveedores, u.fin_efectivo, u.debe_cambiar_clave, u.pin_hash IS NOT NULL AS tiene_pin,
+            u.id, u.usuario, u.nombre, u.es_admin, u.finanzas, u.fin_ingresos_ver, u.fin_proveedores, u.fin_efectivo, u.fin_colab_efectivo, u.debe_cambiar_clave, u.pin_hash IS NOT NULL AS tiene_pin,
             COALESCE((SELECT pf.menu_oculto FROM org.perfil pf WHERE pf.id = u.perfil_id), '{}') AS menu_oculto,
             COALESCE((SELECT json_agg(json_build_object('sede_id', se.id, 'sede', se.nombre, 'tipo', se.tipo, 'rol', x.rol)
                                       ORDER BY se.nombre)
@@ -163,14 +163,14 @@ async function sesionDe(req) {
   const verComo = s.ver_como; s.ver_como = null;
   if (verComo && s.es_admin) {
     const { rows: [p] } = await pool.query(
-      `SELECT p.id, p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.fin_efectivo, p.menu_oculto,
+      `SELECT p.id, p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.fin_efectivo, p.fin_colab_efectivo, p.menu_oculto,
               CASE WHEN p.rol_sedes IS NULL OR p.es_admin THEN '[]'::json ELSE
                 (SELECT json_agg(json_build_object('sede_id', se.id, 'sede', se.nombre, 'tipo', se.tipo, 'rol', p.rol_sedes) ORDER BY se.nombre)
                    FROM org.sede se WHERE se.activa) END AS roles
          FROM org.perfil p WHERE p.id = $1`, [verComo]);
     if (p) Object.assign(s, { admin_real: true, ver_como: { id: p.id, nombre: p.nombre }, es_admin: p.es_admin, finanzas: p.finanzas,
       fin_ingresos_ver: p.fin_ingresos_ver && !p.finanzas, fin_proveedores: p.fin_proveedores && !p.finanzas,
-      fin_efectivo: p.fin_efectivo && !p.finanzas, roles: p.roles || [], menu_oculto: p.menu_oculto });
+      fin_efectivo: p.fin_efectivo && !p.finanzas, fin_colab_efectivo: p.fin_colab_efectivo && !p.finanzas, roles: p.roles || [], menu_oculto: p.menu_oculto });
   }
   return s;
 }
@@ -217,6 +217,8 @@ function puede(u, permiso) {
     case 'fin_proveedores': return !!u.finanzas || !!u.fin_proveedores;
     // Rendir el efectivo de los locales a la caja mayor y cargar diferencias de caja (22/12/2026).
     case 'fin_efectivo': return !!u.finanzas || !!u.fin_efectivo;
+    // Pagar a colaboradores en efectivo desde la caja mayor (22/12/2026).
+    case 'fin_colab_efectivo': return !!u.finanzas || !!u.fin_colab_efectivo;
     case 'proveedor': return puede(u, 'catalogo') || puede(u, 'fin_proveedores');
     case 'medios': return puede(u, 'admin') || puede(u, 'finanzas');
     case 'anular_pos': return puede(u, 'operar') || puede(u, 'finanzas');
@@ -321,9 +323,12 @@ const FIN_PROVEEDORES_LECTURA = /^\/fin\/(cuentas|rubros|cheques|pagos-sin-factu
 const FIN_INGRESOS_LECTURA = /^\/(fin\/(procesadores\/resumen|procesadores\/[^/]+\/operaciones|conciliacion(\/(ingresos-libres|medios-para\/[^/]+))?|tesoreria\/[a-z-]+(\/movimientos)?|cuentas(\/[^/]+\/(movimientos|cuadre|sin-conciliar))?|liquidaciones|rubros)|pos\/.+)$/;
 // Rendir efectivo (22/12/2026): rendir y la diferencia de caja; la base controla que sea el efectivo de un local a la caja mayor.
 const FIN_EFECTIVO = /^\/pos\/efectivo\/[^/]+\/(rendir|diferencia)$/;
+// Pagar a colaboradores en efectivo (22/12/2026): registrar el pago, y lo que lee el diálogo (la lista acotada, sus pagos y las cuentas).
+const FIN_COLAB = /^\/fin\/colaboradores\/pagos$/, FIN_COLAB_LECTURA = /^\/fin\/(colaboradores(\/pagos)?|cuentas)$/;
 function parteFinanzas(req) {
   const u = req.usuario, lee = req.method === 'GET' || req.method === 'HEAD';
   if (u.fin_efectivo && req.method === 'POST' && FIN_EFECTIVO.test(req.path)) return 'efectivo';
+  if (u.fin_colab_efectivo && ((req.method === 'POST' && FIN_COLAB.test(req.path)) || (lee && FIN_COLAB_LECTURA.test(req.path)))) return 'colaboradores';
   if (u.fin_proveedores && (FIN_PROVEEDORES.test(req.path) || (lee && FIN_PROVEEDORES_LECTURA.test(req.path)))) return 'proveedores';
   // La conciliación, sólo del lado de los ingresos (la de egresos muestra a quién se pagó).
   if ((u.fin_ingresos_ver || u.fin_efectivo) && lee && FIN_INGRESOS_LECTURA.test(req.path) && (req.path !== '/fin/conciliacion' || req.query.lado === 'ingresos')) return 'ingresos';
@@ -372,10 +377,10 @@ const r = express.Router();
 
 function publico(u) {
   return { id: u.id, usuario: u.usuario, nombre: u.nombre, es_admin: u.es_admin, finanzas: u.finanzas,
-           fin_ingresos_ver: u.fin_ingresos_ver, fin_proveedores: u.fin_proveedores, fin_efectivo: u.fin_efectivo, roles: u.roles,
+           fin_ingresos_ver: u.fin_ingresos_ver, fin_proveedores: u.fin_proveedores, fin_efectivo: u.fin_efectivo, fin_colab_efectivo: u.fin_colab_efectivo, roles: u.roles,
            tiene_pin: u.tiene_pin, metodo: u.metodo, en_dispositivo: !!u.dispositivo_id,
            debe_cambiar_clave: u.debe_cambiar_clave,
-           puede: Object.fromEntries(['ver', 'operar', 'gestionar', 'catalogo', 'admin', 'finanzas', 'fin_ingresos', 'fin_proveedores', 'fin_efectivo'].map(p => [p, puede(u, p)])),
+           puede: Object.fromEntries(['ver', 'operar', 'gestionar', 'catalogo', 'admin', 'finanzas', 'fin_ingresos', 'fin_proveedores', 'fin_efectivo', 'fin_colab_efectivo'].map(p => [p, puede(u, p)])),
            avisos: u.avisos || 0, menu_oculto: u.menu_oculto || [], ver_como: u.ver_como || null, admin_real: !!(u.admin_real || u.es_admin), perfiles: u.perfiles || [] };
 }
 

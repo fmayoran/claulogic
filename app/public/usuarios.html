@@ -76,6 +76,7 @@
       <label class="check"><input type="checkbox" name="fin_ingresos_ver"> Ver el proceso de ingresos (sin ejecutarlo: no trae ventas, no rinde ni concilia)</label>
       <label class="check"><input type="checkbox" name="fin_proveedores"> Proveedores y pagos (facturas de proveedor, órdenes de pago desde las cajas, cuenta corriente)</label>
       <label class="check"><input type="checkbox" name="fin_efectivo"> Rendir efectivo (el de los locales a la caja mayor, con sus gastos, y diferencias de caja, que se le avisan al administrador)</label>
+      <label class="check"><input type="checkbox" name="fin_colab_efectivo"> Pagar colaboradores en efectivo (desde la caja mayor, en Inicio)</label>
     </div>
     <div class="roles" id="roles"></div>
     </div>
@@ -108,6 +109,7 @@
         <label class="check"><input type="checkbox" name="fin_ingresos_ver"> Ver el proceso de ingresos (sin ejecutarlo)</label>
         <label class="check"><input type="checkbox" name="fin_proveedores"> Proveedores y pagos</label>
         <label class="check"><input type="checkbox" name="fin_efectivo"> Rendir efectivo (a la caja mayor; las diferencias de caja se le avisan al administrador)</label>
+        <label class="check"><input type="checkbox" name="fin_colab_efectivo"> Pagar colaboradores en efectivo (desde la caja mayor)</label>
       </div>
       <label>Rol en todas las sedes<select name="rol_sedes" data-nativo></select></label>
     </div>
@@ -149,7 +151,7 @@ const f = $('#f');
 
 function permisosPerfil(p) {
   if (p.es_admin) return 'Administrador: todo, en todas las sedes';
-  return [p.finanzas ? 'Finanzas' : null, p.fin_ingresos_ver ? 'Ve ingresos' : null, p.fin_proveedores ? 'Proveedores y pagos' : null, p.fin_efectivo ? 'Rinde efectivo' : null,
+  return [p.finanzas ? 'Finanzas' : null, p.fin_ingresos_ver ? 'Ve ingresos' : null, p.fin_proveedores ? 'Proveedores y pagos' : null, p.fin_efectivo ? 'Rinde efectivo' : null, p.fin_colab_efectivo ? 'Paga colaboradores en efectivo' : null,
           p.rol_sedes ? `${ROL[p.rol_sedes].toLowerCase()} en todas las sedes` : null,
           (p.menu_oculto || []).length ? `esconde ${p.menu_oculto.length} pantalla(s) del menú` : null].filter(Boolean).join(' · ');
 }
@@ -157,7 +159,7 @@ function acceso(u) {
   const p = perfiles.find(x => x.id === u.perfil_id);
   if (p) return p.nombre;
   if (u.es_admin) return 'Administrador (personalizado)';
-  return [u.finanzas ? 'Finanzas' : null, u.fin_ingresos_ver ? 'Ve ingresos' : null, u.fin_proveedores ? 'Proveedores y pagos' : null, u.fin_efectivo ? 'Rinde efectivo' : null,
+  return [u.finanzas ? 'Finanzas' : null, u.fin_ingresos_ver ? 'Ve ingresos' : null, u.fin_proveedores ? 'Proveedores y pagos' : null, u.fin_efectivo ? 'Rinde efectivo' : null, u.fin_colab_efectivo ? 'Paga colaboradores en efectivo' : null,
           ...u.roles.map(r => `${(sedes.find(s => s.id === r.sede_id) || {}).nombre || '?'}: ${ROL[r.rol].toLowerCase()}`)].filter(Boolean).join(' · ');
 }
 function estados(u) {
@@ -225,7 +227,7 @@ function abrir(u = null) {
   $('#activoWrap').hidden = !u; $('#extra').hidden = !u;
   opciones(f.perfil_id, [...perfiles.map(p => [p.id, p.nombre]), ['', 'Personalizado (permisos sueltos)']],
     u ? (u.perfil_id || '') : ((perfiles.find(p => !p.es_admin) || {}).id || ''));
-  if (u) { f.nombre.value = u.nombre; f.usuario.value = u.usuario; f.es_admin.checked = u.es_admin; f.activo.checked = u.activo; f.finanzas.checked = u.finanzas; f.fin_ingresos_ver.checked = !!u.fin_ingresos_ver; f.fin_proveedores.checked = !!u.fin_proveedores; f.fin_efectivo.checked = !!u.fin_efectivo; }
+  if (u) { f.nombre.value = u.nombre; f.usuario.value = u.usuario; f.es_admin.checked = u.es_admin; f.activo.checked = u.activo; f.finanzas.checked = u.finanzas; f.fin_ingresos_ver.checked = !!u.fin_ingresos_ver; f.fin_proveedores.checked = !!u.fin_proveedores; f.fin_efectivo.checked = !!u.fin_efectivo; f.fin_colab_efectivo.checked = !!u.fin_colab_efectivo; }
   parcial();
   pintarRoles(u); f.es_admin.onchange(); verPerfil();
   $('#desbloquear').hidden = !(u && (u.bloqueado || u.pin_inhabilitado));
@@ -257,7 +259,7 @@ f.onsubmit = async e => {
   e.preventDefault();
   const roles = f.es_admin.checked ? [] : $$('#roles select').filter(s => s.value).map(s => ({ sede_id: s.dataset.sede, rol: s.value }));
   const body = { nombre: f.nombre.value, usuario: f.usuario.value, perfil_id: f.perfil_id.value || null, es_admin: f.es_admin.checked, finanzas: f.finanzas.checked,
-                 fin_ingresos_ver: f.fin_ingresos_ver.checked, fin_proveedores: f.fin_proveedores.checked, fin_efectivo: f.fin_efectivo.checked,
+                 fin_ingresos_ver: f.fin_ingresos_ver.checked, fin_proveedores: f.fin_proveedores.checked, fin_efectivo: f.fin_efectivo.checked, fin_colab_efectivo: f.fin_colab_efectivo.checked,
                  activo: actual ? f.activo.checked : true, roles };
   if (actual && actual.activo && !body.activo && !confirm(`¿Desactivar a ${actual.nombre}? Sale en el momento de todas sus sesiones.`)) return;
   $('#guardar').disabled = true;
@@ -275,7 +277,7 @@ function abrirPerfil(p = null) {
   perfilActual = p; fp.reset(); $('#msgPerfil').textContent = '';
   $('#tituloPerfil').textContent = p ? p.nombre : 'Nuevo perfil';
   opciones(fp.rol_sedes, Object.entries(ROL), p ? (p.rol_sedes || '') : '', 'Sin sedes');
-  if (p) { fp.nombre.value = p.nombre; ['es_admin', 'finanzas', 'fin_ingresos_ver', 'fin_proveedores', 'fin_efectivo'].forEach(k => { fp[k].checked = p[k]; }); }
+  if (p) { fp.nombre.value = p.nombre; ['es_admin', 'finanzas', 'fin_ingresos_ver', 'fin_proveedores', 'fin_efectivo', 'fin_colab_efectivo'].forEach(k => { fp[k].checked = p[k]; }); }
   $('#pUsuarios').textContent = p ? (p.usuarios.length ? `Lo tienen: ${p.usuarios.join(', ')}. Al guardar, les cambian los permisos.` : 'No lo tiene ningún usuario.') : '';
   $('#borrarPerfil').hidden = !p || p.usuarios.length > 0;
   pintarMenu(p ? p.menu_oculto || [] : []);
@@ -305,7 +307,7 @@ $('#nuevoPerfil').onclick = () => abrirPerfil();
 fp.onsubmit = async e => {
   e.preventDefault();
   const body = { nombre: fp.nombre.value, es_admin: fp.es_admin.checked, finanzas: fp.finanzas.checked,
-                 fin_ingresos_ver: fp.fin_ingresos_ver.checked, fin_proveedores: fp.fin_proveedores.checked, fin_efectivo: fp.fin_efectivo.checked, rol_sedes: fp.rol_sedes.value || null, menu_oculto: menuOculto() };
+                 fin_ingresos_ver: fp.fin_ingresos_ver.checked, fin_proveedores: fp.fin_proveedores.checked, fin_efectivo: fp.fin_efectivo.checked, fin_colab_efectivo: fp.fin_colab_efectivo.checked, rol_sedes: fp.rol_sedes.value || null, menu_oculto: menuOculto() };
   if (perfilActual && perfilActual.usuarios.length && !confirm(`Cambian los permisos de ${perfilActual.usuarios.join(', ')}. ¿Seguís?`)) return;
   $('#guardarPerfil').disabled = true;
   try {

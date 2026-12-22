@@ -221,6 +221,11 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
 - **Menú por perfil** (Fer, 22/12/2026; migración 20261196): `org.perfil.menu_oculto` (los href del menú de `comun.js` que no muestra;
   se eligen en el perfil, un tilde por área y por pantalla). Es sólo el menú: los permisos no cambian. Operaciones no ve Ventas importadas,
   Abastecimiento ni Producción (todavía no se usan).
+- **Pagar colaboradores en efectivo** (Fer, 22/12/2026; migración 20261197): casilla `fin_colab_efectivo` (usuario y perfil; Operaciones la
+  tiene). En Inicio, "Pagar a un colaborador" abre el diálogo de siempre (`PagoColab`) con la caja mayor como única cuenta. `FIN_COLAB` en
+  `auth.js` abre `POST /fin/colaboradores/pagos` y lo que lee el diálogo; `GET /fin/colaboradores` le da sólo los activos, con lo que cobran
+  y lo pagado (sin datos personales), y sus pagos se piden por colaborador. La base: con este permiso sólo un egreso de la caja mayor
+  (`fin.movimiento_tes_firma`), atado a un colaborador al terminar la transacción (`fin.movimiento_tes_colaborador`, diferido).
 - Entrada con **usuario y clave** (scrypt N=2^15, ojo con la RAM antes de subirlo). Cookie HttpOnly,
   SameSite=Lax, en la base sólo el sha256 del token. Las mutaciones exigen `application/json` (CSRF).
   12 h de inactividad, 7 días como máximo. Al quinto fallo, 15 min de bloqueo; además, freno por IP.
