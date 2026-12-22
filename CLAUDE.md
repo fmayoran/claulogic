@@ -962,7 +962,9 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
     **Gastos pagados con el efectivo** (pedido de Fer, 25/11/2026: la diferencia entre lo cobrado y lo rendido eran gastos pagados por caja,
     y quedaba pendiente en el último día): en el mismo diálogo de rendir, "+ Agregar gasto" suma renglones con importe, rubro, proveedor
     opcional y detalle; el importe que llegó se calcula solo (días elegidos − gastos) mientras no se toque a mano, y con gastos puede ser
-    cero. `POST /pos/efectivo/:id/rendir` con `gastos`, en una transacción: cada gasto es un egreso de "Efectivo · <local>" con la fecha
+    cero. **Rendir más de lo pendiente** (Fer, 22/12/2026: arrastre de caja de días anteriores): el excedente se asienta como **sobrante de
+    caja** en la misma rendición (`sobrante_motivo`, obligatorio; aviso al administrador si no lo cargó él) y entra todo a la caja; si pasa
+    seguido, se busca otra forma. `POST /pos/efectivo/:id/rendir` con `gastos`, en una transacción: cada gasto es un egreso de "Efectivo · <local>" con la fecha
     del último día elegido, concepto "Gasto pagado con el efectivo · <local>: <detalle>", clasificado con su rubro y el local (los rubros
     del centro van a la central por el trigger); después la transferencia de lo que llegó. Con proveedor, su comprobante X pagado
     (`armarComprobantes`, aparte: si falla, el gasto queda y la pantalla lo avisa).

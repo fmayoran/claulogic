@@ -216,6 +216,7 @@ body.solo-ver.rinde-efectivo main #efectivo button{display:inline-flex !importan
     </div>
     <div class="fila"><label>Importe que llegó *<input name="importe" inputmode="numeric"></label><label>Fecha *<input name="fecha" type="date"></label></div>
     <p class="ayuda" id="rQueda" hidden></p>
+    <label id="rSobra" hidden>De dónde viene lo que sobra *<input name="sobrante_motivo" maxlength="200"></label>
     <div class="fila"><label>Entra en *<select name="destino_id"></select></label></div>
     <div class="fila"><label>Detalle<input name="concepto" placeholder="quién lo trajo, número de depósito…"></label></div>
     <div class="acciones"><button type="submit" class="prim">Rendir</button><button type="button" id="rCancelar">Cancelar</button><span class="msg" id="msgR"></span></div>
@@ -976,7 +977,7 @@ async function abrirRendir(p) {
   opciones(fR.destino_id, destinos.map(c => [c.id, c.nombre + (c.sede ? ` (${c.sede})` : '')]), (destinos.find(c => c.tipo === 'caja') || destinos[0] || {}).id);
   $('#rTitulo').textContent = `Rendir efectivo · ${p.nombre}`;
   $('#rAyuda').textContent = `A rendir: ${pesos(p.efectivo_a_rendir)}. Si el local pagó gastos con la caja, cargalos abajo y el importe que llegó se calcula solo. Lo que se perdió va como diferencia.`;
-  fR.fecha.value = hoy(); fR.concepto.value = '';
+  fR.fecha.value = hoy(); fR.concepto.value = ''; fR.sobrante_motivo.value = 'Arrastre de caja de días anteriores'; $('#rSobra').hidden = true;
   // Los días a rendir (pedido de Fer, 08/11/2026). Desde el 25/11/2026 se eligen sueltos: la rendición guarda qué días cubre
   // (fin.efectivo_aplicado) y los que no se tildan siguen pendientes. El importe es la suma, y se puede corregir si llegó menos.
   const pend = p.dias.filter(d => centavos(d.efectivo_pendiente) > 0n).reverse();
@@ -991,7 +992,11 @@ async function abrirRendir(p) {
     const v = String(fR.importe.value).replace(/\./g, '').trim(), imp = v === '' ? 0n : /^\d+$/.test(v) ? BigInt(v) * 100n : null;
     const g = totalGastos(), q = imp === null ? 0n : elegido - imp - g;
     $('#rQueda').hidden = !(imp !== null && (imp > 0n || g > 0n) && q !== 0n);
+    // Más que todo lo pendiente del local (Fer, 22/12/2026): lo que sobra va como sobrante de caja, con su motivo.
+    const sobra = imp === null ? 0n : imp + g - centavos(p.efectivo_a_rendir);
+    $('#rSobra').hidden = sobra <= 0n;
     $('#rQueda').textContent = q > 0n ? `Quedan ${pesos(deCentavos(q))} de estos días pendientes de rendir en el efectivo del local: si se usaron para pagar algo, cargalo arriba como gasto.`
+      : sobra > 0n ? `Es ${pesos(deCentavos(sobra))} más de lo que el local tiene a rendir: va como sobrante de caja y entra todo a la caja.`
       : `Es ${pesos(deCentavos(-q))} más que los días elegidos: cubre también los días siguientes.`;
   };
   importeAuto = () => { if (!importeTocado) { const r = elegido - totalGastos(); fR.importe.value = r > 0n ? miles(deCentavos(r)) : ''; } queda(); };
@@ -1082,10 +1087,11 @@ fR.onsubmit = async e => {
     // Los días elegidos con su pendiente: el servidor reparte lo rendido entre ellos, del más viejo al más nuevo.
     const dias = rSel.filas.filter(f => f.dia).map(f => ({ dia: f.dia, importe: deCentavos(f.imp) }));
     const d = await api(`pos/efectivo/${actual.id}/rendir`, { method: 'POST', body: { importe: fR.importe.value, fecha: fR.fecha.value, destino_id: fR.destino_id.value, gastos, dias,
+      sobrante_motivo: $('#rSobra').hidden ? null : fR.sobrante_motivo.value.trim(),
       concepto: fR.concepto.value.trim() || (fR.concepto.placeholder.startsWith('Efectivo') ? fR.concepto.placeholder : '') } });
     const errs = d.comprobantes ? d.comprobantes.errores : [];
     $('#dlgRendir').close();
-    msg(`Efectivo de ${actual.nombre} rendido${gastos.length ? `, con ${gastos.length} gasto(s) del local` : ''}.`
+    msg(`Efectivo de ${actual.nombre} rendido${gastos.length ? `, con ${gastos.length} gasto(s) del local` : ''}${d.sobrante ? `, y ${pesos(d.sobrante)} de sobrante de caja` : ''}.`
       + (errs.length ? ` No se armó el comprobante de: ${errs.map(e => e.nombre + ' (' + e.error + ')').join('; ')}.` : ''), errs.length ? 'aviso' : 'ok');
     await refrescar();
   } catch (err) { msg(err.message, 'mal', '#msgR'); }

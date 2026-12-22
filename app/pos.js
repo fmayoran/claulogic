@@ -2215,7 +2215,25 @@ r.post('/pos/efectivo/:integracion/rendir', h(async (req, res) => {
       d.resto -= x; r -= x;
     }
   };
+  // Rendir más de lo pendiente (Fer, 22/12/2026: arrastre de caja de días anteriores): lo que sobra se asienta como sobrante de caja
+  // en la misma rendición, con su motivo, y queda un aviso para el administrador si no lo cargó él. Si pasa seguido, se busca otra forma.
+  const motivoSobrante = texto(req.body.sobrante_motivo);
+  let sobrante = 0n;
   const movs = await enTransaccion(async c => {
+    await c.query('SELECT 1 FROM fin.cuenta WHERE id = $1 FOR UPDATE', [integ.cuenta_efectivo_id]);
+    const { rows: [sd] } = await c.query('SELECT COALESCE((SELECT saldo FROM fin.saldo_cuenta WHERE cuenta_id = $1), 0)::text AS saldo', [integ.cuenta_efectivo_id]);
+    const saldo = centavos(sd.saldo);
+    if (total > saldo) {
+      sobrante = total - saldo;
+      if (!motivoSobrante) throw new ErrorUsuario(`Es ${$p(deCentavos(sobrante))} más de lo que ${integ.nombre} tiene a rendir: indicá de dónde viene (va como sobrante de caja).`);
+      await c.query(
+        `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto, gasto)
+         VALUES (COALESCE($1::date, current_date), $2, 'ingreso', $3, 0, $4, 'otro')`,
+        [dia, integ.cuenta_efectivo_id, deCentavos(sobrante), `Sobrante de caja · ${integ.nombre}: ${motivoSobrante}`]);
+      if (!req.usuario.es_admin)
+        await c.query(`INSERT INTO org.aviso (tipo, texto, enlace, creado_por) VALUES ('diferencia_caja', $1, 'ingresos.html#efectivo', $2)`,
+          [`${req.usuario.nombre} rindió ${$p(deCentavos(sobrante))} más de lo pendiente en ${integ.nombre} (sobrante de caja): ${motivoSobrante}`, req.usuario.usuario]);
+    }
     await alcanzaEfectivo(c, integ, deCentavos(total), 'rendir');
     const ids = [];
     for (const g of gastos) {
@@ -2239,7 +2257,7 @@ r.post('/pos/efectivo/:integracion/rendir', h(async (req, res) => {
   // Con proveedor, su comprobante X pagado con el gasto (como en la grilla de egresos). Va aparte: si falla, el gasto ya quedó registrado.
   const conProv = movs.filter(m => m.proveedor_id);
   const comprobantes = conProv.length ? await require('./finanzas').armarComprobantes(conProv.map(m => ({ proveedor_id: m.proveedor_id, pagos: [m.id] }))) : null;
-  res.status(201).json({ ok: true, gastos: movs.length, comprobantes });
+  res.status(201).json({ ok: true, gastos: movs.length, comprobantes, sobrante: sobrante ? deCentavos(sobrante) : null });
 }));
 
 // Diferencia de caja: lo que falta (o sobra) del efectivo del punto de venta, con su motivo. Deja la cuenta a rendir
