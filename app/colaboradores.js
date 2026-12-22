@@ -87,7 +87,7 @@ r.get('/fin/colaboradores', h(async (req, res) => {
   // Quien sólo paga en efectivo (22/12/2026) ve lo justo para pagar: los activos, con lo que cobran y lo pagado; sin datos personales.
   if (req.usuario.finanzas_parte === 'colaboradores')
     return res.json({ ok: true, conceptos: CONCEPTOS, colaboradores: rows.filter(c => c.activo).map(c => ({ id: c.id, nombre: c.nombre, tipo: c.tipo,
-      modalidad: c.modalidad, puesto: c.puesto, sede_id: c.sede_id, sede: c.sede, importe_ref: c.importe_ref, activo: c.activo, pagado_mes: c.pagado_mes })) });
+      modalidad: c.modalidad, puesto: c.puesto, con_recibo: c.con_recibo, sede_id: c.sede_id, sede: c.sede, importe_ref: c.importe_ref, activo: c.activo, pagado_mes: c.pagado_mes })) });
   res.json({ ok: true, colaboradores: rows, conceptos: CONCEPTOS });
 }));
 

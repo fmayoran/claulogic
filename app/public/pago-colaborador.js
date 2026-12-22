@@ -130,7 +130,10 @@ const PagoColab = (() => {
   }
   function colPago() {
     const c = col();
-    opciones(fp.concepto, (c ? o.conceptos()[c.tipo] : []).map(x => [x, CONCEPTO[x]]), c ? (c.tipo === 'fijo' ? 'sueldo' : c.modalidad || 'jornal') : null);
+    // Sin colaborador elegido, el concepto dice qué falta (22/12/2026: se desplegaba vacío).
+    if (c) opciones(fp.concepto, o.conceptos()[c.tipo].map(x => [x, CONCEPTO[x]]), c.tipo === 'fijo' ? 'sueldo' : c.modalidad || 'jornal');
+    else opciones(fp.concepto, [], '', 'Elegí primero el colaborador');
+    fp.concepto.disabled = !c;
     if (c) fp.sede_id.value = c.sede_id;
     fp.desde.value = fp.hasta.value = ''; fp.importe.value = ''; delete fp.importe.dataset.tocado; conceptoPago();
   }
