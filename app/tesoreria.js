@@ -3304,6 +3304,10 @@ async function vincularOperaciones(prId) {
        JOIN pos.medio m ON m.id = p.medio_id JOIN fin.medio_pago mp ON mp.id = m.medio_pago_id
       WHERE o.procesador_id = $1 AND o.ticket_pago_id IS NULL AND o.estado = 'Confirmada'
         AND NOT EXISTS (SELECT 1 FROM fin.operacion_portal x WHERE x.ticket_pago_id = p.id)
+        -- Un cobro ya acreditado con otra línea (u otro número de operación), resuelto o en un lote no es de esta operación
+        -- (22/12/2026: diez tarjetas de Acepto del evento del 16/12 se ataron a transferencias del evento ya conciliadas en BLUE).
+        AND p.resuelto_movimiento_id IS NULL AND p.lote_id IS NULL
+        AND (p.acreditado_linea_id IS NULL OR EXISTS (SELECT 1 FROM fin.extracto_linea la WHERE la.id = p.acreditado_linea_id AND la.operacion = o.pago_cliente))
         AND (mp.procesador_id IN ${PROCS_CUENTA.replace(/\$1/g, '$2')} OR s.sociedad_id IS NOT DISTINCT FROM $3::uuid)`,
     [pr.id, pr.cuenta_acredita_id, pr.sociedad_id]);
   const pares = rows.map(r => ({ ...r, lejos: Number(r.lejos) })).filter(r => r.propio ? r.lejos <= 3 * 3600 : r.lejos === 0)
