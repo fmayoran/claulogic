@@ -142,7 +142,7 @@ async function sesionDe(req) {
   if (!t) return null;
   const { rows: [s] } = await pool.query(
     `SELECT s.id AS sesion_id, s.metodo, s.dispositivo_id, now() - s.usada_en > interval '1 minute' AS tocar,
-            u.id, u.usuario, u.nombre, u.es_admin, u.finanzas, u.fin_ingresos_ver, u.fin_proveedores, u.debe_cambiar_clave, u.pin_hash IS NOT NULL AS tiene_pin,
+            u.id, u.usuario, u.nombre, u.es_admin, u.finanzas, u.fin_ingresos_ver, u.fin_proveedores, u.fin_efectivo, u.debe_cambiar_clave, u.pin_hash IS NOT NULL AS tiene_pin,
             COALESCE((SELECT json_agg(json_build_object('sede_id', se.id, 'sede', se.nombre, 'tipo', se.tipo, 'rol', x.rol)
                                       ORDER BY se.nombre)
                         FROM org.usuario_sede x JOIN org.sede se ON se.id = x.sede_id
@@ -201,6 +201,8 @@ function puede(u, permiso) {
     // Finanzas en partes (30/11/2026): ver el proceso de ingresos sin ejecutarlo; facturas y pagos a proveedores desde cajas.
     case 'fin_ingresos': return !!u.finanzas || !!u.fin_ingresos_ver;
     case 'fin_proveedores': return !!u.finanzas || !!u.fin_proveedores;
+    // Rendir el efectivo de los locales a la caja mayor y cargar diferencias de caja (22/12/2026).
+    case 'fin_efectivo': return !!u.finanzas || !!u.fin_efectivo;
     case 'proveedor': return puede(u, 'catalogo') || puede(u, 'fin_proveedores');
     case 'medios': return puede(u, 'admin') || puede(u, 'finanzas');
     case 'anular_pos': return puede(u, 'operar') || puede(u, 'finanzas');
@@ -258,7 +260,7 @@ function filtroSedes(req) {
 // Permiso por ruta, para lo que modifica. Lo que no está en la lista exige `catalogo`: una ruta
 // nueva arranca cerrada, no abierta.
 const POLITICA = [
-  [/^\/(usuarios|perfiles|sedes|dispositivos|sociedades)(\/|$)/, 'admin'],
+  [/^\/(usuarios|perfiles|avisos|sedes|dispositivos|sociedades)(\/|$)/, 'admin'],
   [/^\/(ajustes|movimientos|lecturas|producciones)$/, 'operar'],
   [/^\/compras\/[^/]+\/recibir$/, 'operar'],
   [/^\/movimientos\/\d+\/anular$/, 'gestionar'],
@@ -292,7 +294,7 @@ const POLITICA = [
   // compra, de finanzas (y el handler lo vuelve a exigir cuando la compra trae comprobante).
   [/^\/abastecimiento\/[^/]+\/comprobante$/, 'finanzas'],
 ];
-const SOLO_ADMIN_LECTURA = /^\/(usuarios|perfiles|dispositivos|accesos)(\/|$)/;
+const SOLO_ADMIN_LECTURA = /^\/(usuarios|perfiles|avisos|dispositivos|accesos)(\/|$)/;
 
 // Finanzas en partes (pedido de Fer, 30/11/2026). Una ruta que pide finanzas se abre a quien tiene una parte si es de esa parte:
 //   · proveedores: facturas, órdenes de pago, cuenta corriente y lo que esas pantallas leen. Lo que mueve plata lo vuelve a
@@ -303,11 +305,14 @@ const FIN_PROVEEDORES_LECTURA = /^\/fin\/(cuentas|rubros|cheques|pagos-sin-factu
 // Ver ingresos y el tablero de tesorería (Fer, 30/11/2026: controlar que todo se ejecutó y avisar si algo falla): sus lecturas de
 // finanzas, y todas las de ventas (/pos/, que sin finanzas recortan importes o se niegan, como el cierre).
 const FIN_INGRESOS_LECTURA = /^\/(fin\/(procesadores\/resumen|procesadores\/[^/]+\/operaciones|conciliacion(\/(ingresos-libres|medios-para\/[^/]+))?|tesoreria\/[a-z-]+(\/movimientos)?|cuentas(\/[^/]+\/(movimientos|cuadre|sin-conciliar))?|liquidaciones|rubros)|pos\/.+)$/;
+// Rendir efectivo (22/12/2026): rendir y la diferencia de caja; la base controla que sea el efectivo de un local a la caja mayor.
+const FIN_EFECTIVO = /^\/pos\/efectivo\/[^/]+\/(rendir|diferencia)$/;
 function parteFinanzas(req) {
   const u = req.usuario, lee = req.method === 'GET' || req.method === 'HEAD';
+  if (u.fin_efectivo && req.method === 'POST' && FIN_EFECTIVO.test(req.path)) return 'efectivo';
   if (u.fin_proveedores && (FIN_PROVEEDORES.test(req.path) || (lee && FIN_PROVEEDORES_LECTURA.test(req.path)))) return 'proveedores';
   // La conciliación, sólo del lado de los ingresos (la de egresos muestra a quién se pagó).
-  if (u.fin_ingresos_ver && lee && FIN_INGRESOS_LECTURA.test(req.path) && (req.path !== '/fin/conciliacion' || req.query.lado === 'ingresos')) return 'ingresos';
+  if ((u.fin_ingresos_ver || u.fin_efectivo) && lee && FIN_INGRESOS_LECTURA.test(req.path) && (req.path !== '/fin/conciliacion' || req.query.lado === 'ingresos')) return 'ingresos';
   return null;
 }
 
@@ -351,10 +356,11 @@ const r = express.Router();
 
 function publico(u) {
   return { id: u.id, usuario: u.usuario, nombre: u.nombre, es_admin: u.es_admin, finanzas: u.finanzas,
-           fin_ingresos_ver: u.fin_ingresos_ver, fin_proveedores: u.fin_proveedores, roles: u.roles,
+           fin_ingresos_ver: u.fin_ingresos_ver, fin_proveedores: u.fin_proveedores, fin_efectivo: u.fin_efectivo, roles: u.roles,
            tiene_pin: u.tiene_pin, metodo: u.metodo, en_dispositivo: !!u.dispositivo_id,
            debe_cambiar_clave: u.debe_cambiar_clave,
-           puede: Object.fromEntries(['ver', 'operar', 'gestionar', 'catalogo', 'admin', 'finanzas', 'fin_ingresos', 'fin_proveedores'].map(p => [p, puede(u, p)])) };
+           puede: Object.fromEntries(['ver', 'operar', 'gestionar', 'catalogo', 'admin', 'finanzas', 'fin_ingresos', 'fin_proveedores', 'fin_efectivo'].map(p => [p, puede(u, p)])),
+           avisos: u.avisos || 0 };
 }
 
 // Estado: quién está adentro y, en un dispositivo de cocina, quiénes pueden entrar con PIN.
@@ -366,6 +372,8 @@ r.get('/sesion', h(async (req, res) => {
       WHERE activo AND pin_hash IS NOT NULL AND fallos_pin < 5 AND NOT debe_cambiar_clave
         AND (es_admin OR EXISTS (SELECT 1 FROM org.usuario_sede x WHERE x.usuario_id = usuario.id))
       ORDER BY nombre`));
+  // El administrador ve al entrar los avisos que no marcó (diferencias de caja cargadas sin finanzas).
+  if (s && s.es_admin) s.avisos = (await pool.query('SELECT COUNT(*)::int AS n FROM org.aviso WHERE visto_en IS NULL')).rows[0].n;
   res.json({ ok: true, usuario: s ? publico(s) : null,
              dispositivo: d ? { descripcion: d.descripcion, usuarios: pin } : null });
 }));

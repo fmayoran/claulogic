@@ -133,6 +133,7 @@
 /* Sólo ver (30/11/2026): quien tiene "Ver el proceso de ingresos" sin finanzas ve los pasos y lo que falta, sin las acciones. Lo que se
    escape igual lo rechaza el servidor. */
 body.solo-ver main button.prim, body.solo-ver main input[type=file], body.solo-ver main details.mas-acc, body.solo-ver #dlgOps #oTraer{display:none !important;}
+body.solo-ver.rinde-efectivo main #efectivo button.prim{display:inline-flex !important;}
 .solo-ver-aviso{margin:0 0 12px;padding:8px 12px;border-radius:var(--r-ctl);background:var(--info-bg);color:var(--fg);}
 </style>
 </head>
@@ -965,7 +966,9 @@ async function abrirRendir(p) {
   actual = p; msg('', '', '#msgR');
   if (!cuentas.length) ({ cuentas } = await api('fin/cuentas'));
   const efectivos = new Set(puntos.map(x => x.cuenta_efectivo_id));
-  const destinos = cuentas.filter(c => c.activa && ['caja', 'banco'].includes(c.tipo) && !efectivos.has(c.id));
+  // Sin finanzas completo, el efectivo se rinde a la caja mayor (Fer, 22/12/2026): sólo cajas, que no son el efectivo de un local.
+  const soloCaja = !(sesion && sesion.puede.finanzas);
+  const destinos = cuentas.filter(c => c.activa && (soloCaja ? ['caja'] : ['caja', 'banco']).includes(c.tipo) && !efectivos.has(c.id));
   opciones(fR.destino_id, destinos.map(c => [c.id, c.nombre + (c.sede ? ` (${c.sede})` : '')]), (destinos.find(c => c.tipo === 'caja') || destinos[0] || {}).id);
   $('#rTitulo').textContent = `Rendir efectivo · ${p.nombre}`;
   $('#rAyuda').textContent = `A rendir: ${pesos(p.efectivo_a_rendir)}. Si el local pagó gastos con la caja, cargalos abajo y el importe que llegó se calcula solo. Lo que se perdió va como diferencia.`;
@@ -1368,8 +1371,12 @@ const PINTAR = { ventas: pintarVentas, efectivo: pintarEfectivo, extractos: pint
     const { usuario: yo } = await cargarSesion();
     if (!yo.puede.finanzas) {
       document.body.classList.add('solo-ver');
+      // Rendir efectivo (22/12/2026): el paso 2 se ejecuta; lo demás, en consulta.
+      if (yo.puede.fin_efectivo) document.body.classList.add('rinde-efectivo');
       $('#pasos').before(el('p', { className: 'solo-ver-aviso',
-        textContent: 'Modo consulta: ves qué se hizo y qué falta en cada paso. Las acciones (traer ventas, rendir, importar, conciliar) las ejecuta finanzas.' }));
+        textContent: yo.puede.fin_efectivo
+          ? 'Podés rendir el efectivo de los locales a la caja mayor (paso 2). Lo demás lo ves en consulta: traer ventas, importar y conciliar lo ejecuta finanzas.'
+          : 'Modo consulta: ves qué se hizo y qué falta en cada paso. Las acciones (traer ventas, rendir, importar, conciliar) las ejecuta finanzas.' }));
     }
     await cargarDatos();
     const e = estadoPasos(), pedido = location.hash.slice(1), desdePortal = pedido === 'peya';

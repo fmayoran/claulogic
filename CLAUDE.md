@@ -203,6 +203,13 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   usuarios de un perfil con rol en las sedes (`sede_a_perfiles`). Todo lo que verifica permisos sigue leyendo `org.usuario` y
   `org.usuario_sede`. Arrancó con **Administrador** (fer) y **Operaciones** (ver ingresos, proveedores y operador en todas las sedes;
   asador.cortafuego). En Usuarios, el perfil se elige en el usuario y los perfiles se editan en su sección (`/perfiles`, administrador).
+- **Rendir efectivo** (pedido de Fer, 22/12/2026; migración 20261194): casilla `fin_efectivo` (usuario y perfil; Operaciones la tiene). En el
+  paso 2 de Ingresos (el resto sigue en consulta, `body.rinde-efectivo`) rinde el efectivo de un local con sus gastos y carga diferencias
+  de caja: `FIN_EFECTIVO` en `auth.js` corre esas dos rutas como finanzas. **Sólo a la caja mayor** (decisión de Fer; `fin.es_caja_mayor`:
+  la caja de la sede central), y la base lo vuelve a controlar en `fin.movimiento_tes_firma` (movimientos de la cuenta de efectivo de un
+  local y la entrada de su transferencia a la caja mayor). **Una diferencia de caja cargada por alguien que no es administrador deja un
+  aviso** (`org.aviso`, decisión de Fer): el administrador lo ve arriba de cualquier pantalla al entrar (`avisosAdmin` en `comun.js`, cuenta
+  en `/sesion`) hasta tocar "Visto" (`/avisos`, administrador).
 - Entrada con **usuario y clave** (scrypt N=2^15, ojo con la RAM antes de subirlo). Cookie HttpOnly,
   SameSite=Lax, en la base sólo el sha256 del token. Las mutaciones exigen `application/json` (CSRF).
   12 h de inactividad, 7 días como máximo. Al quinto fallo, 15 min de bloqueo; además, freno por IP.

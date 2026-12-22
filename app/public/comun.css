@@ -450,3 +450,9 @@ select.cb-sel{display:none !important;}
   @page{margin:12mm;}
 }
 dialog.panel-lado > .imprimir-btn.flota ~ h2{padding-right:76px;}
+
+/* Avisos para el administrador (comun.js, avisosAdmin) */
+.avisos-adm{margin:0 0 16px;padding:10px 14px;border-radius:var(--r);background:var(--aviso-bg);border-left:3px solid var(--aviso);display:grid;gap:6px;}
+.avisos-adm .aviso-fila{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.avisos-adm .aviso-fila span{flex:1;min-width:200px;}
+.avisos-adm .aviso-fila small{color:var(--mut);}

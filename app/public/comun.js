@@ -314,7 +314,29 @@ function navegacion() {
       el('div', {}, el('strong', { textContent: u.nombre }), el('span', { textContent: describirRoles(u) })));
     lateral.append(el('div', { className: 'grupo cuenta' }, quien(), ...acciones()));
     hoja.append(el('div', { className: 'grupo cuenta' }, quien(), ...acciones()));
+    if (u.es_admin && u.avisos > 0) avisosAdmin().catch(() => {});
   }).catch(() => {});
+}
+
+// Avisos para el administrador (22/12/2026: una diferencia de caja cargada sin finanzas). Arriba de cualquier pantalla al entrar,
+// hasta tocar "Visto".
+async function avisosAdmin() {
+  const { avisos } = await api('avisos');
+  const main = $('main');
+  if (!avisos.length || !main) return;
+  const caja = el('section', { className: 'avisos-adm', role: 'status' });
+  const pintar = xs => {
+    if (!xs.length) return caja.remove();
+    caja.replaceChildren(el('strong', { textContent: xs.length === 1 ? 'Un aviso para revisar' : `${xs.length} avisos para revisar` }),
+      ...xs.map(a => el('div', { className: 'aviso-fila' },
+        el('span', { textContent: a.texto }), el('small', { textContent: fechaHora(a.creado_en) }),
+        a.enlace ? el('a', { href: a.enlace, textContent: 'Ver' }) : '',
+        el('button', { type: 'button', className: 'chico', textContent: 'Visto', onclick: async () => {
+          try { await api(`avisos/${a.id}/visto`, { method: 'POST', body: {} }); pintar(xs.filter(x => x !== a)); } catch (e) { avisoFlotante(e.message, 'mal'); }
+        } }))));
+  };
+  pintar(avisos);
+  main.prepend(caja);
 }
 
 // Buscar o ir a… (Ctrl+K): las pantallas del menú que el usuario puede abrir, sin acentos ni mayúsculas. Enter abre la primera.
@@ -363,7 +385,7 @@ const cargarSesion = () => _sesion ||= api('sesion');
 function describirRoles(u) {
   if (u.es_admin) return 'Administrador';
   const R = { encargado: 'encargado', operador: 'operador', consulta: 'consulta' };
-  return [u.finanzas ? 'Finanzas' : null, !u.finanzas && u.fin_ingresos_ver ? 'Ve ingresos' : null, !u.finanzas && u.fin_proveedores ? 'Proveedores y pagos' : null, ...u.roles.map(r => `${r.sede}: ${R[r.rol]}`)].filter(Boolean).join(' · ') || 'Sin sedes asignadas';
+  return [u.finanzas ? 'Finanzas' : null, !u.finanzas && u.fin_ingresos_ver ? 'Ve ingresos' : null, !u.finanzas && u.fin_proveedores ? 'Proveedores y pagos' : null, !u.finanzas && u.fin_efectivo ? 'Rinde efectivo' : null, ...u.roles.map(r => `${r.sede}: ${R[r.rol]}`)].filter(Boolean).join(' · ') || 'Sin sedes asignadas';
 }
 async function salir() {
   await api('sesion/salir', { method: 'POST' }).catch(() => {});

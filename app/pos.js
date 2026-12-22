@@ -2189,6 +2189,9 @@ r.post('/pos/efectivo/:integracion/rendir', h(async (req, res) => {
   if (destino) {
     const { rows: [cu] } = await pool.query('SELECT tipo, activa FROM fin.cuenta WHERE id = $1::uuid', [destino]);
     if (!cu || !cu.activa || !['caja', 'banco'].includes(cu.tipo) || destino === integ.cuenta_efectivo_id) throw new ErrorUsuario('Elegí la caja o el banco donde entra el efectivo.');
+    // Con el permiso de rendir efectivo (sin finanzas completo), sólo a la caja mayor (decisión de Fer, 22/12/2026). La base lo vuelve a controlar.
+    if (req.usuario.finanzas_parte === 'efectivo' && !(await pool.query('SELECT fin.es_caja_mayor($1::uuid) AS ok', [destino])).rows[0].ok)
+      throw new ErrorUsuario('El efectivo se rinde a la caja mayor.');
   }
   const total = gastos.reduce((t, g) => t + centavos(g.importe), imp ? centavos(imp) : 0n);
   // Los días que cubre (pedido de Fer, 25/11/2026: días sueltos). Cada uno con lo que se rinde de él; lo que pase de la suma de los días
@@ -2255,6 +2258,10 @@ r.post('/pos/efectivo/:integracion/diferencia', h(async (req, res) => {
        VALUES (COALESCE($1::date, current_date), $2, $3, $4, $5, $6, 'otro')`,
       [fecha(req.body.fecha, { campo: 'La fecha' }), integ.cuenta_efectivo_id, faltante ? 'egreso' : 'ingreso', faltante ? 0 : imp, faltante ? imp : 0,
        `${faltante ? 'Faltante' : 'Sobrante'} de caja · ${integ.nombre}: ${motivo}`]);
+    // Cargada por alguien que no es administrador: el administrador lo ve al entrar (decisión de Fer, 22/12/2026).
+    if (!req.usuario.es_admin)
+      await c.query(`INSERT INTO org.aviso (tipo, texto, enlace, creado_por) VALUES ('diferencia_caja', $1, 'ingresos.html#efectivo', $2)`,
+        [`${req.usuario.nombre} cargó un ${faltante ? 'faltante' : 'sobrante'} de caja de ${$p(imp)} en ${integ.nombre}: ${motivo}`, req.usuario.usuario]);
   });
   res.status(201).json({ ok: true });
 }));
