@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pagar a un colaborador · ClauLogic</title>
+<script src="tema.js"></script>
+<link rel="stylesheet" href="comun.css">
+</head>
+<body>
+<!-- Pagar a un colaborador (Fer, 22/12/2026): el diálogo de siempre en una pantalla propia, para quien paga en efectivo desde la caja
+     mayor sin finanzas completo (y para finanzas, que además puede elegir otra cuenta). -->
+<main class="ancho">
+  <h1>Pagar a un colaborador</h1>
+  <p class="sub">Registra el pago a un colaborador: elegís quién, el concepto y el importe, y queda como egreso de la caja con su rubro y su local.</p>
+  <div class="acciones"><button type="button" class="prim" id="pagar">Registrar un pago</button><span class="msg" id="msg"></span></div>
+</main>
+<script src="comun.js"></script>
+<script src="pago-colaborador.js"></script>
+<script>
+let datos = null;
+async function abrirPago() {
+  try {
+    if (!datos) {
+      const { usuario: u } = await cargarSesion();
+      const [{ colaboradores, conceptos }, { cuentas }, { sedes }] = await Promise.all([api('fin/colaboradores'), api('fin/cuentas'), api('sedes')]);
+      const central = sedes.find(s => s.es_central);
+      // Sin finanzas completo, sólo en efectivo de la caja mayor (el servidor y la base lo vuelven a controlar).
+      const cs = u.puede.finanzas ? cuentas : cuentas.filter(c => c.tipo === 'caja' && central && c.sede_id === central.id && !c.punto_venta);
+      datos = { colaboradores, conceptos, cuentas: cs, sedes: sedes.filter(s => s.activa), central };
+      PagoColab.iniciar({ colaboradores: () => datos.colaboradores, conceptos: () => datos.conceptos, sedes: () => datos.sedes, cuentas: () => datos.cuentas,
+        central: () => datos.central, alListo: async () => { datos = null; msg('Pago registrado.', 'ok'); } });
+    }
+    PagoColab.abrir();
+  } catch (e) { msg(e.message, 'mal'); }
+}
+$('#pagar').onclick = abrirPago;
+abrirPago();
+</script>
+</body>
+</html>

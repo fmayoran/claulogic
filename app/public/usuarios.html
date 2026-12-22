@@ -113,6 +113,7 @@
       </div>
       <label>Rol en todas las sedes<select name="rol_sedes" data-nativo></select></label>
     </div>
+    <label>Pantalla de entrada<select name="inicio" data-nativo></select></label>
     <details class="menu-perfil"><summary id="pMenuRes">Menú</summary>
       <p class="ayuda">Las pantallas que ve en el menú. Es sólo el menú: lo que puede hacer lo dan los permisos de arriba.</p>
       <div id="pMenu"></div>
@@ -153,6 +154,7 @@ function permisosPerfil(p) {
   if (p.es_admin) return 'Administrador: todo, en todas las sedes';
   return [p.finanzas ? 'Finanzas' : null, p.fin_ingresos_ver ? 'Ve ingresos' : null, p.fin_proveedores ? 'Proveedores y pagos' : null, p.fin_efectivo ? 'Rinde efectivo' : null, p.fin_colab_efectivo ? 'Paga colaboradores en efectivo' : null,
           p.rol_sedes ? `${ROL[p.rol_sedes].toLowerCase()} en todas las sedes` : null,
+          p.inicio ? `entra a ${(GRUPOS.flatMap(([, ps]) => ps).find(([h]) => h === p.inicio) || [, p.inicio])[1]}` : null,
           (p.menu_oculto || []).length ? `esconde ${p.menu_oculto.length} pantalla(s) del menú` : null].filter(Boolean).join(' · ');
 }
 function acceso(u) {
@@ -280,6 +282,8 @@ function abrirPerfil(p = null) {
   if (p) { fp.nombre.value = p.nombre; ['es_admin', 'finanzas', 'fin_ingresos_ver', 'fin_proveedores', 'fin_efectivo', 'fin_colab_efectivo'].forEach(k => { fp[k].checked = p[k]; }); }
   $('#pUsuarios').textContent = p ? (p.usuarios.length ? `Lo tienen: ${p.usuarios.join(', ')}. Al guardar, les cambian los permisos.` : 'No lo tiene ningún usuario.') : '';
   $('#borrarPerfil').hidden = !p || p.usuarios.length > 0;
+  const pags = [...new Map(GRUPOS.flatMap(([, ps]) => ps).filter(([h]) => /^[a-z0-9-]+\.html$/.test(h) && h !== 'index.html')).entries()];
+  opciones(fp.inicio, [['', 'Inicio'], ...pags], p ? p.inicio || '' : '');
   pintarMenu(p ? p.menu_oculto || [] : []);
   pPartes(); sinCambios(fp);
   $('#dlgPerfil').showModal();
@@ -307,7 +311,7 @@ $('#nuevoPerfil').onclick = () => abrirPerfil();
 fp.onsubmit = async e => {
   e.preventDefault();
   const body = { nombre: fp.nombre.value, es_admin: fp.es_admin.checked, finanzas: fp.finanzas.checked,
-                 fin_ingresos_ver: fp.fin_ingresos_ver.checked, fin_proveedores: fp.fin_proveedores.checked, fin_efectivo: fp.fin_efectivo.checked, fin_colab_efectivo: fp.fin_colab_efectivo.checked, rol_sedes: fp.rol_sedes.value || null, menu_oculto: menuOculto() };
+                 fin_ingresos_ver: fp.fin_ingresos_ver.checked, fin_proveedores: fp.fin_proveedores.checked, fin_efectivo: fp.fin_efectivo.checked, fin_colab_efectivo: fp.fin_colab_efectivo.checked, rol_sedes: fp.rol_sedes.value || null, menu_oculto: menuOculto(), inicio: fp.inicio.value || null };
   if (perfilActual && perfilActual.usuarios.length && !confirm(`Cambian los permisos de ${perfilActual.usuarios.join(', ')}. ¿Seguís?`)) return;
   $('#guardarPerfil').disabled = true;
   try {

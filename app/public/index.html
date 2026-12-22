@@ -67,7 +67,6 @@
 </main>
 <script src="comun.js"></script>
 <script src="graficos.js"></script>
-<script src="pago-colaborador.js"></script>
 <script>
 // Inicio (pedido de Fer, 15/11/2026): la primera pantalla de la jornada. En el centro, en orden, lo que hay que hacer para quedar al
 // día: primero las ventas de ayer de cada punto de venta (cuáles se trajeron solas, cuáles faltan, a mano o por archivo, y si sus
@@ -327,27 +326,10 @@ function atajos() {
     if (u.puede.fin_proveedores) xs.push(ir('Cargar factura', 'comprobantes.html'), ir('Proveedores', 'proveedores.html'));
     if (u.puede.fin_ingresos) xs.push(ir('Proceso de ingresos', 'ingresos.html'));
     // Pagar a colaboradores en efectivo (22/12/2026): el diálogo de siempre, con la caja mayor como única cuenta.
-    if (u.puede.fin_colab_efectivo) xs.push(el('button', { type: 'button', textContent: 'Pagar a un colaborador', onclick: pagarColaborador }));
+    if (u.puede.fin_colab_efectivo) xs.push(ir('Pagar a un colaborador', 'pagar-colaborador.html'));
   }
   return xs;
 }
-async function pagarColaborador() {
-  try {
-    const [{ colaboradores, conceptos }, { cuentas }, { sedes }] = await Promise.all([api('fin/colaboradores'), api('fin/cuentas'), api('sedes')]);
-    const central = sedes.find(s => s.es_central);
-    PagoColab.iniciar({ colaboradores: () => colaboradores, conceptos: () => conceptos, sedes: () => sedes.filter(s => s.activa),
-      cuentas: () => cuentas.filter(c => c.tipo === 'caja' && central && c.sede_id === central.id && !c.punto_venta), central: () => central,
-      alListo: async () => msg('Pago al colaborador registrado.', 'ok') });
-    PagoColab.abrir();
-  } catch (e) { msg(e.message, 'mal'); }
-}
-// Desde el menú (Colaboradores > Pagar a un colaborador): Inicio con el diálogo abierto.
-function pagarDesdeMenu() {
-  if (location.hash !== '#pagar-colaborador') return;
-  history.replaceState(null, '', location.pathname + location.search);
-  if (usuario && usuario.puede.fin_colab_efectivo) pagarColaborador();
-}
-window.addEventListener('hashchange', pagarDesdeMenu);
 async function cargar() {
   const u = usuario;
   alertas.length = 0; alDia.length = 0;
@@ -517,8 +499,9 @@ function revisar(g) {
 (async () => {
   const { usuario: u } = await cargarSesion();
   usuario = u;
+  // Un perfil con otra pantalla de entrada no ve Inicio (Fer, 22/12/2026: Operaciones entra al Tablero de ventas).
+  if (u.inicio) return location.replace(u.inicio);
   $('#atajos').replaceChildren(...atajos());
-  pagarDesdeMenu();
   const h = new Date(hoy() + 'T12:00:00');
   $('#cuando').textContent = `${DIAS_SEM[h.getDay()][0].toUpperCase()}${DIAS_SEM[h.getDay()].slice(1)} ${fecha(hoy())} · la jornada arranca con las ventas de ayer, ${corta(AYER)}`;
   indicadores(u).catch(() => {});

@@ -139,7 +139,7 @@ r.put('/usuarios/:id', noSistema, h(async (req, res) => {
 // Permisos con nombre (22/12/2026). El perfil manda: cambiarlo cambia a todos sus usuarios (trigger org.perfil_a_usuarios).
 r.get('/perfiles', h(async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT p.id, p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.fin_efectivo, p.fin_colab_efectivo, p.rol_sedes, p.menu_oculto,
+    `SELECT p.id, p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.fin_efectivo, p.fin_colab_efectivo, p.rol_sedes, p.menu_oculto, p.inicio,
             COALESCE((SELECT json_agg(u.nombre ORDER BY u.nombre) FROM org.usuario u WHERE u.perfil_id = p.id AND u.activo), '[]') AS usuarios
        FROM org.perfil p ORDER BY p.es_admin DESC, p.nombre`);
   res.json({ ok: true, perfiles: rows });
@@ -156,6 +156,7 @@ function leerPerfil(b) {
     fin_colab_efectivo: !b.es_admin && !b.finanzas && !!b.fin_colab_efectivo,
     rol_sedes: !b.es_admin && b.rol_sedes ? b.rol_sedes : null,
     // Sólo el menú (22/12/2026): las pantallas que el perfil no muestra.
+    inicio: /^[a-z0-9-]+\.html$/.test(String(b.inicio || '')) && b.inicio !== 'index.html' ? b.inicio : null,
     menu_oculto: Array.isArray(b.menu_oculto) ? [...new Set(b.menu_oculto.map(String).filter(x => /^[a-z0-9-]+\.html(\?[a-z_=0-9]+)?$/.test(x)))] : [],
   };
   if (p.rol_sedes && !ROLES.includes(p.rol_sedes)) throw new ErrorUsuario('Rol inválido.');
@@ -171,8 +172,8 @@ r.post('/perfiles', h(async (req, res) => {
   const p = leerPerfil(req.body);
   const id = await enTransaccion(async c => {
     const { rows: [n] } = await c.query(
-      `INSERT INTO org.perfil (nombre, es_admin, finanzas, fin_ingresos_ver, fin_proveedores, rol_sedes, fin_efectivo, menu_oculto, fin_colab_efectivo)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.rol_sedes, p.fin_efectivo, p.menu_oculto, p.fin_colab_efectivo]).catch(nombreRepetido);
+      `INSERT INTO org.perfil (nombre, es_admin, finanzas, fin_ingresos_ver, fin_proveedores, rol_sedes, fin_efectivo, menu_oculto, fin_colab_efectivo, inicio)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.rol_sedes, p.fin_efectivo, p.menu_oculto, p.fin_colab_efectivo, p.inicio]).catch(nombreRepetido);
     await registrarAcceso(c, { usuario: null, evento: 'perfil', req, por: req.usuario.usuario, detalle: `alta de ${p.nombre}: ${descPerfil(p)}` });
     return n.id;
   });
@@ -183,9 +184,9 @@ r.put('/perfiles/:id', h(async (req, res) => {
   const p = leerPerfil(req.body);
   const ok = await enTransaccion(async c => {
     const { rows: [n] } = await c.query(
-      `UPDATE org.perfil SET nombre = $1, es_admin = $2, finanzas = $3, fin_ingresos_ver = $4, fin_proveedores = $5, rol_sedes = $6, fin_efectivo = $8, menu_oculto = $9, fin_colab_efectivo = $10
+      `UPDATE org.perfil SET nombre = $1, es_admin = $2, finanzas = $3, fin_ingresos_ver = $4, fin_proveedores = $5, rol_sedes = $6, fin_efectivo = $8, menu_oculto = $9, fin_colab_efectivo = $10, inicio = $11
         WHERE id = $7 RETURNING (SELECT COUNT(*)::int FROM org.usuario u WHERE u.perfil_id = $7) AS usuarios`,
-      [p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.rol_sedes, req.params.id, p.fin_efectivo, p.menu_oculto, p.fin_colab_efectivo]).catch(nombreRepetido);
+      [p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.rol_sedes, req.params.id, p.fin_efectivo, p.menu_oculto, p.fin_colab_efectivo, p.inicio]).catch(nombreRepetido);
     if (!n) return false;
     await registrarAcceso(c, { usuario: null, evento: 'perfil', req, por: req.usuario.usuario,
       detalle: `${p.nombre}: ${descPerfil(p)} (${n.usuarios} usuario(s))` });
