@@ -341,6 +341,13 @@ async function pagarColaborador() {
     PagoColab.abrir();
   } catch (e) { msg(e.message, 'mal'); }
 }
+// Desde el menú (Colaboradores > Pagar a un colaborador): Inicio con el diálogo abierto.
+function pagarDesdeMenu() {
+  if (location.hash !== '#pagar-colaborador') return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (usuario && usuario.puede.fin_colab_efectivo) pagarColaborador();
+}
+window.addEventListener('hashchange', pagarDesdeMenu);
 async function cargar() {
   const u = usuario;
   alertas.length = 0; alDia.length = 0;
@@ -511,6 +518,7 @@ function revisar(g) {
   const { usuario: u } = await cargarSesion();
   usuario = u;
   $('#atajos').replaceChildren(...atajos());
+  pagarDesdeMenu();
   const h = new Date(hoy() + 'T12:00:00');
   $('#cuando').textContent = `${DIAS_SEM[h.getDay()][0].toUpperCase()}${DIAS_SEM[h.getDay()].slice(1)} ${fecha(hoy())} · la jornada arranca con las ventas de ayer, ${corta(AYER)}`;
   indicadores(u).catch(() => {});

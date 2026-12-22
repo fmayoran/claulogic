@@ -180,7 +180,7 @@ const GRUPOS = [
                       // Temporal (Fer, 30/11/2026): las facturas cargadas sólo por el total, para completarlas después.
                       ['comprobantes.html?sin_detalle=1', 'Comprobantes sin detalle']]],
   // Colaboradores (Fer, 28/11/2026): primero el padrón y los pagos; después asistencia y liquidación.
-  ['Colaboradores', [['colaboradores.html', 'Tablero de colaboradores'], ['legajos.html', 'Colaboradores']]],
+  ['Colaboradores', [['colaboradores.html', 'Tablero de colaboradores'], ['legajos.html', 'Colaboradores'], ['index.html#pagar-colaborador', 'Pagar a un colaborador']]],
   ['Producción', [['tablero.html', 'Tablero de food cost'], ['stock.html', 'Stock'], ['movimientos.html', 'Movimientos'], ['pedidos.html', 'Pedidos'], ['remitos.html', 'Remitos'],
                   ['recetas.html', 'Recetas'], ['produccion.html', 'Producción'], ['platos.html', 'Platos de carta'],
                   ['frio.html', 'Frío'], ['trazabilidad.html', 'Trazabilidad'], ['etiquetas.html', 'Etiquetas']]],
@@ -198,7 +198,7 @@ const PROCESOS = ['ingresos.html', 'abastecimiento.html', 'egresos.html', 'opera
 const PERMISO_SECCION = { 'ingresos.html': 'fin_ingresos', 'cuentas-pagar.html': 'fin_proveedores', 'abastecimiento.html': 'catalogo', 'medios-pago.html': 'finanzas', 'almacenes.html': 'gestionar', 'unidades.html': 'catalogo', 'categorias.html': 'catalogo', 'usuarios.html': 'admin',
   'sedes.html': 'admin', 'organizacion.html': 'admin', 'unidades-productivas.html': 'gestionar',
   'comprobantes.html': 'fin_proveedores', 'comprobantes.html?sin_detalle=1': 'fin_proveedores', 'pagos-sin-factura.html': 'finanzas', 'exportaciones.html': 'finanzas', 'tablero-compras.html': 'finanzas', 'cuenta-corriente.html': 'fin_proveedores', 'ordenes-pago.html': 'fin_proveedores',
-  'tesoreria.html': 'fin_ingresos', 'operaciones-tesoreria.html': 'finanzas', 'cuentas.html': 'finanzas', 'egresos.html': 'finanzas', 'cheques.html': 'finanzas', 'conciliacion.html': 'finanzas', 'resultados.html': 'finanzas', 'rubros.html': 'finanzas', 'colaboradores.html': 'finanzas', 'legajos.html': 'finanzas' };
+  'tesoreria.html': 'fin_ingresos', 'operaciones-tesoreria.html': 'finanzas', 'cuentas.html': 'finanzas', 'egresos.html': 'finanzas', 'cheques.html': 'finanzas', 'conciliacion.html': 'finanzas', 'resultados.html': 'finanzas', 'rubros.html': 'finanzas', 'colaboradores.html': 'finanzas', 'legajos.html': 'finanzas', 'index.html#pagar-colaborador': 'fin_colab_efectivo' };
 const ICONOS = {
   panel: '<path d="M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z"/>',
   stock: '<path d="M3 8l9-4 9 4-9 4-9-4z"/><path d="M3 12l9 4 9-4"/><path d="M3 16l9 4 9-4"/>',

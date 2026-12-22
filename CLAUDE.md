@@ -222,7 +222,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   se eligen en el perfil, un tilde por área y por pantalla). Es sólo el menú: los permisos no cambian. Operaciones no ve Ventas importadas,
   Abastecimiento ni Producción (todavía no se usan).
 - **Pagar colaboradores en efectivo** (Fer, 22/12/2026; migración 20261197): casilla `fin_colab_efectivo` (usuario y perfil; Operaciones la
-  tiene). En Inicio, "Pagar a un colaborador" abre el diálogo de siempre (`PagoColab`) con la caja mayor como única cuenta. `FIN_COLAB` en
+  tiene). En Inicio y en el menú (Colaboradores > Pagar a un colaborador, `index.html#pagar-colaborador`), abre el diálogo de siempre (`PagoColab`) con la caja mayor como única cuenta. `FIN_COLAB` en
   `auth.js` abre `POST /fin/colaboradores/pagos` y lo que lee el diálogo; `GET /fin/colaboradores` le da sólo los activos, con lo que cobran
   y lo pagado (sin datos personales), y sus pagos se piden por colaborador. La base: con este permiso sólo un egreso de la caja mayor
   (`fin.movimiento_tes_firma`), atado a un colaborador al terminar la transacción (`fin.movimiento_tes_colaborador`, diferido).
