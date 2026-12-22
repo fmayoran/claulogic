@@ -155,8 +155,8 @@ const PagoColab = (() => {
       (cs.find(x => x.tipo === 'caja' && /mayor/i.test(x.nombre)) || cs.find(x => x.tipo === 'caja') || cs[0] || {}).id);
     opciones(fp.sede_id, o.sedes().map(s => [s.id, s.nombre]), (o.central() || {}).id);
     fp.fecha.value = hoy();
-    // El mes que paga: el que se está mirando (la lista de Colaboradores), o el anterior (a principio de mes se paga el mes anterior).
-    const m = new Date(hoy() + 'T12:00:00Z'); m.setUTCDate(0); fp.mes.value = opc.mes || m.toISOString().slice(0, 7);
+    // El mes que paga: el que se está mirando (la lista de Colaboradores), o el mes en curso (Fer, 22/12/2026).
+    fp.mes.value = opc.mes || hoy().slice(0, 7);
     colPago();
     dlg.showModal();
   }
