@@ -113,8 +113,10 @@ const PagoColab = (() => {
     const per = periodoInfo();
     const P = pagosDe.get(c.id).filter(p => p.fecha >= per.d && p.fecha <= per.h);
     const pagado = P.reduce((t, p) => t + centavos(p.importe), 0n);
+    // Contra el salario base cuentan sólo sueldo y adelantos (Fer, 22/12/2026): SAC, horas extra y lo demás se muestran pero no restan.
+    const aSueldo = P.filter(p => p.concepto === 'sueldo' || p.concepto === 'adelanto').reduce((t, p) => t + centavos(p.importe), 0n);
     const ref = c.importe_ref ? centavos(c.importe_ref) : null;
-    const mensual = c.tipo === 'fijo' && ref !== null, resta = mensual ? ref - pagado : null;
+    const mensual = c.tipo === 'fijo' && ref !== null, resta = mensual ? ref - aSueldo : null;
     box.hidden = false;
     box.replaceChildren(
       el('p', { className: 'ip-sub', textContent: [`${TIPO[c.tipo]}${c.modalidad ? ' por ' + c.modalidad : ''}`, c.puesto, c.con_recibo ? 'con recibo' : 'sin recibo', c.sede].filter(Boolean).join(' · ') }),
@@ -123,7 +125,7 @@ const PagoColab = (() => {
           el('span', { textContent: ref === null ? 'cargalo en su ficha' : c.tipo === 'fijo' ? 'por mes' : c.modalidad === 'semana' ? 'por semana' : 'por jornal' })),
         el('div', {}, el('span', { textContent: 'Pagado en ' + per.nombre }), el('b', { textContent: pesos(deCentavos(pagado)) }), el('span', { textContent: `${P.length} pago${P.length === 1 ? '' : 's'}` })),
         mensual ? el('div', {}, el('span', { textContent: resta >= 0n ? 'Resta pagar' : 'Pagado de más' }),
-          el('b', { className: resta > 0n ? 'aviso' : 'ok', textContent: pesos(deCentavos(resta < 0n ? -resta : resta)) }), el('span', { textContent: 'contra el salario base' })) : ''),
+          el('b', { className: resta > 0n ? 'aviso' : 'ok', textContent: pesos(deCentavos(resta < 0n ? -resta : resta)) }), el('span', { textContent: 'sueldo y adelantos contra el salario base' })) : ''),
       P.length ? el('ul', {}, ...P.map(p => el('li', {}, el('span', { textContent: `${fecha(p.fecha)} · ${CONCEPTO[p.concepto]}${p.detalle ? ' · ' + p.detalle : ''}` }), el('span', { textContent: pesos(p.importe) })))) : '');
     // En un sueldo, se propone lo que resta del mes (si no se tocó el importe).
     if (mensual && fp.concepto.value === 'sueldo' && !fp.importe.dataset.tocado) fp.importe.value = resta > 0n ? miles(deCentavos(resta)) : '';

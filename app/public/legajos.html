@@ -190,9 +190,9 @@ function pintarLista() {
   }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 8);
   etiquetarTabla($('#tabla'));
 }
-// Lo que falta pagar en el mes elegido (Fer, 04/12/2026): el salario base de un fijo menos lo pagado en el mes (todo, también
-// adelantos), como lo calcula "Registrar pago". Un eventual cobra por semana o jornal: no tiene saldo mensual.
-const saldoDe = c => c.tipo === 'fijo' && c.importe_ref ? centavos(c.importe_ref) - centavos(c.pagado_periodo || '0') : null;
+// Lo que falta pagar en el mes elegido (Fer, 04/12/2026): el salario base de un fijo menos lo pagado en el mes en sueldo y adelantos
+// (Fer, 22/12/2026: SAC, horas extra y lo demás no bajan el saldo), como lo calcula "Registrar pago". Un eventual cobra por semana o jornal: no tiene saldo mensual.
+const saldoDe = c => c.tipo === 'fijo' && c.importe_ref ? centavos(c.importe_ref) - centavos(c.sueldo_periodo || '0') : null;
 function tdSaldo(c) {
   const v = saldoDe(c);
   if (v === null) return td('–', 'num');

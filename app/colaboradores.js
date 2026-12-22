@@ -9,6 +9,9 @@ const { ErrorUsuario, numero, monto, texto, fecha, h, enTransaccion } = require(
 const r = express.Router();
 
 const TIPOS = ['fijo', 'eventual'];
+// Lo que cuenta contra el salario base para saber cuánto falta pagar (Fer, 22/12/2026): sueldo y adelantos; SAC, horas extra,
+// presentismo, vacaciones y lo demás se muestran pero no bajan el saldo.
+const CONTRA_SUELDO = ['sueldo', 'adelanto'];
 const CONCEPTOS = {
   fijo: ['sueldo', 'presentismo', 'adelanto', 'extra', 'sac', 'vacaciones', 'liquidacion_final', 'otro'],
   eventual: ['semana', 'jornal', 'presentismo', 'extra', 'adelanto', 'otro'],
@@ -72,7 +75,8 @@ r.get('/fin/colaboradores', h(async (req, res) => {
             COALESCE(so.nombre, se.nombre) AS empresa, to_char(co.nacimiento, 'YYYY-MM-DD') AS nacimiento,
             to_char(co.ingreso, 'YYYY-MM-DD') AS ingreso, to_char(co.egreso, 'YYYY-MM-DD') AS egreso,
             p.ultimo, p.ultimo_importe, COALESCE(p.mes, 0)::text AS pagado_mes, COALESCE(p.pagos, 0)::int AS pagos,
-            COALESCE(p.periodo, 0)::text AS pagado_periodo, COALESCE(p.pagos_periodo, 0)::int AS pagos_periodo
+            COALESCE(p.periodo, 0)::text AS pagado_periodo, COALESCE(p.pagos_periodo, 0)::int AS pagos_periodo,
+            COALESCE(p.sueldo_periodo, 0)::text AS sueldo_periodo
        FROM rrhh.colaborador co JOIN org.sede s ON s.id = co.sede_id LEFT JOIN org.sociedad so ON so.id = co.sociedad_id
        LEFT JOIN org.sociedad se ON se.id = s.sociedad_id
        LEFT JOIN LATERAL (
@@ -80,10 +84,11 @@ r.get('/fin/colaboradores', h(async (req, res) => {
                 (array_agg((m.salida - m.entrada)::text ORDER BY m.fecha DESC, m.id DESC))[1] AS ultimo_importe,
                 SUM(m.salida - m.entrada) FILTER (WHERE m.fecha >= date_trunc('month', current_date)) AS mes, COUNT(*) AS pagos,
                 SUM(m.salida - m.entrada) FILTER (WHERE m.fecha BETWEEN $1 AND $2) AS periodo,
-                COUNT(*) FILTER (WHERE m.fecha BETWEEN $1 AND $2) AS pagos_periodo
+                COUNT(*) FILTER (WHERE m.fecha BETWEEN $1 AND $2) AS pagos_periodo,
+                SUM(m.salida - m.entrada) FILTER (WHERE m.fecha BETWEEN $1 AND $2 AND pg.concepto = ANY($3)) AS sueldo_periodo
            FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id
           WHERE pg.colaborador_id = co.id AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)) p ON true
-      ORDER BY co.activo DESC, co.nombre`, [pd, ph || pd]);
+      ORDER BY co.activo DESC, co.nombre`, [pd, ph || pd, CONTRA_SUELDO]);
   // Quien sólo paga en efectivo (22/12/2026) ve lo justo para pagar: los activos, con lo que cobran y lo pagado; sin datos personales.
   if (req.usuario.finanzas_parte === 'colaboradores')
     return res.json({ ok: true, conceptos: CONCEPTOS, colaboradores: rows.filter(c => c.activo).map(c => ({ id: c.id, nombre: c.nombre, tipo: c.tipo,
@@ -155,12 +160,12 @@ r.get('/fin/colaboradores/tablero', h(async (req, res) => {
        WHERE co.activo AND ($1::text IS NULL OR ($1 = 'grupo' AND COALESCE(co.sociedad_id, sc.sociedad_id) IS NULL) OR COALESCE(co.sociedad_id, sc.sociedad_id)::text = $1)
          AND ($2::uuid IS NULL OR co.sede_id = $2)` + (tipo ? ` AND co.tipo = '${tipo}'` : '') + ` GROUP BY 1`, f),
     // Lo que falta pagar a los fijos en el mes del "hasta" (Fer, 04/12/2026): salario base menos todo lo pagado en el mes por la fecha
-    // de pago, adelantos incluidos, como la columna de Colaboradores; sólo lo positivo. Filtra por el local donde trabaja.
+    // de pago, sólo sueldo y adelantos (CONTRA_SUELDO), como la columna de Colaboradores; sólo lo positivo. Filtra por el local donde trabaja.
     tipo === 'eventual' ? Promise.resolve({ rows: [{}] }) : pool.query(`
       WITH f AS (
         SELECT co.id, co.importe_ref,
                COALESCE((SELECT SUM(m.salida - m.entrada) FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id
-                          WHERE pg.colaborador_id = co.id AND date_trunc('month', m.fecha) = date_trunc('month', $3::date)
+                          WHERE pg.colaborador_id = co.id AND date_trunc('month', m.fecha) = date_trunc('month', $3::date) AND pg.concepto = ANY($4)
                             AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)), 0) AS pagado
           FROM rrhh.colaborador co JOIN org.sede sc ON sc.id = co.sede_id
          WHERE co.activo AND co.tipo = 'fijo' AND co.importe_ref > 0
@@ -168,7 +173,7 @@ r.get('/fin/colaboradores/tablero', h(async (req, res) => {
            AND ($2::uuid IS NULL OR co.sede_id = $2))
       SELECT to_char($3::date, 'YYYY-MM') AS mes, COALESCE(SUM(GREATEST(importe_ref - pagado, 0)), 0)::text AS falta,
              COUNT(*) FILTER (WHERE importe_ref > pagado)::int AS deben, COALESCE(SUM(importe_ref), 0)::text AS masa
-        FROM f`, [...f, hasta]),
+        FROM f`, [...f, hasta, CONTRA_SUELDO]),
   ]);
   res.json({ ok: true, ...tot.rows[0], conceptos: conc.rows, locales: loc.rows, colaboradores: cols.rows, meses: meses.rows, activos: act.rows,
     falta_fijos: falta.rows[0].mes ? falta.rows[0] : null });
