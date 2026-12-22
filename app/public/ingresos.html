@@ -132,8 +132,12 @@
 .op small.op-mal{color:var(--mal);}
 /* Sólo ver (30/11/2026): quien tiene "Ver el proceso de ingresos" sin finanzas ve los pasos y lo que falta, sin las acciones. Lo que se
    escape igual lo rechaza el servidor. */
-body.solo-ver main button.prim, body.solo-ver main input[type=file], body.solo-ver main details.mas-acc, body.solo-ver #dlgOps #oTraer{display:none !important;}
-body.solo-ver.rinde-efectivo main #efectivo button.prim{display:inline-flex !important;}
+/* Desde el 22/12/2026 (Fer, viendo como Operaciones: le pedía importar archivos) se esconden todos los botones y campos del proceso,
+   salvo los que sólo muestran (ayuda, ver más, imprimir, ver, ir a otra pantalla, la cuenta elegida y seguir o volver de paso). */
+body.solo-ver main button, body.solo-ver main input, body.solo-ver main select, body.solo-ver main details.mas-acc,
+body.solo-ver main details.como, body.solo-ver main label.desde, body.solo-ver main .linea-arch, body.solo-ver #dlgOps #oTraer{display:none !important;}
+body.solo-ver main :is(button.ayuda-btn, button.ver-mas, button.imprimir-btn, button.ver, button.ir, #seguir, #volver, #cuentasC button){display:inline-flex !important;}
+body.solo-ver.rinde-efectivo main #efectivo button{display:inline-flex !important;}
 .solo-ver-aviso{margin:0 0 12px;padding:8px 12px;border-radius:var(--r-ctl);background:var(--info-bg);color:var(--fg);}
 </style>
 </head>
@@ -265,7 +269,7 @@ let puntos = [], procs = [], cuentas = [], paso = null, cuentaC = null, actual =
 const ayer = (() => { const d = new Date(Date.now() - 3 * 3600e3 - 864e5); return d.toISOString().slice(0, 10); })();
 const corta = d => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const hora = v => v ? new Date(v).toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
-const ir = (href, texto, prim) => el('button', { type: 'button', className: prim ? 'prim' : '', textContent: texto, onclick: () => { location.href = href; } });
+const ir = (href, texto, prim) => el('button', { type: 'button', className: 'ir' + (prim ? ' prim' : ''), textContent: texto, onclick: () => { location.href = href; } });
 const boton = (texto, fn, prim) => {
   const b = el('button', { type: 'button', className: prim ? 'prim' : '', textContent: texto });
   b.onclick = async () => { b.disabled = true; try { await fn(b); } finally { b.disabled = false; } };
@@ -481,7 +485,7 @@ function filaSemana(pr, w) {
   let caja = null;
   if (det.length) {
     caja = el('div', { className: 'fact', hidden: true }, ...det.map(t => el('div', { textContent: t })));
-    const b = boton('Detalle', () => { caja.hidden = !caja.hidden; b.textContent = caja.hidden ? 'Detalle' : 'Ocultar detalle'; });
+    const b = boton('Detalle', () => { caja.hidden = !caja.hidden; b.textContent = caja.hidden ? 'Detalle' : 'Ocultar detalle'; }); b.classList.add('ver');
     acc.push(b);
   }
   fila.append(el('div', { className: 't' }, el('b', { textContent: `Semana del ${semana(w)}` }), ...info.filter(Boolean).map(t => el('small', { textContent: t }))),
@@ -1185,7 +1189,7 @@ function pintarExtractos() {
           + `; ${r.acreditadas} cobro(s) acreditado(s)` + (r.quedan ? `, quedan ${r.quedan} línea(s) para revisar.` : '.'), 'ok');
       } catch (err) { nota.textContent = err.message; nota.className = 'msg msg-b mal'; }
     }, !g.alDia);
-    const acc = el('div', { className: 'acc' }, ...(traer ? [traer, boton('Importar archivo', imp.abrir), boton('Operaciones', () => panelOperaciones(x))]
+    const acc = el('div', { className: 'acc' }, ...(traer ? [traer, boton('Importar archivo', imp.abrir), Object.assign(boton('Operaciones', () => panelOperaciones(x)), { className: 'ver' })]
       : [boton(g.alDia ? 'Importar otro' : 'Importar y conciliar', imp.abrir, !g.alDia)]));
     if (g.alDia) return el('div', { className: 'ext-ok' },
       el('div', { className: 't' }, el('b', { textContent: g.cuenta }), el('small', { textContent: g.eh ? `al día, hasta el ${fecha(g.eh)}` : 'sin ventas todavía' })),

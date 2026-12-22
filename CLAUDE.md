@@ -214,6 +214,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   (`org.sesion.ver_como`) toma los permisos del perfil en `sesionDe` (menú, pantallas y rutas; los roles, el del perfil en cada sede
   activa). Mientras tanto la app rechaza toda modificación salvo `POST /cuenta/ver-como`, que vuelve (aviso arriba de cada pantalla).
   Queda en el registro de accesos.
+- **Modo consulta sin acciones** (Fer, 22/12/2026, viendo como Operaciones: en Extractos le pedía importar): en Ingresos, `body.solo-ver`
+  esconde todos los botones, campos, archivos y "cómo bajarlo" del proceso, salvo los que sólo muestran (`.ver`, `.ir`, ayuda, ver más,
+  imprimir, la cuenta elegida, seguir y volver) y, con rendir efectivo, los del paso 2. En Inicio, sin finanzas, no hay "Traer ahora" y las
+  acciones de la jornada dicen "Ver" (salvo Rendir para quien rinde).
 - Entrada con **usuario y clave** (scrypt N=2^15, ojo con la RAM antes de subirlo). Cookie HttpOnly,
   SameSite=Lax, en la base sólo el sha256 del token. Las mutaciones exigen `application/json` (CSRF).
   12 h de inactividad, 7 días como máximo. Al quinto fallo, 15 min de bloqueo; además, freno por IP.

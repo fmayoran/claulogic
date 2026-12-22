@@ -75,7 +75,11 @@
 // criterio que su barra de pasos). Los indicadores del mes van en la columna del costado.
 const alertas = [], alDia = [];
 const plural = (n, s, p) => `${n} ${n === 1 ? s : p || s + 's'}`;
-const ir = (texto, href, cls = '') => el('button', { type: 'button', className: cls, textContent: texto, onclick: () => { location.href = href; } });
+// Sin finanzas completo (ver ingresos, rendir efectivo), las acciones de la jornada sólo abren el paso para mirarlo (Fer, 22/12/2026),
+// salvo rendir para quien rinde el efectivo.
+const soloMira = (href, cls) => usuario && !usuario.puede.finanzas && /chico/.test(cls) && /^(ingresos|egresos)\.html/.test(href)
+  && !(href === 'ingresos.html#efectivo' && usuario.puede.fin_efectivo);
+const ir = (texto, href, cls = '') => el('button', { type: 'button', className: cls, textContent: soloMira(href, cls) ? 'Ver' : texto, onclick: () => { location.href = href; } });
 const sumar = (xs, k) => deCentavos(xs.reduce((s, x) => s + centavos(x[k] || '0'), 0n));
 const correrDia = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const corta = d => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
@@ -97,6 +101,7 @@ function fila(nivel, quien, sub, que, nota, ...acc) {
     el('span', { className: 'et-facc' }, ...acc.filter(Boolean)));
 }
 const boton = (texto, fn, cls = 'chico') => {
+  if (usuario && !usuario.puede.finanzas) return '';  // traer ventas: lo ejecuta finanzas
   const b = el('button', { type: 'button', className: cls, textContent: texto });
   b.onclick = async () => { b.disabled = true; try { await fn(b); } catch (e) { msg(e.message, 'mal'); } finally { b.disabled = false; } };
   return b;
