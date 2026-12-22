@@ -18,7 +18,7 @@ r.get('/sedes', h(async (req, res) => {
 
 r.get('/usuarios', h(async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT u.id, u.usuario, u.nombre, u.es_admin, u.finanzas, u.fin_ingresos_ver, u.fin_proveedores, u.activo, u.debe_cambiar_clave,
+    `SELECT u.id, u.usuario, u.nombre, u.perfil_id, u.es_admin, u.finanzas, u.fin_ingresos_ver, u.fin_proveedores, u.activo, u.debe_cambiar_clave,
             u.pin_hash IS NOT NULL AS tiene_pin, u.fallos_pin >= 5 AS pin_inhabilitado,
             u.bloqueado_hasta > now() AS bloqueado, u.creado_en,
             COALESCE((SELECT json_agg(json_build_object('sede_id', x.sede_id, 'rol', x.rol))
@@ -34,6 +34,7 @@ r.get('/usuarios', h(async (req, res) => {
 function leerUsuario(b) {
   const u = {
     nombre: texto(b.nombre, { campo: 'el nombre', requerido: true }),
+    perfil_id: b.perfil_id || null,
     es_admin: !!b.es_admin,
     finanzas: !!b.finanzas,
     // Finanzas en partes (30/11/2026): con finanzas completo no hacen falta.
@@ -42,15 +43,34 @@ function leerUsuario(b) {
     activo: b.activo === undefined ? true : !!b.activo,
     roles: Array.isArray(b.roles) ? b.roles : [],
   };
+  // Con perfil, los permisos los pone la base desde el perfil (org.usuario_del_perfil y org.roles_del_perfil).
+  if (u.perfil_id) return Object.assign(u, { es_admin: false, finanzas: false, fin_ingresos_ver: false, fin_proveedores: false, roles: [] });
+  validarPermisos(u.roles);
+  if (!u.es_admin && !u.finanzas && !u.fin_ingresos_ver && !u.fin_proveedores && !u.roles.length)
+    throw new ErrorUsuario('Asigná al menos una sede con su rol, o marcalo como administrador o de finanzas.');
+  return u;
+}
+
+function validarPermisos(roles) {
   const sedes = new Set();
-  for (const x of u.roles) {
+  for (const x of roles) {
     if (!ROLES.includes(x.rol)) throw new ErrorUsuario('Rol inválido.');
     if (sedes.has(x.sede_id)) throw new ErrorUsuario('Una sede está repetida: va un solo rol por sede.');
     sedes.add(x.sede_id);
   }
-  if (!u.es_admin && !u.finanzas && !u.fin_ingresos_ver && !u.fin_proveedores && !u.roles.length)
-    throw new ErrorUsuario('Asigná al menos una sede con su rol, o marcalo como administrador o de finanzas.');
-  return u;
+}
+
+const descPermisos = p => (p.es_admin ? 'administrador; ' : '') + (p.finanzas ? 'finanzas; ' : '') +
+  (p.fin_ingresos_ver ? 've ingresos; ' : '') + (p.fin_proveedores ? 'proveedores y pagos; ' : '');
+
+// Lo que queda registrado en accesos: el perfil, o las casillas y las sedes.
+async function descAcceso(c, u) {
+  if (u.perfil_id) {
+    const { rows: [p] } = await c.query('SELECT nombre FROM org.perfil WHERE id = $1', [u.perfil_id]);
+    if (!p) throw new ErrorUsuario('No existe ese perfil.');
+    return 'perfil ' + p.nombre;
+  }
+  return descPermisos(u) + await descRoles(c, u.roles);
 }
 
 const descRoles = async (c, roles) => {
@@ -84,11 +104,10 @@ r.post('/usuarios', h(async (req, res) => {
   const hash = await hashClave(temporal);
   const id = await enTransaccion(async c => {
     const { rows: [n] } = await c.query(
-      `INSERT INTO org.usuario (usuario, nombre, clave_hash, es_admin, finanzas, activo, fin_ingresos_ver, fin_proveedores)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, [usuario, u.nombre, hash, u.es_admin, u.finanzas, u.activo, u.fin_ingresos_ver, u.fin_proveedores]);
-    await guardarRoles(c, n.id, u.roles);
-    await registrarAcceso(c, { usuario, evento: 'alta', req, por: req.usuario.usuario,
-      detalle: (u.es_admin ? 'administrador; ' : '') + (u.finanzas ? 'finanzas; ' : '') + (u.fin_ingresos_ver ? 've ingresos; ' : '') + (u.fin_proveedores ? 'proveedores y pagos; ' : '') + await descRoles(c, u.roles) });
+      `INSERT INTO org.usuario (usuario, nombre, clave_hash, es_admin, finanzas, activo, fin_ingresos_ver, fin_proveedores, perfil_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [usuario, u.nombre, hash, u.es_admin, u.finanzas, u.activo, u.fin_ingresos_ver, u.fin_proveedores, u.perfil_id]);
+    if (!u.perfil_id) await guardarRoles(c, n.id, u.roles);
+    await registrarAcceso(c, { usuario, evento: 'alta', req, por: req.usuario.usuario, detalle: await descAcceso(c, u) });
     return n.id;
   });
   res.status(201).json({ ok: true, id, clave_temporal: temporal });
@@ -99,16 +118,86 @@ r.put('/usuarios/:id', noSistema, h(async (req, res) => {
   const ok = await enTransaccion(async c => {
     const { rows: [ant] } = await c.query('SELECT usuario, activo FROM org.usuario WHERE id = $1 FOR UPDATE', [req.params.id]);
     if (!ant) return false;
-    await c.query('UPDATE org.usuario SET nombre = $1, es_admin = $2, activo = $3, finanzas = $5, fin_ingresos_ver = $6, fin_proveedores = $7 WHERE id = $4',
-      [u.nombre, u.es_admin, u.activo, req.params.id, u.finanzas, u.fin_ingresos_ver, u.fin_proveedores]);
-    await guardarRoles(c, req.params.id, u.roles);
+    // Al pasar a personalizado primero se saca el perfil, si no el trigger volvería a poner sus casillas.
+    if (!u.perfil_id) await c.query('UPDATE org.usuario SET perfil_id = NULL WHERE id = $1', [req.params.id]);
+    await c.query('UPDATE org.usuario SET nombre = $1, es_admin = $2, activo = $3, finanzas = $5, fin_ingresos_ver = $6, fin_proveedores = $7, perfil_id = $8 WHERE id = $4',
+      [u.nombre, u.es_admin, u.activo, req.params.id, u.finanzas, u.fin_ingresos_ver, u.fin_proveedores, u.perfil_id]);
+    if (!u.perfil_id) await guardarRoles(c, req.params.id, u.roles);
     // Desactivado, se va en el momento: no espera a que se le venza la sesión.
     if (!u.activo) await c.query('UPDATE org.sesion SET cerrada_en = now() WHERE usuario_id = $1 AND cerrada_en IS NULL', [req.params.id]);
     await registrarAcceso(c, { usuario: ant.usuario, evento: 'permisos', req, por: req.usuario.usuario,
-      detalle: (u.activo ? '' : 'desactivado; ') + (u.es_admin ? 'administrador; ' : '') + (u.finanzas ? 'finanzas; ' : '') + (u.fin_ingresos_ver ? 've ingresos; ' : '') + (u.fin_proveedores ? 'proveedores y pagos; ' : '') + await descRoles(c, u.roles) });
+      detalle: (u.activo ? '' : 'desactivado; ') + await descAcceso(c, u) });
     return true;
   });
   if (!ok) return res.status(404).json({ ok: false, error: 'No existe ese usuario.' });
+  res.json({ ok: true });
+}));
+
+// ── Perfiles ─────────────────────────────────────────────────────────────────────────────────
+// Permisos con nombre (22/12/2026). El perfil manda: cambiarlo cambia a todos sus usuarios (trigger org.perfil_a_usuarios).
+r.get('/perfiles', h(async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT p.id, p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.rol_sedes,
+            COALESCE((SELECT json_agg(u.nombre ORDER BY u.nombre) FROM org.usuario u WHERE u.perfil_id = p.id AND u.activo), '[]') AS usuarios
+       FROM org.perfil p ORDER BY p.es_admin DESC, p.nombre`);
+  res.json({ ok: true, perfiles: rows });
+}));
+
+function leerPerfil(b) {
+  const p = {
+    nombre: texto(b.nombre, { campo: 'el nombre', requerido: true }),
+    es_admin: !!b.es_admin,
+    finanzas: !b.es_admin && !!b.finanzas,
+    fin_ingresos_ver: !b.es_admin && !b.finanzas && !!b.fin_ingresos_ver,
+    fin_proveedores: !b.es_admin && !b.finanzas && !!b.fin_proveedores,
+    rol_sedes: !b.es_admin && b.rol_sedes ? b.rol_sedes : null,
+  };
+  if (p.rol_sedes && !ROLES.includes(p.rol_sedes)) throw new ErrorUsuario('Rol inválido.');
+  if (!p.es_admin && !p.finanzas && !p.fin_ingresos_ver && !p.fin_proveedores && !p.rol_sedes)
+    throw new ErrorUsuario('El perfil tiene que dar algún permiso: un rol en las sedes, finanzas o administrador.');
+  return p;
+}
+const descPerfil = p => descPermisos(p) + (p.rol_sedes ? `${p.rol_sedes} en todas las sedes` : (p.es_admin ? '' : 'sin sedes'));
+const nombreRepetido = e => { if (e.code === '23505') throw new ErrorUsuario('Ya hay un perfil con ese nombre.'); throw e; };
+
+r.post('/perfiles', h(async (req, res) => {
+  const p = leerPerfil(req.body);
+  const id = await enTransaccion(async c => {
+    const { rows: [n] } = await c.query(
+      `INSERT INTO org.perfil (nombre, es_admin, finanzas, fin_ingresos_ver, fin_proveedores, rol_sedes)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.rol_sedes]).catch(nombreRepetido);
+    await registrarAcceso(c, { usuario: null, evento: 'perfil', req, por: req.usuario.usuario, detalle: `alta de ${p.nombre}: ${descPerfil(p)}` });
+    return n.id;
+  });
+  res.status(201).json({ ok: true, id });
+}));
+
+r.put('/perfiles/:id', h(async (req, res) => {
+  const p = leerPerfil(req.body);
+  const ok = await enTransaccion(async c => {
+    const { rows: [n] } = await c.query(
+      `UPDATE org.perfil SET nombre = $1, es_admin = $2, finanzas = $3, fin_ingresos_ver = $4, fin_proveedores = $5, rol_sedes = $6
+        WHERE id = $7 RETURNING (SELECT COUNT(*)::int FROM org.usuario u WHERE u.perfil_id = $7) AS usuarios`,
+      [p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.rol_sedes, req.params.id]).catch(nombreRepetido);
+    if (!n) return false;
+    await registrarAcceso(c, { usuario: null, evento: 'perfil', req, por: req.usuario.usuario,
+      detalle: `${p.nombre}: ${descPerfil(p)} (${n.usuarios} usuario(s))` });
+    return true;
+  });
+  if (!ok) return res.status(404).json({ ok: false, error: 'No existe ese perfil.' });
+  res.json({ ok: true });
+}));
+
+r.delete('/perfiles/:id', h(async (req, res) => {
+  const ok = await enTransaccion(async c => {
+    const { rows: [u] } = await c.query('SELECT COUNT(*)::int AS n FROM org.usuario WHERE perfil_id = $1', [req.params.id]);
+    if (u.n) throw new ErrorUsuario(`Lo tienen ${u.n} usuario(s): cambiales el perfil antes de eliminarlo.`);
+    const { rows: [p] } = await c.query('DELETE FROM org.perfil WHERE id = $1 RETURNING nombre', [req.params.id]);
+    if (!p) return false;
+    await registrarAcceso(c, { usuario: null, evento: 'perfil', req, por: req.usuario.usuario, detalle: `baja de ${p.nombre}` });
+    return true;
+  });
+  if (!ok) return res.status(404).json({ ok: false, error: 'No existe ese perfil.' });
   res.json({ ok: true });
 }));
 

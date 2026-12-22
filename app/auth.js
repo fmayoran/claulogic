@@ -258,7 +258,7 @@ function filtroSedes(req) {
 // Permiso por ruta, para lo que modifica. Lo que no está en la lista exige `catalogo`: una ruta
 // nueva arranca cerrada, no abierta.
 const POLITICA = [
-  [/^\/(usuarios|sedes|dispositivos|sociedades)(\/|$)/, 'admin'],
+  [/^\/(usuarios|perfiles|sedes|dispositivos|sociedades)(\/|$)/, 'admin'],
   [/^\/(ajustes|movimientos|lecturas|producciones)$/, 'operar'],
   [/^\/compras\/[^/]+\/recibir$/, 'operar'],
   [/^\/movimientos\/\d+\/anular$/, 'gestionar'],
@@ -292,7 +292,7 @@ const POLITICA = [
   // compra, de finanzas (y el handler lo vuelve a exigir cuando la compra trae comprobante).
   [/^\/abastecimiento\/[^/]+\/comprobante$/, 'finanzas'],
 ];
-const SOLO_ADMIN_LECTURA = /^\/(usuarios|dispositivos|accesos)(\/|$)/;
+const SOLO_ADMIN_LECTURA = /^\/(usuarios|perfiles|dispositivos|accesos)(\/|$)/;
 
 // Finanzas en partes (pedido de Fer, 30/11/2026). Una ruta que pide finanzas se abre a quien tiene una parte si es de esa parte:
 //   · proveedores: facturas, órdenes de pago, cuenta corriente y lo que esas pantallas leen. Lo que mueve plata lo vuelve a

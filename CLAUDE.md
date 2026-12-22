@@ -196,6 +196,13 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   `fin.movimiento_tes_firma` deja a `fin_proveedores` asentar sólo movimientos de una orden de pago en una caja. En el navegador,
   `puede.fin_ingresos` y `puede.fin_proveedores`; Ingresos en modo consulta (`body.solo-ver`: aviso y sin botones de acción) y el pago
   rápido ofrece sólo cajas.
+- **Perfiles de usuario** (pedido de Fer, 22/12/2026; migración 20261193): `org.perfil` (nombre, las mismas casillas que el usuario y
+  `rol_sedes`, un rol para todas las sedes activas) y `org.usuario.perfil_id` (NULL = personalizado, como antes). **El perfil manda**
+  (decisión de Fer): los triggers `usuario_del_perfil` y `usuario_roles_perfil` copian sus casillas y sus roles al usuario, cambiar el perfil
+  cambia a todos los que lo tienen (`perfil_a_usuarios`, que pasa por `queda_un_admin`) y un local nuevo o reactivado pasa solo a los
+  usuarios de un perfil con rol en las sedes (`sede_a_perfiles`). Todo lo que verifica permisos sigue leyendo `org.usuario` y
+  `org.usuario_sede`. Arrancó con **Administrador** (fer) y **Operaciones** (ver ingresos, proveedores y operador en todas las sedes;
+  asador.cortafuego). En Usuarios, el perfil se elige en el usuario y los perfiles se editan en su sección (`/perfiles`, administrador).
 - Entrada con **usuario y clave** (scrypt N=2^15, ojo con la RAM antes de subirlo). Cookie HttpOnly,
   SameSite=Lax, en la base sólo el sha256 del token. Las mutaciones exigen `application/json` (CSRF).
   12 h de inactividad, 7 días como máximo. Al quinto fallo, 15 min de bloqueo; además, freno por IP.
