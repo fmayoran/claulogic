@@ -309,13 +309,36 @@ function navegacion() {
     const acciones = () => [
       el('a', { href: 'cuenta.html', className: 'sec' + (actual === 'cuenta.html' ? ' act' : ''), textContent: 'Mi cuenta' }),
       d.dispositivo ? el('a', { href: 'login.html', className: 'sec', textContent: 'Cambiar de usuario' }) : null,
+      u.ver_como ? el('a', { href: '#', className: 'sec', textContent: 'Volver a administrador', onclick: e => { e.preventDefault(); verComo(null); } })
+        : u.admin_real && u.perfiles.length ? el('a', { href: '#', className: 'sec', textContent: 'Ver como…', onclick: e => { e.preventDefault(); elegirVerComo(u.perfiles); } }) : null,
       el('a', { href: '#', className: 'sec', textContent: 'Salir', onclick: e => { e.preventDefault(); salir(); } })];
     const quien = () => el('div', { className: 'quien' }, icono('usuario'),
       el('div', {}, el('strong', { textContent: u.nombre }), el('span', { textContent: describirRoles(u) })));
     lateral.append(el('div', { className: 'grupo cuenta' }, quien(), ...acciones()));
     hoja.append(el('div', { className: 'grupo cuenta' }, quien(), ...acciones()));
     if (u.es_admin && u.avisos > 0) avisosAdmin().catch(() => {});
+    if (u.ver_como) {
+      const m = $('main');
+      if (m) m.prepend(el('section', { className: 'ver-como', role: 'status' },
+        el('span', {}, 'Estás viendo la app como ', el('strong', { textContent: u.ver_como.nombre }), '. No se pueden hacer cambios.'),
+        el('button', { type: 'button', className: 'chico', textContent: 'Volver a administrador', onclick: () => verComo(null) })));
+    }
   }).catch(() => {});
+}
+
+// Ver como un perfil (22/12/2026): el administrador mira el menú y las pantallas con los permisos de un perfil, sin hacer cambios.
+async function verComo(perfilId) {
+  try { await api('cuenta/ver-como', { method: 'POST', body: { perfil_id: perfilId } }); location.href = 'index.html'; }
+  catch (e) { avisoFlotante(e.message, 'mal'); }
+}
+function elegirVerComo(perfiles) {
+  const sel = el('select', { 'data-nativo': '' }, ...perfiles.map(p => el('option', { value: p.id, textContent: p.nombre })));
+  const dlg = el('dialog', {}, el('h2', { textContent: 'Ver como…' }),
+    el('p', { className: 'ayuda', textContent: 'Ves el menú y las pantallas con los permisos del perfil, sin poder hacer cambios. Volvés a administrador desde el aviso de arriba.' }),
+    el('label', {}, 'Perfil', sel),
+    el('div', { className: 'acciones' }, el('button', { type: 'button', className: 'prim', textContent: 'Ver', onclick: () => verComo(sel.value) }),
+      el('button', { type: 'button', textContent: 'Cancelar', onclick: () => dlg.remove() })));
+  document.body.append(dlg); dlg.showModal();
 }
 
 // Avisos para el administrador (22/12/2026: una diferencia de caja cargada sin finanzas). Arriba de cualquier pantalla al entrar,

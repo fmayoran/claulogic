@@ -210,6 +210,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   local y la entrada de su transferencia a la caja mayor). **Una diferencia de caja cargada por alguien que no es administrador deja un
   aviso** (`org.aviso`, decisión de Fer): el administrador lo ve arriba de cualquier pantalla al entrar (`avisosAdmin` en `comun.js`, cuenta
   en `/sesion`) hasta tocar "Visto" (`/avisos`, administrador).
+- **Ver como un perfil** (pedido de Fer, 22/12/2026; migración 20261195): un administrador elige "Ver como…" abajo del menú y la sesión
+  (`org.sesion.ver_como`) toma los permisos del perfil en `sesionDe` (menú, pantallas y rutas; los roles, el del perfil en cada sede
+  activa). Mientras tanto la app rechaza toda modificación salvo `POST /cuenta/ver-como`, que vuelve (aviso arriba de cada pantalla).
+  Queda en el registro de accesos.
 - Entrada con **usuario y clave** (scrypt N=2^15, ojo con la RAM antes de subirlo). Cookie HttpOnly,
   SameSite=Lax, en la base sólo el sha256 del token. Las mutaciones exigen `application/json` (CSRF).
   12 h de inactividad, 7 días como máximo. Al quinto fallo, 15 min de bloqueo; además, freno por IP.

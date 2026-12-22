@@ -141,7 +141,7 @@ async function sesionDe(req) {
   const t = cookies(req)[COOKIE_SESION];
   if (!t) return null;
   const { rows: [s] } = await pool.query(
-    `SELECT s.id AS sesion_id, s.metodo, s.dispositivo_id, now() - s.usada_en > interval '1 minute' AS tocar,
+    `SELECT s.id AS sesion_id, s.metodo, s.dispositivo_id, s.ver_como, now() - s.usada_en > interval '1 minute' AS tocar,
             u.id, u.usuario, u.nombre, u.es_admin, u.finanzas, u.fin_ingresos_ver, u.fin_proveedores, u.fin_efectivo, u.debe_cambiar_clave, u.pin_hash IS NOT NULL AS tiene_pin,
             COALESCE((SELECT json_agg(json_build_object('sede_id', se.id, 'sede', se.nombre, 'tipo', se.tipo, 'rol', x.rol)
                                       ORDER BY se.nombre)
@@ -158,6 +158,19 @@ async function sesionDe(req) {
   // sin información.
   if (s.tocar) await pool.query('UPDATE org.sesion SET usada_en = now() WHERE id = $1', [s.sesion_id]);
   delete s.tocar;
+  // Ver como un perfil (22/12/2026): un administrador mira la app con los permisos del perfil, sin hacer cambios (exigirSesion).
+  const verComo = s.ver_como; s.ver_como = null;
+  if (verComo && s.es_admin) {
+    const { rows: [p] } = await pool.query(
+      `SELECT p.id, p.nombre, p.es_admin, p.finanzas, p.fin_ingresos_ver, p.fin_proveedores, p.fin_efectivo,
+              CASE WHEN p.rol_sedes IS NULL OR p.es_admin THEN '[]'::json ELSE
+                (SELECT json_agg(json_build_object('sede_id', se.id, 'sede', se.nombre, 'tipo', se.tipo, 'rol', p.rol_sedes) ORDER BY se.nombre)
+                   FROM org.sede se WHERE se.activa) END AS roles
+         FROM org.perfil p WHERE p.id = $1`, [verComo]);
+    if (p) Object.assign(s, { admin_real: true, ver_como: { id: p.id, nombre: p.nombre }, es_admin: p.es_admin, finanzas: p.finanzas,
+      fin_ingresos_ver: p.fin_ingresos_ver && !p.finanzas, fin_proveedores: p.fin_proveedores && !p.finanzas,
+      fin_efectivo: p.fin_efectivo && !p.finanzas, roles: p.roles || [] });
+  }
   return s;
 }
 
@@ -334,6 +347,8 @@ const exigirSesion = h(async (req, res, next) => {
   const s = await sesionDe(req);
   if (!s) return res.status(401).json({ ok: false, error: 'Tu sesión terminó: volvé a entrar.', sesion: false });
   req.usuario = s;
+  if (s.ver_como && !['GET', 'HEAD'].includes(req.method) && req.path !== '/cuenta/ver-como')
+    throw new ErrorUsuario(`Estás viendo la app como ${s.ver_como.nombre}: volvé a administrador para hacer cambios.`, 403);
   if (s.debe_cambiar_clave && !/^\/cuenta\/clave$/.test(req.path))
     return res.status(403).json({ ok: false, error: 'Antes de seguir, cambiá la clave temporal.', cambiar_clave: true });
   if (!/^\/cuenta\//.test(req.path)) {
@@ -360,7 +375,7 @@ function publico(u) {
            tiene_pin: u.tiene_pin, metodo: u.metodo, en_dispositivo: !!u.dispositivo_id,
            debe_cambiar_clave: u.debe_cambiar_clave,
            puede: Object.fromEntries(['ver', 'operar', 'gestionar', 'catalogo', 'admin', 'finanzas', 'fin_ingresos', 'fin_proveedores', 'fin_efectivo'].map(p => [p, puede(u, p)])),
-           avisos: u.avisos || 0 };
+           avisos: u.avisos || 0, ver_como: u.ver_como || null, admin_real: !!(u.admin_real || u.es_admin), perfiles: u.perfiles || [] };
 }
 
 // Estado: quién está adentro y, en un dispositivo de cocina, quiénes pueden entrar con PIN.
@@ -374,6 +389,8 @@ r.get('/sesion', h(async (req, res) => {
       ORDER BY nombre`));
   // El administrador ve al entrar los avisos que no marcó (diferencias de caja cargadas sin finanzas).
   if (s && s.es_admin) s.avisos = (await pool.query('SELECT COUNT(*)::int AS n FROM org.aviso WHERE visto_en IS NULL')).rows[0].n;
+  // Los perfiles para "Ver como…", sólo para un administrador.
+  if (s && (s.es_admin || s.admin_real)) s.perfiles = (await pool.query('SELECT id, nombre FROM org.perfil WHERE NOT es_admin ORDER BY nombre')).rows;
   res.json({ ok: true, usuario: s ? publico(s) : null,
              dispositivo: d ? { descripcion: d.descripcion, usuarios: pin } : null });
 }));
@@ -492,6 +509,22 @@ async function claveActualOk(req, clave) {
     throw new ErrorUsuario('La clave actual no es correcta.', 401);
   }
 }
+
+// Ver como un perfil, o volver (perfil_id vacío). Sólo un administrador; queda en el registro de accesos.
+cuenta.post('/cuenta/ver-como', h(async (req, res) => {
+  const u = req.usuario;
+  if (!u.es_admin && !u.admin_real) throw new ErrorUsuario('Sólo un administrador puede ver la app como otro perfil.', 403);
+  const perfil = req.body.perfil_id || null;
+  let nombre = null;
+  if (perfil) {
+    const { rows: [p] } = await pool.query('SELECT nombre FROM org.perfil WHERE id = $1::uuid', [perfil]);
+    if (!p) throw new ErrorUsuario('No existe ese perfil.');
+    nombre = p.nombre;
+  }
+  await pool.query('UPDATE org.sesion SET ver_como = $1 WHERE id = $2', [perfil, u.sesion_id]);
+  await registrarAcceso(null, { usuario: u.usuario, evento: 'ver_como', req, por: u.usuario, detalle: nombre ? `ve como ${nombre}` : 'vuelve a administrador' });
+  res.json({ ok: true });
+}));
 
 cuenta.post('/cuenta/clave', h(async (req, res) => {
   frenoIp(req);
