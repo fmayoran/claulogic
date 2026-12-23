@@ -1429,6 +1429,14 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   estado de resultados** (antes no entraban; no había ninguno). Costo por lo pagado, en el día del pago, como los egresos. Cuando haya
   recetas, el costo de la mercadería debería salir del consumo (por la misma categoría → rubro) y no del pago: hay que decidirlo entonces
   para no contarlo dos veces.
+  **Desde el 23/12/2026, el costo va por la fecha de la factura** (decisión de Fer: las deudas son genuinas y del período; migración
+  20261202): cada comprobante registrado entra en `fin.resultado` con origen `comprobante` (y `comprobante_id`) en su fecha, por el total
+  repartido entre los rubros de sus renglones (o el de uno sin detalle), en la central si el rubro es del centro y si no en su sociedad (se
+  reparte entre sus stores). **Los pagos con orden de pago ya no entran** (lo pagado a cuenta es anticipo). Un egreso vinculado por
+  `fin.pago_previo` sigue entrando por el egreso, con su rubro y su local, y la factura cuenta sólo lo que esos egresos no cubren. Las
+  facturas de la liquidación de PedidosYa quedan afuera (sus costos van contra "a acreditar"). Cambia el resultado, no la caja: del 01/10 al
+  23/12 pasó de −$5,3 M a −$41,4 M ($33,4 M de deuda pendiente y $2,7 M que estaban sin clasificar). El rubro de una factura se cambia en
+  la factura (el detalle del estado la enlaza).
 - **Comercios dentro de un local** (pedido de Fer, 07/11/2026; migración 20261126). SORELLE BODEGON Y SUSHI es un punto de venta (un
   Maxirest, una caja, una cuenta de Mercado Pago) con dos comercios que se miran por separado: **Wera Sushi** y **Lo de Titi Bodegón**
   (`org.comercio`: rubros propios del sistema de venta y tiendas de PedidosYa; se configuran en la ficha de la sede). Maxirest no dice de
@@ -1454,8 +1462,8 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   movimiento: resultado, "no es resultado" o sin clasificar), transferencia (lo que no cierra en el período, descontadas las diferencias de
   acreditación), saldo de apertura u otro tipo; del lado del resultado, lo que no mueve plata (consumo, ajustes) y lo devengado en otra fecha
   (costos de cobro el día de la venta). "Sin explicar" = movimientos cuyo importe no coincide con lo que llevan al resultado (tiene que dar
-  cero) y `cuadra` controla que resultado + renglones = variación. La deuda con proveedores y el stock no entran (el costo se toma al pagar;
-  la deuda se informa aparte). Octubre: resultado −$3.098.582, aportes $856.295, costos de cobro de octubre acreditados en noviembre
+  cero) y `cuadra` controla que resultado + renglones = variación. El stock no entra; desde el 23/12/2026 el renglón "proveedores" es lo
+  pagado con órdenes de pago menos lo facturado en el período (las facturas van al resultado por su fecha). Octubre: resultado −$3.098.582, aportes $856.295, costos de cobro de octubre acreditados en noviembre
   $360.255, una venta del 30/10 cobrada en dos partes (la segunda el 01/11) −$34.500 → variación −$1.916.531.
 - **Detalle de un rubro** (pedido de Fer, 15/11/2026): primero lo simple, fecha, proveedor (el de la factura que pagó el movimiento o el de su orden de pago; si no hay, el concepto) e importe. Tocar un renglón abre su detalle y la reclasificación; "Ver el detalle completo y reclasificar" los muestra todos así (se recuerda, `localStorage['resultados-detalle']`). "Sin clasificar" abre siempre el completo. El rubro, al reclasificar, es una lista con búsqueda (también al registrar una línea en Conciliación y en las reglas).
 - **Ajustes de resultado sin plata** (pedido de Fer, 18/11/2026; migración 20261158): `fin.ajuste_resultado` (local, día, rubro, importe con
