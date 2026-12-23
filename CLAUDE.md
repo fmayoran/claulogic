@@ -1455,6 +1455,13 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   (`PUT /sedes/:id/comercios/asignacion`, en una transacción). Comercios, artículos y medios de cobro van en bloques plegables con su
   estado en el título (los medios se abren solos si falta asignar alguno).
   Pendiente (Fer, más adelante): que en Maxirest los rubros compartidos se separen por comercio, para no prorratear.
+- **Del resultado a la caja = flujo de efectivo por el método indirecto, mes por mes** (Fer, 23/12/2026: que cualquier pérdida o
+  ganancia quede atada a lo financiero): se carga sola con el período, una columna por mes y el total (`puente?por_mes=1`, una sola pasada
+  agrupada por mes). Ordena los renglones en De las operaciones (resultado, lo que no mueve plata, facturas sin pagar, ventas sin cobro,
+  cobros por acreditar = −Δ de las cuentas "a acreditar", devengado en otro período, sin clasificar), De financiamiento (préstamos de
+  socios = −Δ de su cuenta, otros que no son resultado) y Otros (apertura, transferencias, anulaciones, sin explicar) hasta la **variación
+  de los fondos** (bancos, cajas, efectivo de los locales, cartera). Arriba dice si cuadra en todos los meses (`cuadra` = la suma cierra y
+  "sin explicar" da cero) o en cuáles no. Al 23/12 cuadra en octubre, noviembre y diciembre.
 - **Del resultado a la caja** (pedido de Fer, 19/11/2026; `GET /fin/resultados/puente?desde=&hasta=`, sección al pie del estado de resultados,
   se pide con "Ver"): parte del resultado del período y llega a la variación de **todas** las cuentas (bancos, cajas, efectivo de los locales,
   por acreditar, préstamos de socios, cartera), del grupo consolidado (por sociedad aparecerían las transferencias entre sociedades). Cada
