@@ -640,13 +640,22 @@ r.post('/fin/movimientos', h(async (req, res) => {
   const { rows: [c] } = await pool.query('SELECT tipo FROM fin.cuenta WHERE id = $1::uuid', [cuenta]);
   if (!c) throw new ErrorUsuario('No existe esa cuenta.');
   if (c.tipo === 'cartera') throw new ErrorUsuario('La cartera de cheques se mueve cheque por cheque.');
+  // Los socios le prestan a la sociedad (Fer, 23/12/2026): un gasto pagado con su plata es el préstamo a la caja mayor y el egreso de la
+  // caja; lo que ponen en un banco es una transferencia desde PRÉSTAMOS DE SOCIOS.
+  if (c.tipo === 'socios' && tipo === 'ingreso')
+    throw new ErrorUsuario('Préstamos de socios se mueve con transferencias: lo que los socios ponen es una transferencia a la cuenta donde entra.');
   const imp = importe(b.importe, 'El importe');
-  const { rows: [m] } = await pool.query(
-    `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto)
-     VALUES (COALESCE($1::date, current_date),$2,$3,$4,$5,$6) RETURNING id`,
-    [fecha(b.fecha, { campo: 'Fecha' }), cuenta, tipo, tipo === 'ingreso' ? imp : 0, tipo === 'egreso' ? imp : 0,
-     texto(b.concepto, { campo: 'el concepto', requerido: true })]);
-  res.status(201).json({ ok: true, id: m.id });
+  const fe = fecha(b.fecha, { campo: 'Fecha' }), concepto = texto(b.concepto, { campo: 'el concepto', requerido: true });
+  const id = await enTransaccion(async t => {
+    const dia = fe || (await t.query('SELECT current_date::text AS d')).rows[0].d;
+    const cta = c.tipo === 'socios'
+      ? (await t.query('SELECT fin.prestamo_socios_a_caja($1, $2, $3) AS caja', [imp, dia, concepto])).rows[0].caja : cuenta;
+    const { rows: [m] } = await t.query(
+      `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [dia, cta, tipo, tipo === 'ingreso' ? imp : 0, tipo === 'egreso' ? imp : 0, concepto]);
+    return m.id;
+  });
+  res.status(201).json({ ok: true, id });
 }));
 
 // Se anulan los movimientos manuales y las transferencias (las dos patas). Los de una orden de

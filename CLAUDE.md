@@ -1266,8 +1266,12 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   cabecera más las líneas que la compensan). Deshacer la cabecera libera el grupo y anula la diferencia. Todavía sin pantalla. Primer caso:
   MERCADO PAGO SORELLE, 22/11, retiro del apartado de $1.620.000 contra 5 salidas por $1.606.000; $14.000 a Otros ingresos.
 - **Préstamos de socios** (decisión de Fer, 11/11/2026; migración 20261145): cuenta `PRÉSTAMOS DE SOCIOS`, de tipo nuevo `socios`, que
-  no suma al disponible (los cálculos toman `tipo IN ('banco','caja')`). Un gasto que pagó un socio con plata propia sale de ahí como
-  egreso con su rubro y local; el saldo negativo es lo que se les debe; devolverles es una transferencia a esta cuenta. Por ahora es
+  no suma al disponible (los cálculos toman `tipo IN ('banco','caja')`). **Los socios le prestan a la sociedad y es ella la que paga**
+  (criterio de Fer, 23/12/2026; migración 20261200): un gasto pagado con plata de los socios es una transferencia de esta cuenta a la caja
+  (si no pasó por un banco, efectivo de la caja mayor; `fin.prestamo_socios_a_caja`) y el egreso de la caja, el mismo día. La base rechaza
+  un ingreso o egreso suelto en esta cuenta (`movimiento_tes_socios`); el pago a un colaborador "lo pagaron los socios" y un egreso manual
+  en esta cuenta lo hacen así solos. Se rehicieron así los 16 gastos que salían directo de acá desde el 01/10 ($28.131.231). El saldo
+  negativo es lo que se les debe; devolverles es una transferencia a esta cuenta. Por ahora es
   global, no una por socio. No se edita ni se crea desde Cuentas. Su saldo se ve en el Tablero de tesorería, vista Disponible, en
   "Todo el grupo" y en "Grupo" (grupo "Préstamos de socios", lo que se les debe); tocarla abre los movimientos. Arrancó con los saldos "a pagar" de los gastos de Fudo de CORTAFUEGO
   desde el 01/10 (13 gastos, $27.581.231, concepto `Fudo gasto #N`): en Fudo quedaron como deuda para acordarse, pero los pagaron los

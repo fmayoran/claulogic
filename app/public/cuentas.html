@@ -84,7 +84,7 @@ const TIPOS_CTA = [
     ayuda: 'Lo cobrado con cada procesador (tarjetas, QR, PedidosYa) hasta que lo deposita. Se crean solas con el procesador, en Medios de pago.',
     cols: ['Cuenta', 'Procesador', 'Sociedad'], fila: c => [c.nombre, c.procesador_pendiente || '', c.sociedad || 'Grupo'] },
   { id: 'socios', nombre: 'Préstamos de socios', uno: 'Préstamos de socios', de: c => c.tipo === 'socios',
-    ayuda: 'Lo que los socios pusieron de su bolsillo: los gastos que pagaron salen de esta cuenta, y su saldo negativo es lo que se les debe. Devolverles es una transferencia a esta cuenta.',
+    ayuda: 'Lo que los socios le prestaron a la sociedad: su saldo negativo es lo que se les debe. Sólo se mueve con transferencias: lo que ponen entra al banco o a la caja (un gasto pagado con su plata, a la caja mayor, de donde sale el pago), y devolverles es una transferencia a esta cuenta.',
     cols: ['Cuenta'], fila: c => [c.nombre] },
   { id: 'cartera', nombre: 'Cheques de terceros', uno: 'Cartera de cheques', de: c => c.tipo === 'cartera',
     ayuda: 'Cuenta del sistema donde quedan los cheques de terceros recibidos.',

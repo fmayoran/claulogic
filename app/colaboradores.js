@@ -246,9 +246,12 @@ r.post('/fin/colaboradores/pagos', h(async (req, res) => {
     if (req.usuario.finanzas_parte === 'colaboradores' && !(await c.query('SELECT fin.es_caja_mayor($1::uuid) AS ok', [b.cuenta_id])).rows[0].ok)
       throw new ErrorUsuario('El pago se registra en efectivo de la caja mayor.');
     const concepto = `${NOMBRE_CONCEPTO[p.concepto]} · ${co.nombre}` + (p.detalle ? ` · ${p.detalle}` : '');
+    // Con plata de los socios (Fer, 23/12/2026): los socios le prestan a la caja mayor y el pago sale de la caja.
+    const cuenta = cu.tipo === 'socios'
+      ? (await c.query('SELECT fin.prestamo_socios_a_caja($1, $2, $3) AS caja', [importe, dia, concepto])).rows[0].caja : b.cuenta_id;
     const { rows: [m] } = await c.query(
       `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto) VALUES ($1, $2, 'egreso', 0, $3, $4) RETURNING id`,
-      [dia, b.cuenta_id, importe, concepto]);
+      [dia, cuenta, importe, concepto]);
     await atar(c, m.id, co, p, texto(b.sede_id));
     return m.id;
   });
