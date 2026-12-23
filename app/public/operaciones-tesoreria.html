@@ -136,7 +136,7 @@ ft.onsubmit = async e => {
 };
 
 const fm = $('#fm');
-function abrirManual() { fm.reset(); msg('', '', '#msgM'); opcCuentas(fm.cuenta_id, c => c.tipo !== 'cartera'); $('#dManual').showModal(); }
+function abrirManual() { fm.reset(); msg('', '', '#msgM'); opcCuentas(fm.cuenta_id, c => !['cartera', 'socios'].includes(c.tipo)); $('#dManual').showModal(); }
 $('#manual').onclick = abrirManual;
 fm.onsubmit = async e => {
   e.preventDefault();

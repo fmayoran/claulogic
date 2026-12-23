@@ -1269,9 +1269,11 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   no suma al disponible (los cálculos toman `tipo IN ('banco','caja')`). **Los socios le prestan a la sociedad y es ella la que paga**
   (criterio de Fer, 23/12/2026; migración 20261200): un gasto pagado con plata de los socios es una transferencia de esta cuenta a la caja
   (si no pasó por un banco, efectivo de la caja mayor; `fin.prestamo_socios_a_caja`) y el egreso de la caja, el mismo día. La base rechaza
-  un ingreso o egreso suelto en esta cuenta (`movimiento_tes_socios`); el pago a un colaborador "lo pagaron los socios" y un egreso manual
-  en esta cuenta lo hacen así solos. Se rehicieron así los 16 gastos que salían directo de acá desde el 01/10 ($28.131.231). El saldo
-  negativo es lo que se les debe; devolverles es una transferencia a esta cuenta. Por ahora es
+  un ingreso o egreso suelto en esta cuenta (`movimiento_tes_socios`) y **ningún gasto se paga desde ella** (Fer): el pago a un colaborador
+  y el egreso manual no la ofrecen y el servidor la rechaza; primero el préstamo (Operaciones de tesorería > Transferir) y el pago desde la
+  caja. Se rehicieron así los 16 gastos que salían directo de acá desde el 01/10 ($28.131.231). La devolución es siempre a los socios,
+  nunca a una sociedad de ellos: DESARROLLOS VILARA es la dueña del local y lo que se le paga es alquiler, aunque también haya prestado
+  (Fer, 23/12/2026: los socios están en las dos sociedades y hay cruces). El saldo negativo es lo que se les debe; devolverles es una transferencia a esta cuenta. Por ahora es
   global, no una por socio. No se edita ni se crea desde Cuentas. Su saldo se ve en el Tablero de tesorería, vista Disponible, en
   "Todo el grupo" y en "Grupo" (grupo "Préstamos de socios", lo que se les debe); tocarla abre los movimientos. Arrancó con los saldos "a pagar" de los gastos de Fudo de CORTAFUEGO
   desde el 01/10 (13 gastos, $27.581.231, concepto `Fudo gasto #N`): en Fudo quedaron como deuda para acordarse, pero los pagaron los

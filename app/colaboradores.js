@@ -229,6 +229,8 @@ async function atar(c, movId, co, p, sede) {
      ON CONFLICT (movimiento_id) DO UPDATE SET rubro_id = EXCLUDED.rubro_id, sede_id = EXCLUDED.sede_id, comercio_id = NULL, regla_id = NULL,
        por = org.usuario_actual(), en = now()`, [movId, rubro, sede || co.sede_id]);
 }
+// Un gasto no se paga desde préstamos de socios (Fer, 23/12/2026): los socios le prestan a la sociedad y ella paga.
+const MSG_SOCIOS = 'Un pago no sale de préstamos de socios: si lo pusieron los socios, registrá primero el préstamo (Operaciones de tesorería > Transferir, de PRÉSTAMOS DE SOCIOS a la caja) y pagá desde la caja.';
 const NOMBRE_CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC', vacaciones: 'Vacaciones', semana: 'Semana',
   jornal: 'Jornal', liquidacion_final: 'Liquidación final', otro: 'Pago' };
 
@@ -241,14 +243,13 @@ r.post('/fin/colaboradores/pagos', h(async (req, res) => {
     const importe = monto(b.importe, { campo: 'El importe', requerido: true, positivo: true });
     const dia = fecha(b.fecha, { campo: 'La fecha de pago', requerido: true });
     const { rows: [cu] } = await c.query('SELECT tipo, activa FROM fin.cuenta WHERE id = $1::uuid', [texto(b.cuenta_id, { campo: 'la cuenta', requerido: true })]);
-    if (!cu || !cu.activa || !['caja', 'banco', 'socios'].includes(cu.tipo)) throw new ErrorUsuario('Elegí la caja, el banco o préstamos de socios.');
+    if (cu && cu.tipo === 'socios') throw new ErrorUsuario(MSG_SOCIOS);
+    if (!cu || !cu.activa || !['caja', 'banco'].includes(cu.tipo)) throw new ErrorUsuario('Elegí la caja o el banco.');
     // Sin finanzas completo, sólo en efectivo de la caja mayor (22/12/2026). La base lo vuelve a controlar.
     if (req.usuario.finanzas_parte === 'colaboradores' && !(await c.query('SELECT fin.es_caja_mayor($1::uuid) AS ok', [b.cuenta_id])).rows[0].ok)
       throw new ErrorUsuario('El pago se registra en efectivo de la caja mayor.');
     const concepto = `${NOMBRE_CONCEPTO[p.concepto]} · ${co.nombre}` + (p.detalle ? ` · ${p.detalle}` : '');
-    // Con plata de los socios (Fer, 23/12/2026): los socios le prestan a la caja mayor y el pago sale de la caja.
-    const cuenta = cu.tipo === 'socios'
-      ? (await c.query('SELECT fin.prestamo_socios_a_caja($1, $2, $3) AS caja', [importe, dia, concepto])).rows[0].caja : b.cuenta_id;
+    const cuenta = b.cuenta_id;
     const { rows: [m] } = await c.query(
       `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto) VALUES ($1, $2, 'egreso', 0, $3, $4) RETURNING id`,
       [dia, cuenta, importe, concepto]);
