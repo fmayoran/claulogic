@@ -1272,8 +1272,9 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   "Todo el grupo" y en "Grupo" (grupo "Préstamos de socios", lo que se les debe); tocarla abre los movimientos. Arrancó con los saldos "a pagar" de los gastos de Fudo de CORTAFUEGO
   desde el 01/10 (13 gastos, $27.581.231, concepto `Fudo gasto #N`): en Fudo quedaron como deuda para acordarse, pero los pagaron los
   socios. Quedaron afuera los honorarios de Adrián Sandoval (Fer, 19/11/2026: eran $5.000.000 de octubre y estaban pagados, con PAGO 24 el 13/10 y el efectivo de CAJA MAYOR del 05/10; van en el rubro "Sueldos · Honorarios socios", línea Personal) y $1.287.797 de
-  Pilotti que pagó BRUBANK el 04/11. Los préstamos depositados en BRUBANK siguen como ingreso en "Aportes, retiros y préstamos" hasta
-  analizarlos.
+  Pilotti que pagó BRUBANK el 04/11. Los préstamos depositados en BRUBANK son transferencias desde esta cuenta (octubre, migración
+  20261167; noviembre, 20261199, Fer 23/12/2026: SEMILLAS DEL CAMPO, DESARROLLOS VILARA y dos chicos de Fernando Mayorano, $5.811.000): un
+  préstamo no va como ingreso en "Aportes, retiros y préstamos", porque no sumaría a la deuda.
 - **Liquidación semanal de PedidosYa** (decisión de Fer, 09/11/2026, opción 2; migración 20261138, `app/liquidaciones.js`). PedidosYa
   paga lo vendido menos **dos facturas A** a la sociedad: Delivery Hero E-Commerce (CUIT 30711985766: comisión + publicidad + descuentos
   del local, menos una bonificación, y reclamos) y Pagos Ya (Delivery Hero Financial Services, 30715221159: el pago en línea), con IVA,
