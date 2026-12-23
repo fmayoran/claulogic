@@ -247,7 +247,7 @@ r.get('/fin/resultados', h(async (req, res) => {
 r.get('/fin/resultados/detalle', h(async (req, res) => {
   const p = periodo(req), rubro = texto(req.query.rubro, { campo: 'el rubro', requerido: true }), o = origen(p);
   const { rows } = await pool.query(
-    `SELECT to_char(x.dia, 'YYYY-MM-DD') AS dia, x.origen, x.movimiento_id, x.concepto, x.importe::text, cu.nombre AS cuenta, s.nombre AS sede, x.sede_id,
+    `SELECT to_char(x.dia, 'YYYY-MM-DD') AS dia, x.origen, x.movimiento_id, x.comprobante_id, x.concepto, x.importe::text, cu.nombre AS cuenta, s.nombre AS sede, x.sede_id,
             k.rubro_id IS NOT NULL AS clasificado, g.patron AS regla, k.comercio_id, cm.nombre AS comercio, pv.nombre AS proveedor,
             ${p.comercio ? 'x.peso::float AS peso, x.regla AS reparto' : 'NULL::float AS peso, NULL AS reparto'}
        FROM ${o.tabla} x LEFT JOIN fin.movimiento_tes m ON m.id = x.movimiento_id AND x.origen = 'movimiento'
@@ -272,7 +272,8 @@ r.get('/fin/resultados/detalle', h(async (req, res) => {
 // sociedades. Cada movimiento del período cae en un solo renglón: cobro de ventas, atado a hechos del resultado (por su rubro:
 // resultado, no es resultado o sin clasificar), transferencia, u otro sin resultado. Del lado del resultado, lo devengado en el
 // período (ventas por el día de la venta, costos de cobro por el día de la venta). Lo que no cierra queda en "sin explicar".
-// La deuda con proveedores y el stock no entran: el costo se toma al pagar (se informa la deuda aparte).
+// Las facturas de proveedor van al resultado por su fecha y sus pagos con orden de pago no (23/12/2026): el renglón "proveedores"
+// es lo pagado menos lo facturado del período (lo que subió la deuda). El stock no entra.
 r.get('/fin/resultados/puente', h(async (req, res) => {
   const desde = fecha(req.query.desde, { campo: 'Desde', requerido: true }), hasta = fecha(req.query.hasta, { campo: 'Hasta', requerido: true });
   if (desde > hasta) throw new ErrorUsuario('El período está al revés.');
@@ -291,6 +292,7 @@ r.get('/fin/resultados/puente', h(async (req, res) => {
     pool.query(`WITH v AS (${VIVOS} AND m.fecha BETWEEN $1 AND $2),
                      atado AS (SELECT DISTINCT movimiento_id FROM fin.resultado WHERE origen IN ('movimiento', 'lote'))
                 SELECT CASE WHEN v.tipo = 'cobro' THEN 'cobro' WHEN v.tipo = 'transferencia' THEN 'transferencia'
+                            WHEN v.tipo IN ('pago', 'debito_cheque') AND v.orden_pago_id IS NOT NULL THEN 'pago_prov'
                             WHEN EXISTS (SELECT 1 FROM atado a WHERE a.movimiento_id = v.id) THEN 'atado'
                             WHEN v.gasto IS NULL AND v.concepto = 'Saldo de apertura según extracto' THEN 'apertura'
                             ELSE 'otro:' || v.tipo END AS grupo, COUNT(*)::int AS n, SUM(v.entrada - v.salida)::text AS importe
@@ -315,6 +317,7 @@ r.get('/fin/resultados/puente', h(async (req, res) => {
   const R = suma(res1.rows, x => esRes(x.linea));
   const ventas = suma(res1.rows, x => ['ventas', 'cobro'].includes(x.origen) && esRes(x.linea));
   const sinPlata = suma(res1.rows, x => ['cmv', 'ajuste'].includes(x.origen) && esRes(x.linea));
+  const facturado = suma(res1.rows, x => x.origen === 'comprobante' && esRes(x.linea));
   const atadoDia = suma(res1.rows, x => ['movimiento', 'lote'].includes(x.origen) && esRes(x.linea));
   const acredDia = suma(res1.rows, x => x.origen === 'acreditacion' && esRes(x.linea));
   const atadoFecha = suma(res2.rows, x => x.origen !== 'acreditacion' && esRes(x.linea));
@@ -323,7 +326,7 @@ r.get('/fin/resultados/puente', h(async (req, res) => {
   const fuera = suma(fueraRows, () => true), sinClas = suma(res2.rows, x => x.origen !== 'acreditacion' && x.linea == null);
   const g = k => movs.rows.filter(x => x.grupo === k);
   const cobros = suma(g('cobro'), () => true), transf = suma(g('transferencia'), () => true), apertura = suma(g('apertura'), () => true);
-  const atadoMov = suma(g('atado'), () => true), todos = suma(g('todos'), () => true);
+  const atadoMov = suma(g('atado'), () => true), todos = suma(g('todos'), () => true), pagosProv = suma(g('pago_prov'), () => true);
   const vivos = suma(movs.rows.filter(x => x.grupo !== 'todos'), () => true);
   const otros = movs.rows.filter(x => x.grupo.startsWith('otro:')).map(x => ({ tipo: x.grupo.slice(5), n: x.n, importe: x.importe }));
   const otrosT = otros.reduce((s, x) => s + c(x.importe), 0n);
@@ -331,6 +334,7 @@ r.get('/fin/resultados/puente', h(async (req, res) => {
   const renglones = [
     { k: 'ventas', importe: cobros - ventas, ventas: t(ventas), cobros: t(cobros) },
     { k: 'sin_plata', importe: -sinPlata },
+    { k: 'proveedores', importe: pagosProv - facturado, facturado: t(-facturado), pagado: t(-pagosProv) },
     { k: 'fechas', importe: (atadoFecha - atadoDia) + (acredFecha - acredDia) },
     { k: 'fuera', importe: fuera, rubros: fueraRows.map(x => ({ rubro: x.rubro, importe: x.importe })) },
     { k: 'sin_clasificar', importe: sinClas },
