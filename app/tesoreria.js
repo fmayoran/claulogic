@@ -1361,6 +1361,7 @@ r.get('/fin/conciliacion', h(async (req, res) => {
     transferencias: (await transferenciasPropias(cuenta)).filter(x => !lado || ladoDe(x.linea) === lado),
     pagos_otra_cuenta: lado === 'ingresos' ? [] : await pagosEnOtraCuenta(pool, cuenta),
     pagar_facturas: lado === 'ingresos' ? [] : await facturasParaLineas(pool, cuenta),
+    pagos_parecidos: lado === 'ingresos' ? [] : await pagosParecidos(pool, cuenta),
     // El cargo que el procesador suma a los pagos que salen de esta cuenta (PAGO 24 BLUE, 1%): la grilla de egresos lo separa.
     cargo_pagos: (await pool.query(`SELECT max(cargo_pagos)::text AS pct, min(nombre) AS procesador FROM fin.procesador
                                      WHERE cuenta_acredita_id = $1::uuid AND activo AND cargo_pagos IS NOT NULL`, [cuenta])).rows[0] });
@@ -1400,6 +1401,54 @@ async function pagosEnOtraCuenta(c, cuenta, lineaId = null) {
   for (const r of rows) porLinea.set(r.linea_id, porLinea.has(r.linea_id) ? null : r);
   return [...porLinea.values()].filter(Boolean);
 }
+
+// Un pago ya registrado en la cuenta que no coincide exacto con la línea (Fer, 24/12/2026: la OP-000090 a Pilotti es de $3.646.637 y
+// MERCADO PAGO SORELLE debitó $3.646.647; la automática sólo admite $1 de redondeo y la pantalla no dejaba elegir el pago). Para una
+// línea de egreso sin conciliar, el egreso sin conciliar de la misma cuenta (pago de una orden, egreso manual o débito de cheque) más
+// parecido, hasta 5 días de distancia y una diferencia de hasta $1.000 o el 1%. Cada movimiento para una sola línea, del más
+// parecido al menos. Nunca automático: se confirma en la grilla de egresos y la diferencia va a Gastos bancarios.
+async function pagosParecidos(c, cuenta, lineaId = null) {
+  const { rows } = await c.query(
+    `SELECT l.id AS linea_id, m.id AS movimiento_id, to_char(m.fecha, 'YYYY-MM-DD') AS fecha, m.salida::text AS importe, m.concepto,
+            (-l.importe - m.salida)::text AS diferencia, 'OP-' || lpad(o.numero::text, 6, '0') AS orden, pv.nombre AS proveedor
+       FROM fin.extracto_linea l
+       JOIN fin.movimiento_tes m ON m.cuenta_id = l.cuenta_id AND m.anula_a IS NULL AND m.salida > 0 AND m.tipo IN ('pago', 'egreso', 'debito_cheque')
+            AND abs(m.fecha - l.fecha) <= 5 AND m.salida <> -l.importe AND abs(-l.importe - m.salida) <= greatest(1000, -l.importe * 0.01)
+       LEFT JOIN fin.orden_pago o ON o.id = m.orden_pago_id LEFT JOIN logic.proveedor pv ON pv.id = o.proveedor_id
+      WHERE l.cuenta_id = $1::uuid AND l.importe < 0 AND l.compensa_a IS NULL AND l.descartada IS NULL
+        AND ($2::bigint IS NULL OR l.id = $2::bigint)
+        AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.linea_id = l.id)
+        AND NOT EXISTS (SELECT 1 FROM fin.conciliacion k WHERE k.movimiento_id = m.id)
+        AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes x WHERE x.anula_a = m.id)
+      ORDER BY abs(-l.importe - m.salida), abs(m.fecha - l.fecha), l.id, m.id`, [cuenta, lineaId]);
+  const usL = new Set(), usM = new Set(), out = [];
+  for (const r of rows) {
+    if (usL.has(r.linea_id) || usM.has(r.movimiento_id)) continue;
+    usL.add(r.linea_id); usM.add(r.movimiento_id); out.push(r);
+  }
+  return out;
+}
+r.post('/fin/conciliacion/pago-parecido', h(async (req, res) => {
+  const linea = numero(req.body.linea_id, { campo: 'la línea', requerido: true });
+  const mov = numero(req.body.movimiento_id, { campo: 'el pago', requerido: true });
+  const out = await enTransaccion(async c => {
+    const { rows: [l] } = await c.query('SELECT id, cuenta_id, fecha FROM fin.extracto_linea WHERE id = $1 FOR UPDATE', [linea]);
+    if (!l) throw new ErrorUsuario('No existe esa línea.', 404);
+    const p = (await pagosParecidos(c, l.cuenta_id, linea)).find(x => String(x.movimiento_id) === String(mov));
+    if (!p) throw new ErrorUsuario('La línea ya no corresponde a ese pago: volvé a cargar la pantalla.');
+    await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [linea, mov]);
+    const dif = centavos(p.diferencia), abs = deCentavos(dif < 0n ? -dif : dif);
+    const { rows: [g] } = await c.query(
+      `INSERT INTO fin.movimiento_tes (fecha, cuenta_id, tipo, entrada, salida, concepto) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [l.fecha, l.cuenta_id, dif > 0n ? 'egreso' : 'ingreso', dif > 0n ? 0 : abs, dif > 0n ? abs : 0,
+       `Diferencia con el pago · ${p.orden ? p.orden + ' ' + p.proveedor : p.concepto || 'pago'}`.slice(0, 300)]);
+    const { rows: [rb] } = await c.query(`SELECT id FROM fin.rubro WHERE clave = 'bancario'`);
+    if (rb) await c.query('INSERT INTO fin.clasificacion (movimiento_id, rubro_id) VALUES ($1,$2)', [g.id, rb.id]);
+    await c.query('INSERT INTO fin.conciliacion (linea_id, movimiento_id) VALUES ($1,$2)', [linea, g.id]);
+    return { orden: p.orden, diferencia: p.diferencia };
+  });
+  res.json({ ok: true, ...out });
+}));
 
 // Pasar el pago a la cuenta de la línea: se anula la orden de pago (vuelve lo pendiente de sus facturas y el movimiento de la otra
 // cuenta) y se registra otra igual, con ese valor desde esta cuenta, conciliada con la línea. Todo en una transacción.

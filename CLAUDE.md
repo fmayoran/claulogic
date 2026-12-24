@@ -774,6 +774,11 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   el cargo de la cuenta (hasta $1), da la línea, si es la única combinación; el cargo va a Gastos bancarios.
   **Redondeo** (Fer, 03/12/2026: Metrogas debitó $226.948,37 y la orden de pago, en pesos enteros, es de $226.948): en una segunda vuelta,
   un egreso que difiere hasta $1 de un pago registrado se concilia con él y la diferencia ("Redondeo del débito") va a Gastos bancarios.
+  **Pago parecido de la misma cuenta** (Fer, 24/12/2026: la OP-000090 a Pilotti es de $3.646.637 y MERCADO PAGO SORELLE debitó
+  $3.646.647): `pagosParecidos` (`pagos_parecidos` en `/fin/conciliacion`, lado egresos) propone para una línea de egreso el egreso sin
+  conciliar de la misma cuenta (pago de una orden, egreso manual o débito de cheque) más parecido, hasta 5 días y hasta $1.000 o el 1% de
+  diferencia. En la grilla, "Es el pago OP-… a …" con "Marcar" y "Otra cosa"; `POST /fin/conciliacion/pago-parecido` concilia la línea con
+  el pago y con un movimiento por la diferencia (egreso si salió de más, ingreso si de menos) a Gastos bancarios.
   **Pago registrado desde otra cuenta** (Fer, 02/12/2026: OP-000016 y OP-000017 quedaron desde BRUBANK y salieron de MERCADO PAGO SORELLE):
   `pagosEnOtraCuenta` (`pagos_otra_cuenta` en `/fin/conciliacion`) propone una línea de egreso cuya operación o concepto contiene la
   referencia de un valor (transferencia o efectivo) de una orden registrada desde otra cuenta, mismo importe, hasta 5 días, con el pago sin
