@@ -25,7 +25,10 @@
   .er .total .c, .er .total .i{font-weight:700;border-top:2px solid var(--fg);} .er .total .p, .er .total .a{border-top:2px solid var(--fg);}
   .er .total.final .c, .er .total.final .i{font-size:1.08rem;}
   .neg{color:var(--mal);}
-  @media (max-width:600px){ .er{grid-template-columns:minmax(0,1fr) auto auto;} .er .a{display:none;} }
+  @media (max-width:600px){ .er:not(.meses){grid-template-columns:minmax(0,1fr) auto auto;} .er:not(.meses) .a{display:none;} }
+  /* Varios meses (Fer, 26/12/2026): una columna por mes y el total; si no entra, se desliza de costado. */
+  .er-w{overflow-x:auto;} .er.meses .cab .m, .er.meses .cab .i{text-transform:capitalize;}
+  .er.meses .c{position:sticky;left:0;background:var(--panel);z-index:1;}
   /* Del resultado a la caja (flujo de efectivo, 23/12/2026): una columna por mes y el total; las filas se abren. */
   .flujo-w{overflow-x:auto;margin-top:8px;}
   .flujo{border-collapse:collapse;width:100%;font-size:.92rem;}
@@ -91,7 +94,7 @@
   <span class="msg" id="msg"></span>
   <div class="kpis" id="kpis"></div>
   <section class="card">
-    <div class="er" id="er"></div>
+    <div class="er-w"><div class="er" id="er"></div></div>
     <div class="avisos-r" id="avisos"></div>
   </section>
   <section class="card">
@@ -207,39 +210,53 @@ const params = ([desde, hasta] = [$('#desde').value, $('#hasta').value], extra =
 };
 
 // ── El estado ──
-let act = null, ant = null, abiertas = new Set();
+// Con más de un mes (trimestre, año, de un mes a otro), una columna por mes y el total acumulado (Fer, 26/12/2026).
+let act = null, ant = null, porMes = [], abiertas = new Set();
+function mesesDelRango(d, h) {
+  const out = [];
+  for (let m = d.slice(0, 7); m <= h.slice(0, 7); m = masMeses(m, 1)) {
+    const fin = finDeMes(m);
+    out.push({ m, desde: m + '-01' < d ? d : m + '-01', hasta: fin > h ? h : fin });
+  }
+  return out;
+}
+const MES_L = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const nombreMes = (x, varios) => MES_L[Number(x.m.slice(5, 7)) - 1] + (varios ? ' ' + x.m.slice(2, 4) : '');
 const deLinea = (d, l) => d.rubros.filter(r => r.linea === l);
 const totalLinea = (d, l) => sumaC(deLinea(d, l));
 const totalDe = (d, ls) => ls.reduce((s, l) => s + totalLinea(d, l), 0n);
 const celda = (c, cls) => el('span', { className: cls + (c < 0n ? ' neg' : ''), textContent: pC(c) });
 function pintar() {
   const ventas = totalLinea(act, 'ventas'), ventasAnt = totalLinea(ant, 'ventas');
-  const filas = [el('div', { className: 'cab' }, el('span', { className: 'c' }), el('span', { className: 'i', textContent: 'Importe' }),
-    el('span', { className: 'p', textContent: '% ventas' }), el('span', { className: 'a', textContent: 'Anterior' }))];
+  const varios = porMes.length > 1, anios = varios && porMes[0].m.slice(0, 4) !== porMes.at(-1).m.slice(0, 4);
+  // Las columnas: un mes por columna y el total, o el importe y el anterior. g(d) da el valor de la fila en un resultado.
+  const cols = varios
+    ? [...porMes.map(x => ({ t: nombreMes(x, anios), cls: 'i m', d: x.datos })), { t: 'Total', cls: 'i', d: act }, { t: '% ventas', pct: true }]
+    : [{ t: 'Importe', cls: 'i', d: act }, { t: '% ventas', pct: true }, { t: 'Anterior', cls: 'a', d: ant }];
+  const celdas = (g, sinPct) => cols.map(c => c.pct ? el('span', { className: 'p', textContent: sinPct ? '' : pct(g(act), ventas) }) : celda(g(c.d), c.cls));
+  $('#er').classList.toggle('meses', varios);
+  $('#er').style.gridTemplateColumns = varios ? `minmax(160px,1fr) repeat(${cols.length}, auto)` : '';
+  const filas = [el('div', { className: 'cab' }, el('span', { className: 'c' }), ...cols.map(c => el('span', { className: c.pct ? 'p' : c.cls, textContent: c.t })))];
   for (const e of ESTRUCTURA) {
     if (e.total) {
-      const v = totalDe(act, e.de), va = totalDe(ant, e.de);
-      filas.push(el('div', { className: 'total' + (e.final ? ' final' : '') }, el('span', { className: 'c', textContent: e.total }), celda(v, 'i'),
-        el('span', { className: 'p', textContent: pct(v, ventas) }), celda(va, 'a')));
+      filas.push(el('div', { className: 'total' + (e.final ? ' final' : '') }, el('span', { className: 'c', textContent: e.total }), ...celdas(d => totalDe(d, e.de))));
       continue;
     }
-    const rs = deLinea(act, e.linea), v = totalLinea(act, e.linea), va = totalLinea(ant, e.linea);
+    const rs = deLinea(act, e.linea), va = varios ? 0n : totalLinea(ant, e.linea);
     if (!e.siempre && !rs.length && va === 0n) continue;
     const abierta = abiertas.has(e.linea), vacia = !rs.length;
     const f = el('div', { className: 'linea' + (abierta ? ' abierta' : '') + (vacia ? ' vacia' : '') },
-      el('span', { className: 'c', textContent: e.nombre }), celda(v, 'i'), el('span', { className: 'p', textContent: e.linea === 'ventas' ? '' : pct(v, ventas) }), celda(va, 'a'));
+      el('span', { className: 'c', textContent: e.nombre }), ...celdas(d => totalLinea(d, e.linea), e.linea === 'ventas'));
     if (!vacia) f.querySelector('.c').onclick = () => { abierta ? abiertas.delete(e.linea) : abiertas.add(e.linea); pintar(); };
     filas.push(f);
     // Las ventas se abren por tipo (como en Fudo: salón, mostrador, delivery), no por rubro.
     if (abierta && e.linea === 'ventas') for (const t of act.ventas_por_tipo) {
-      const ta = ant.ventas_por_tipo.find(x => x.tipo === t.tipo);
-      filas.push(el('div', { className: 'rubro tipo' }, el('span', { className: 'c', textContent: `${TIPO_VENTA[t.tipo] || t.tipo} · ${t.ventas} venta${t.ventas === 1 ? '' : 's'}` }),
-        celda(centavos(t.importe), 'i'), el('span', { className: 'p', textContent: pct(centavos(t.importe), ventas) }), celda(ta ? centavos(ta.importe) : 0n, 'a')));
+      const g = d => centavos(((d.ventas_por_tipo || []).find(x => x.tipo === t.tipo) || {}).importe || '0');
+      filas.push(el('div', { className: 'rubro tipo' }, el('span', { className: 'c', textContent: `${TIPO_VENTA[t.tipo] || t.tipo} · ${t.ventas} venta${t.ventas === 1 ? '' : 's'}` }), ...celdas(g)));
     }
     else if (abierta) for (const r of rs) {
-      const ra = ant.rubros.find(x => x.rubro_id === r.rubro_id);
-      const fr = el('div', { className: 'rubro' }, el('span', { className: 'c', textContent: r.rubro }), celda(centavos(r.importe), 'i'),
-        el('span', { className: 'p', textContent: pct(centavos(r.importe), ventas) }), celda(ra ? centavos(ra.importe) : 0n, 'a'));
+      const g = d => centavos((d.rubros.find(x => x.rubro_id === r.rubro_id) || {}).importe || '0');
+      const fr = el('div', { className: 'rubro' }, el('span', { className: 'c', textContent: r.rubro }), ...celdas(g));
       fr.querySelector('.c').onclick = () => detalle(r.rubro_id, r.rubro);
       filas.push(fr);
     }
@@ -363,8 +380,10 @@ function pintarComercios() {
   opciones($('#comercio'), [...cs.map(c => [c.id, c.nombre]), ['sin', 'Sin repartir']], cs.some(c => c.id === ant) || ant === 'sin' ? ant : '', 'Toda la sociedad');
 }
 async function cargar() {
-  const [a, b] = await Promise.all([api('fin/resultados?' + params()), api('fin/resultados?' + params(anterior()))]);
-  act = a; ant = b; pintar();
+  const ms = mesesDelRango($('#desde').value, $('#hasta').value);
+  const [a, b, ...cm] = await Promise.all([api('fin/resultados?' + params()), api('fin/resultados?' + params(anterior())),
+    ...(ms.length > 1 ? ms.map(x => api('fin/resultados?' + params([x.desde, x.hasta]))) : [])]);
+  act = a; ant = b; porMes = cm.length ? ms.map((x, i) => ({ ...x, datos: cm[i] })) : []; pintar();
   cargarPuente();
 }
 
