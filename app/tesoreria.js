@@ -1162,9 +1162,11 @@ async function importarExtracto(b) {
   // Sin filas de saldo inicial y final (Brubank trae el saldo en cada fila): salen de la columna de saldo, siempre que
   // todas las filas cierren con la anterior, en orden ascendente o descendente. Si no, no se adivina.
   if (!saldoInicial && conSaldo.length >= 2 && conSaldo.length === lineas.length) {
-    const k = centavos, n = conSaldo.length;
-    const sube = conSaldo.every((b, i) => i === 0 || k(conSaldo[i - 1].saldo) + k(b.imp) === k(b.saldo));
-    const baja = !sube && conSaldo.every((b, i) => i === 0 || k(b.saldo) + k(conSaldo[i - 1].imp) === k(conSaldo[i - 1].saldo));
+    // Hasta un centavo de diferencia por fila (26/12/2026: la billetera de PedidosYa redondea el saldo y una fila del 18/12 no cerraba
+    // por un centavo, así que el extracto quedaba sin saldo inicial ni final).
+    const k = centavos, n = conSaldo.length, casi = (a, b) => a - b <= 1n && b - a <= 1n;
+    const sube = conSaldo.every((b, i) => i === 0 || casi(k(conSaldo[i - 1].saldo) + k(b.imp), k(b.saldo)));
+    const baja = !sube && conSaldo.every((b, i) => i === 0 || casi(k(b.saldo) + k(conSaldo[i - 1].imp), k(conSaldo[i - 1].saldo)));
     if (sube || baja) {
       const [pri, ult] = sube ? [conSaldo[0], conSaldo[n - 1]] : [conSaldo[n - 1], conSaldo[0]];
       saldoInicial = { fecha: lineas.map(l => l.fecha).sort()[0], saldo: deCentavos(k(pri.saldo) - k(pri.imp)) };
