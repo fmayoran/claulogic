@@ -1324,6 +1324,9 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   (`panelCuando` en `tesoreria.html`; cada venta del detalle de `porCobrar` trae su `neto` y su `fuente`).
   De a un nivel (pedido de Fer, 10/11/2026: todo junto era demasiado): primero cada cuenta donde deposita con su importe; al abrirla,
   procesador y punto de venta; al abrir uno, cobrado, costo y neto, y las ventas o semanas liquidadas a pedido.
+  **PEYA WALLET** (Fer, 26/12/2026; migración 20261203): desde el pago del 18/12/2026, PedidosYa de SORELLE deposita en su billetera y no
+  en SANTANDER. Cuenta banco PEYA WALLET (SORELLE, sede del bodegón), "Deposita en" de PEDIDOSYA SORELLE. El lote toma la cuenta del
+  procesador al confirmarse: lo pagado hasta el 11/12 quedó en SANTANDER y desde el 18/12 se confirma en PEYA WALLET.
   Pendiente: el CUIT de las sociedades (vacío; las facturas dicen SORELLE 30718639820).
 - **Mercado Pago por API — PENDIENTE** (03/11/2026: Fer todavía no tiene acceso a Mercado Pago Developers; por ahora CORTAFUEGO y
   SORELLE siguen con el reporte de liberaciones a mano). Cuando se retome, se prueba primero en CORTAFUEGO. API de
