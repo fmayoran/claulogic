@@ -27,7 +27,7 @@
   .neg{color:var(--mal);}
   @media (max-width:600px){ .er:not(.meses){grid-template-columns:minmax(0,1fr) auto auto;} .er:not(.meses) .a{display:none;} }
   /* Varios meses (Fer, 26/12/2026): una columna por mes y el total; si no entra, se desliza de costado. */
-  .er-w{overflow-x:auto;} .er.meses .cab .m, .er.meses .cab .i{text-transform:capitalize;}
+  .er-w{overflow-x:auto;} .er.meses .p{padding-right:14px;} .er.meses .cab .m, .er.meses .cab .i{text-transform:capitalize;}
   .er.meses .c{position:sticky;left:0;background:var(--panel);z-index:1;}
   /* Del resultado a la caja (flujo de efectivo, 23/12/2026): una columna por mes y el total; las filas se abren. */
   .flujo-w{overflow-x:auto;margin-top:8px;}
@@ -229,13 +229,17 @@ const celda = (c, cls) => el('span', { className: cls + (c < 0n ? ' neg' : ''), 
 function pintar() {
   const ventas = totalLinea(act, 'ventas'), ventasAnt = totalLinea(ant, 'ventas');
   const varios = porMes.length > 1, anios = varios && porMes[0].m.slice(0, 4) !== porMes.at(-1).m.slice(0, 4);
-  // Las columnas: un mes por columna y el total, o el importe y el anterior. g(d) da el valor de la fila en un resultado.
+  // Las columnas, de lo más viejo a lo más nuevo, cada importe con su % de las ventas de esa columna (Fer, 26/12/2026): con varios
+  // meses, cada mes y el total; con uno, el anterior y el actual (como en el trimestre).
+  const unMes = d => d.slice(0, 7);
+  const etq = ([d, h], def) => unMes(d) === unMes(h) ? nombreMes({ m: unMes(d) }, unMes(d).slice(0, 4) !== unMes($('#hasta').value).slice(0, 4)) : def;
+  const par = (t, d, cls) => [{ t, cls, d }, { t: '%', pct: true, d }];
   const cols = varios
-    ? [...porMes.map(x => ({ t: nombreMes(x, anios), cls: 'i m', d: x.datos })), { t: 'Total', cls: 'i', d: act }, { t: '% ventas', pct: true }]
-    : [{ t: 'Importe', cls: 'i', d: act }, { t: '% ventas', pct: true }, { t: 'Anterior', cls: 'a', d: ant }];
-  const celdas = (g, sinPct) => cols.map(c => c.pct ? el('span', { className: 'p', textContent: sinPct ? '' : pct(g(act), ventas) }) : celda(g(c.d), c.cls));
-  $('#er').classList.toggle('meses', varios);
-  $('#er').style.gridTemplateColumns = varios ? `minmax(160px,1fr) repeat(${cols.length}, auto)` : '';
+    ? [...porMes.flatMap(x => par(nombreMes(x, anios), x.datos, 'i m')), ...par('Total', act, 'i')]
+    : [...par(etq(anterior(), 'Anterior'), ant, 'i m'), ...par(etq([$('#desde').value, $('#hasta').value], 'Período'), act, 'i')];
+  const celdas = (g, sinPct) => cols.map(c => c.pct ? el('span', { className: 'p', textContent: sinPct ? '' : pct(g(c.d), totalLinea(c.d, 'ventas')) }) : celda(g(c.d), c.cls));
+  $('#er').classList.add('meses');
+  $('#er').style.gridTemplateColumns = `minmax(160px,1fr) repeat(${cols.length}, auto)`;
   const filas = [el('div', { className: 'cab' }, el('span', { className: 'c' }), ...cols.map(c => el('span', { className: c.pct ? 'p' : c.cls, textContent: c.t })))];
   for (const e of ESTRUCTURA) {
     if (e.total) {
