@@ -174,7 +174,9 @@ function mesesSelect() {
     ms.unshift([m, new Date(m + '-15T12:00:00Z').toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })]);
   opciones($('#mDesde'), ms, ult); opciones($('#mHasta'), ms, ult);
 }
+let periodo = 'mes';
 function elegirPeriodo(p) {
+  periodo = p;
   $$('#periodo button').forEach(b => b.classList.toggle('act', b.dataset.p === p));
   $('#fechas').hidden = p !== 'otro';
   const r = rango(p); if (r) [$('#desde').value, $('#hasta').value] = r;
@@ -222,8 +224,18 @@ function mesesDelRango(d, h) {
   }
   return out;
 }
+// Este año, por trimestre (Fer, 26/12/2026: por mes es mucha información). Los trimestres antes de los primeros datos no van.
+function trimestresDelRango(d, h) {
+  const out = [];
+  for (let q = 0; q < 4; q++) {
+    const m0 = `${d.slice(0, 4)}-${String(q * 3 + 1).padStart(2, '0')}`, ini = m0 + '-01', fin = finDeMes(masMeses(m0, 2));
+    if (fin < d || ini > h || fin.slice(0, 7) < PRIMER_MES) continue;
+    out.push({ m: m0, t: `T${q + 1}`, desde: ini < d ? d : ini, hasta: fin > h ? h : fin });
+  }
+  return out;
+}
 const MES_L = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const nombreMes = (x, varios) => MES_L[Number(x.m.slice(5, 7)) - 1] + (varios ? ' ' + x.m.slice(2, 4) : '');
+const nombreMes = (x, varios) => x.t ? x.t + (varios ? ' ' + x.m.slice(2, 4) : '') : MES_L[Number(x.m.slice(5, 7)) - 1] + (varios ? ' ' + x.m.slice(2, 4) : '');
 const deLinea = (d, l) => d.rubros.filter(r => r.linea === l);
 const totalLinea = (d, l) => sumaC(deLinea(d, l));
 const totalDe = (d, ls) => ls.reduce((s, l) => s + totalLinea(d, l), 0n);
@@ -386,7 +398,7 @@ function pintarComercios() {
   opciones($('#comercio'), [...cs.map(c => [c.id, c.nombre]), ['sin', 'Sin repartir']], cs.some(c => c.id === ant) || ant === 'sin' ? ant : '', 'Toda la sociedad');
 }
 async function cargar() {
-  const ms = mesesDelRango($('#desde').value, $('#hasta').value);
+  const ms = (periodo === 'anio' ? trimestresDelRango : mesesDelRango)($('#desde').value, $('#hasta').value);
   const [a, b, ...cm] = await Promise.all([api('fin/resultados?' + params()), api('fin/resultados?' + params(anterior())),
     ...(ms.length > 1 ? ms.map(x => api('fin/resultados?' + params([x.desde, x.hasta]))) : [])]);
   act = a; ant = b; porMes = cm.length ? ms.map((x, i) => ({ ...x, datos: cm[i] })) : []; pintar();
