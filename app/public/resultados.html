@@ -82,9 +82,10 @@
   </div>
   <div class="t-cab" style="margin-top:-8px">
     <div class="segm" id="periodo" role="group" aria-label="Período">
-      <button type="button" data-p="ayer">Ayer</button><button type="button" data-p="7">7 días</button><button type="button" data-p="mes">Este mes</button><button type="button" data-p="mesant">Mes anterior</button><button type="button" data-p="anio">Este año</button><button type="button" data-p="anioant">Año anterior</button><button type="button" data-p="otro">Fechas</button>
+      <button type="button" data-p="mes">Este mes</button><button type="button" data-p="mesant">Mes anterior</button><button type="button" data-p="trim">Este trimestre</button><button type="button" data-p="anio">Este año</button><button type="button" data-p="otro">Meses</button>
     </div>
-    <div id="fechas" class="t-filtros" hidden><input id="desde" type="date" aria-label="Desde"><input id="hasta" type="date" aria-label="Hasta"></div>
+    <div id="fechas" class="t-filtros" hidden><label>Desde <select id="mDesde" data-nativo></select></label><label>Hasta <select id="mHasta" data-nativo></select></label></div>
+    <input id="desde" type="hidden"><input id="hasta" type="hidden">
   </div>
   <p class="t-rango" id="rango"></p>
   <span class="msg" id="msg"></span>
@@ -148,8 +149,25 @@ const pC = c => pesos(deCentavos(c));
 const pct = (a, b) => { if (b <= 0n) return ''; const d = (a * 2000n / b + (a < 0n ? -1n : 1n)) / 2n, ab = d < 0n ? -d : d; return (d < 0n ? '-' : '') + (ab / 10n) + ',' + (ab % 10n) + '%'; };
 
 // ── Período ──
+// Por mes (Fer, 26/12/2026): este mes, mes anterior, este trimestre, este año, o de un mes a otro. El mes en curso llega hasta hoy.
+const PRIMER_MES = '2026-09';   // las primeras ventas cargadas
+const masMeses = (m, k) => { const x = new Date(m.slice(0, 7) + '-01T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + k); return iso(x).slice(0, 7); };
+const finDeMes = m => { const x = new Date(m.slice(0, 7) + '-01T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + 1, 0); return iso(x); };
+const hastaDeMes = m => { const f = finDeMes(m), h = hoy(); return f > h ? h : f; };
 function rango(p) {
+  const h = hoy();
+  if (p === 'trim') { const m = Math.floor((Number(h.slice(5, 7)) - 1) / 3) * 3 + 1; return [`${h.slice(0, 4)}-${String(m).padStart(2, '0')}-01`, h]; }
+  if (p === 'otro') {
+    let a = $('#mDesde').value, b = $('#mHasta').value; if (a > b) [a, b] = [b, a];
+    return [a + '-01', hastaDeMes(b)];
+  }
   return rangoPeriodo(p);
+}
+function mesesSelect() {
+  const ult = hoy().slice(0, 7), ms = [];
+  for (let m = PRIMER_MES; m <= ult; m = masMeses(m, 1))
+    ms.unshift([m, new Date(m + '-15T12:00:00Z').toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })]);
+  opciones($('#mDesde'), ms, ult); opciones($('#mHasta'), ms, ult);
 }
 function elegirPeriodo(p) {
   $$('#periodo button').forEach(b => b.classList.toggle('act', b.dataset.p === p));
@@ -165,6 +183,13 @@ function anterior() {
   if (d.endsWith('-01-01') && dias > 31) {
     const menosUno = f => { const a = String(Number(f.slice(0, 4)) - 1); return f.slice(5) === '02-29' ? a + '-02-28' : a + f.slice(4); };
     return [menosUno(d), menosUno(h)];
+  }
+  // Meses enteros (o hasta hoy en el mes en curso): los mismos meses inmediatamente antes (un trimestre contra el anterior).
+  if (d.endsWith('-01') && dias > 31 && (h === finDeMes(h) || h === hoy())) {
+    const n = (Number(h.slice(0, 4)) - Number(d.slice(0, 4))) * 12 + Number(h.slice(5, 7)) - Number(d.slice(5, 7)) + 1;
+    const mFin = masMeses(h, -n), ult = finDeMes(mFin);
+    const fin = h === finDeMes(h) ? ult : (mFin + h.slice(7) > ult ? ult : mFin + h.slice(7));
+    return [masMeses(d, -n) + '-01', fin];
   }
   if (d.endsWith('-01') && dias <= 31) {
     const ini = new Date(d + 'T12:00:00Z'); ini.setUTCMonth(ini.getUTCMonth() - 1);
@@ -432,9 +457,14 @@ async function todo() {
   msg('Cargando…');
   try { await cargar(); msg(''); } catch (e) { msg(e.message, 'mal'); }
 }
-$$('#periodo button').forEach(b => b.onclick = () => { elegirPeriodo(b.dataset.p); todo(); });
+$$('#periodo button').forEach(b => b.onclick = () => {
+  // "Meses" arranca con los meses de lo que se estaba mirando.
+  if (b.dataset.p === 'otro' && $('#desde').value) { $('#mDesde').value = $('#desde').value.slice(0, 7); $('#mHasta').value = $('#hasta').value.slice(0, 7); }
+  elegirPeriodo(b.dataset.p); todo();
+});
 $('#puAyuda').onclick = () => { const p = $('#puTexto'); p.hidden = !p.hidden; $('#puAyuda').setAttribute('aria-expanded', !p.hidden); };
-$('#desde').onchange = $('#hasta').onchange = $('#comercio').onchange = todo;
+$('#comercio').onchange = todo;
+$('#mDesde').onchange = $('#mHasta').onchange = () => { elegirPeriodo('otro'); todo(); };
 $('#soc').onchange = () => { pintarComercios(); todo(); };
 (async () => {
   try {
@@ -443,7 +473,7 @@ $('#soc').onchange = () => { pintarComercios(); todo(); };
     const central = sedes.find(s => s.es_central);
     opciones($('#soc'), [...sociedades.filter(s => s.activa).map(s => [s.id, s.nombre]), ['grupo', `${central ? central.nombre : 'Grupo'} (sólo el grupo)`]], '',
       `${central ? central.nombre : 'Grupo'} consolidado`);
-    pintarComercios(); elegirPeriodo('mes'); await todo();
+    pintarComercios(); mesesSelect(); elegirPeriodo('mes'); await todo();
   } catch (e) { msg(e.message, 'mal'); }
 })();
 </script>
