@@ -1337,6 +1337,12 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   Su archivo de movimientos (`transacciones.csv`: id, descripción, balance, Monto, fecha operación "12/21/2026, 3:14:55 PM" con el mes
   primero, nombre de contacto, source) se reconoce solo (`peyawallet` en `FORMATOS` de `conciliar.js`, con `fila` para pasar la fecha): el
   contacto va al concepto, el id de la fila es la referencia y la hora queda en `aprobada_en`.
+  **Marcador "Billetera a ClauLogic"** (Fer, 26/12/2026; `marcadorWallet` en `ingresos.html`, en "Cómo traerlo" de la tarjeta de PEYA
+  WALLET del paso 3): la billetera arma su CSV en el navegador con la API de Wibond (`connect-api.wibond.co/public/wibond-connect/treasury/
+  account/movements?filter=Último año&page=&page_size=500`, `Authorization: Bearer <accessToken>` y `Wibond-Id: <idToken>` de Cognito en el
+  localStorage; relevado con Claude in Chrome). El marcador lee los tokens en el momento, trae los movimientos, arma el CSV con las columnas
+  de transacciones.csv (signo por `type`, hora de Buenos Aires) y lo pasa por postMessage a `ingresos.html#peyawallet`, que lo importa y
+  concilia en PEYA WALLET con el importador de siempre (`Conc.importador(...).cargar(archivos)`).
   Pendiente: el CUIT de las sociedades (vacío; las facturas dicen SORELLE 30718639820).
 - **Mercado Pago por API — PENDIENTE** (03/11/2026: Fer todavía no tiene acceso a Mercado Pago Developers; por ahora CORTAFUEGO y
   SORELLE siguen con el reporte de liberaciones a mano). Cuando se retome, se prueba primero en CORTAFUEGO. API de

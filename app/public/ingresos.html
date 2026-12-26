@@ -807,6 +807,83 @@ window.addEventListener('message', async e => {
     try { await b.cargar(a, true); } catch (err) { msg(err.message, 'mal'); }
   }
 });
+// ── Billetera de PedidosYa (PEYA WALLET) con un marcador (pedido de Fer, 26/12/2026) ──
+// La billetera (wallet.pedidosya.com) no exporta un archivo desde su servidor: la página pide los movimientos a la API de Wibond
+// con los tokens de su sesión (Cognito, en el localStorage) y arma el CSV en el navegador. El marcador hace lo mismo: lee los tokens
+// en el momento (nunca se guardan), trae los movimientos del último año, arma el CSV con las columnas del que baja la billetera
+// (transacciones.csv) y lo pasa con postMessage. Acá se importa y concilia en PEYA WALLET como el archivo elegido a mano; reimportar
+// no duplica. Cada lado controla el origen del otro.
+const BILLETERA_PEYA = 'https://wallet.pedidosya.com';
+let cargadorWallet = null;
+function hrefMarcadorWallet() {
+  return 'javascript:' + encodeURIComponent('(' + marcadorWallet.toString().replace('__ORIGEN__', location.origin) + ')()');
+}
+/* Corre en la billetera, no acá: sin comentarios de línea adentro (el marcador va en una sola URL). */
+function marcadorWallet() {
+  const DESTINO = '__ORIGEN__', API = 'https://connect-api.wibond.co/public/wibond-connect/treasury/account/movements';
+  if (location.hostname !== 'wallet.pedidosya.com') return alert('Tocalo con la billetera de PedidosYa abierta (wallet.pedidosya.com).');
+  const k = Object.keys(localStorage).find(x => x.endsWith('.LastAuthUser'));
+  if (!k || !localStorage[k]) return alert('No encontré la sesión de la billetera: entrá con tu usuario y volvé a tocarlo.');
+  const base = k.replace(/LastAuthUser$/, localStorage[k]), at = localStorage[base + '.accessToken'], it = localStorage[base + '.idToken'];
+  if (!at || !it) return alert('No encontré la sesión de la billetera: entrá con tu usuario y volvé a tocarlo.');
+  const w = window.open(DESTINO + '/ingresos.html#peyawallet', 'claulogic_wallet');
+  if (!w) return alert('Chrome bloqueó la ventana: permití las ventanas emergentes de este sitio y volvé a tocarlo.');
+  const esperar = (tipo, seg) => new Promise((ok, mal) => {
+    const f = e => { if (e.origin === DESTINO && e.source === w && e.data && e.data.tipo === tipo) { clearTimeout(t); removeEventListener('message', f); ok(e.data); } };
+    const t = setTimeout(() => { removeEventListener('message', f); mal(new Error('ClauLogic no respondió. Si pidió entrar, entrá y volvé a tocar el marcador.')); }, seg * 1000);
+    addEventListener('message', f);
+  });
+  const dos = n => String(n).padStart(2, '0'), q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const fechaBA = iso => {
+    const t = Date.parse(/Z|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z'), d = new Date(t - 3 * 3600e3);
+    const h = d.getUTCHours(), h12 = h % 12 || 12;
+    return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + '/' + d.getUTCFullYear() + ', ' + h12 + ':' + dos(d.getUTCMinutes()) + ':' + dos(d.getUTCSeconds()) + ' ' + (h < 12 ? 'AM' : 'PM');
+  };
+  (async () => {
+    try {
+      const listo = esperar('wallet-listo', 180);
+      let movs = [], pag = 1, total = 0;
+      do {
+        const r = await fetch(API + '?filter=' + encodeURIComponent('Último año') + '&page=' + pag + '&page_size=500',
+          { headers: { Accept: 'application/json', Authorization: 'Bearer ' + at, 'Wibond-Id': it } });
+        if (r.status === 401 || r.status === 403) throw new Error('La sesión de la billetera venció: recargá la página y volvé a tocarlo.');
+        if (!r.ok) throw new Error('La billetera no dio los movimientos (HTTP ' + r.status + ').');
+        const j = await r.json();
+        movs = movs.concat(j.movements || []); total = j.total || 0; pag++;
+        if (!(j.movements || []).length) break;
+      } while (movs.length < total && pag < 50);
+      const filas = movs.filter(m => !m.status || m.status === 'processed').map(m => [m.id, m.description,
+        (Math.round(Number(m.balance) * 100) / 100).toFixed(2),
+        ((m.type === 'cash_out' ? -1 : 1) * Math.round(Math.abs(Number(m.amount)) * 100) / 100).toFixed(2),
+        fechaBA(m.created_at), m.contact_name, m.status, m.source].map(q).join(','));
+      const csv = ['id', 'descripcion', 'balance', 'monto', 'fecha operacion', 'nombre de contacto', 'estado', 'source'].map(q).join(',') + '\n' + filas.join('\n') + '\n';
+      await listo;
+      w.postMessage({ tipo: 'wallet-csv', nombre: 'billetera_' + new Date().toISOString().slice(0, 10) + '.csv', texto: csv, movimientos: filas.length }, DESTINO);
+      w.focus();
+    } catch (e) {
+      try { w.postMessage({ tipo: 'wallet-error', mensaje: e.message }, DESTINO); } catch (e2) { }
+      alert('Billetera a ClauLogic: ' + e.message);
+    }
+  })();
+}
+window.addEventListener('message', async e => {
+  if (e.origin !== BILLETERA_PEYA || !window.opener || e.source !== window.opener || !e.data) return;
+  const m = e.data;
+  if (m.tipo === 'wallet-error') return msg('Billetera de PedidosYa: ' + String(m.mensaje || 'no se pudieron traer los movimientos.'), 'mal');
+  if (m.tipo !== 'wallet-csv' || typeof m.texto !== 'string') return;
+  if (paso !== 'extractos') await irPaso('extractos');
+  if (!cargadorWallet) return msg('No encontré la cuenta PEYA WALLET en los extractos.', 'mal');
+  msg(`Billetera de PedidosYa: ${m.movimientos} movimiento(s) traídos, importando…`);
+  try { await cargadorWallet.cargar([new File([m.texto], String(m.nombre || 'billetera.csv'), { type: 'text/csv' })]); } catch (err) { msg(err.message, 'mal'); }
+});
+function comoBajarWallet() {
+  return el('details', { className: 'como' }, el('summary', { textContent: 'Cómo traerlo' }),
+    el('p', { className: 'ayuda' }, 'Arrastrá este botón a la barra de marcadores de Chrome (una sola vez) y tocalo con la billetera de PedidosYa abierta ',
+      '(wallet.pedidosya.com, con tu usuario). Abre esta pantalla, trae los movimientos del último año y los importa y concilia en PEYA WALLET; lo ya importado no se duplica. ',
+      el('a', { className: 'btn marcador-peya', href: hrefMarcadorWallet(), textContent: 'Billetera a ClauLogic', title: 'Arrastralo a la barra de marcadores',
+        onclick: ev => { ev.preventDefault(); msg('Arrastralo a la barra de marcadores y tocalo desde la billetera de PedidosYa.', 'aviso'); } })),
+    el('p', { className: 'ayuda', textContent: 'También sirve el archivo que baja la billetera (Movimientos > Descargar, transacciones.csv) con "Importar".' }));
+}
 // Cuáles ventas seguían abiertas ese día, a pedido (un botón que despliega): número, tipo, estado, hora, cliente o mesa,
 // mozo y total, para encontrarla en el sistema de venta y cerrarla. Un delivery enviado no está entre las mesas.
 const ESTADO_VENTA = { 'IN-COURSE': 'en curso', 'DELIVERY-SENT': 'enviado', PENDING: 'pendiente', 'READY-TO-DELIVER': 'listo para entregar' };
@@ -1181,6 +1258,8 @@ function pintarExtractos() {
     const de = g.ps.length > 1 ? g.ps.map(p => p.nombre).join(', ') : x.nombre;
     const imp = Conc.importador({ cuenta: () => g.cuenta_id, procesador: () => true,
       listo: async (t, tipo) => { if (tipo === 'ok') { await refrescar(); msg(`${g.cuenta}: ${t}`, 'ok'); } else { nota.textContent = t; nota.className = 'msg msg-b'; } } });
+    const esWallet = /wallet/i.test(g.cuenta || '');
+    if (esWallet) cargadorWallet = imp;
     // Con la conexión al portal (Pago24): sin rango, desde el día siguiente al último extracto hasta el último día de ventas traídas.
     const rDesde = el('input', { type: 'date', max: ayer }), rHasta = el('input', { type: 'date', max: ayer });
     const rango = x.portal ? el('details', { className: 'como' }, el('summary', { textContent: 'Elegir el rango' }),
@@ -1199,13 +1278,14 @@ function pintarExtractos() {
       : [boton(g.alDia ? 'Importar otro' : 'Importar y conciliar', imp.abrir, !g.alDia)]));
     if (g.alDia) return el('div', { className: 'ext-ok' },
       el('div', { className: 't' }, el('b', { textContent: g.cuenta }), el('small', { textContent: g.eh ? `al día, hasta el ${fecha(g.eh)}` : 'sin ventas todavía' })),
-      acc, nota, imp.el);
+      acc, nota, esWallet ? comoBajarWallet() : '', imp.el);
     const avisoVentas = g.sinVentas.length ? el('p', { className: 'ayuda', textContent: `Antes, traé las ventas de ${g.sinVentas.join(', ')} (paso 1).` }) : '';
     return el('section', { className: 'card bloque' },
       el('div', { className: 'bloque-cab' }, el('div', {}, el('h2', { textContent: g.cuenta }), el('small', { className: 'de', textContent: de })), acc),
       el('p', { className: 'falta-ext', textContent: faltaExtracto(g) + '.' }), avisoVentas,
       el('details', { className: 'como' }, el('summary', { textContent: 'Qué archivo va' }),
-        el('p', { className: 'ayuda', textContent: x.portal ? corridaPortal(x) : queArchivo(x) }), x.portal ? '' : comoBajar(x)),
+        el('p', { className: 'ayuda', textContent: x.portal ? corridaPortal(x) : esWallet ? 'Los movimientos de la billetera (transacciones.csv), o traelos con el marcador.' : queArchivo(x) }),
+        x.portal ? '' : esWallet ? comoBajarWallet() : comoBajar(x)),
       rango, nota, imp.el);
   };
   const faltan = grupos.filter(g => !g.alDia), ok = grupos.filter(g => g.alDia);
@@ -1389,8 +1469,10 @@ const PINTAR = { ventas: pintarVentas, efectivo: pintarEfectivo, extractos: pint
           : 'Modo consulta: ves qué se hizo y qué falta en cada paso. Las acciones (traer ventas, rendir, importar, conciliar) las ejecuta finanzas.' }));
     }
     await cargarDatos();
-    const e = estadoPasos(), pedido = location.hash.slice(1), desdePortal = pedido === 'peya';
-    await irPaso(desdePortal ? 'ventas' : PASOS.includes(pedido) ? pedido : PASOS.find(k => e[k][0] === false) || 'resultado');
+    const e = estadoPasos(), pedido = location.hash.slice(1), desdePortal = pedido === 'peya', desdeWallet = pedido === 'peyawallet';
+    await irPaso(desdePortal ? 'ventas' : desdeWallet ? 'extractos' : PASOS.includes(pedido) ? pedido : PASOS.find(k => e[k][0] === false) || 'resultado');
+    // Abierta por el marcador de la billetera: le avisa que ya puede mandar los movimientos.
+    if (desdeWallet && window.opener) window.opener.postMessage({ tipo: 'wallet-listo' }, BILLETERA_PEYA);
     // Abierta por el marcador de PedidosYa: le avisa al portal que ya puede pedir el rango.
     if (desdePortal && window.opener) window.opener.postMessage({ tipo: 'peya-listo' }, PORTAL_PEYA);
   } catch (err) { msg(err.message, 'mal'); }

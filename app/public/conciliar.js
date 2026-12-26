@@ -312,8 +312,10 @@ const Conc = (() => {
       })));
       mBody.replaceChildren(...filas.slice(enc ? 1 : 0, (enc ? 1 : 0) + 4).map(f => el('tr', {}, ...Array.from({ length: cols }, (_, i) => td(f[i] || '')))));
     }
-    archivo.onchange = async () => {
-      const archivos = [...archivo.files]; if (!archivos.length) return;
+    archivo.onchange = () => leer([...archivo.files]);
+    // También se le pasan archivos desde la pantalla (el marcador de la billetera de PedidosYa).
+    async function leer(archivos) {
+      if (!archivos.length) return;
       const leidos = await Promise.all(archivos.map(async a => ({ nombre: a.name, filas: parsearCSV(await leerTexto(a)) })));
       const liqA = leidos.find(x => liquidacionesMP(x.filas)), resA = leidos.find(x => x !== liqA && resumenMP(x.filas, null));
       const libA = leidos.find(x => liberacionesMP(x.filas));
@@ -376,7 +378,7 @@ const Conc = (() => {
         csv.nota = csv.mp.sinCbu ? 'Ojo: sin la columna PAYOUT_BANK_ACCOUNT_NUMBER no se sabe a qué cuenta fue cada transferencia; tildala en la configuración del reporte.' : '';
         return importar();
       }
-    };
+    }
     encab.onchange = () => csv && pintarMapa();
     no.onclick = cerrar;
     async function importar() {
@@ -415,7 +417,7 @@ const Conc = (() => {
       } catch (e) { avisar(e.message, 'mal'); ok.disabled = false; }
     }
     ok.onclick = importar;
-    return { el: el('div', {}, archivo, caja), abrir: () => archivo.click() };
+    return { el: el('div', {}, archivo, caja), abrir: () => archivo.click(), cargar: archivos => leer(archivos) };
   }
 
   // ── Lo que falta resolver de una cuenta ──
