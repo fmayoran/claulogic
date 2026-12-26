@@ -1326,7 +1326,11 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   procesador y punto de venta; al abrir uno, cobrado, costo y neto, y las ventas o semanas liquidadas a pedido.
   **PEYA WALLET** (Fer, 26/12/2026; migración 20261203): desde el pago del 18/12/2026, PedidosYa de SORELLE deposita en su billetera y no
   en SANTANDER. Cuenta banco PEYA WALLET (SORELLE, sede del bodegón), "Deposita en" de PEDIDOSYA SORELLE. El lote toma la cuenta del
-  procesador al confirmarse: lo pagado hasta el 11/12 quedó en SANTANDER y desde el 18/12 se confirma en PEYA WALLET.
+  procesador al confirmarse. Con el primer archivo se vio que la billetera arrancó en cero el **11/12** (migración 20261204): el pago del
+  11/12 y la transferencia de $150.000 a BRUBANK del 15/12 se pasaron de SANTANDER a PEYA WALLET. Funciona como un banco (paga y transfiere).
+  Su archivo de movimientos (`transacciones.csv`: id, descripción, balance, Monto, fecha operación "12/21/2026, 3:14:55 PM" con el mes
+  primero, nombre de contacto, source) se reconoce solo (`peyawallet` en `FORMATOS` de `conciliar.js`, con `fila` para pasar la fecha): el
+  contacto va al concepto, el id de la fila es la referencia y la hora queda en `aprobada_en`.
   Pendiente: el CUIT de las sociedades (vacío; las facturas dicen SORELLE 30718639820).
 - **Mercado Pago por API — PENDIENTE** (03/11/2026: Fer todavía no tiene acceso a Mercado Pago Developers; por ahora CORTAFUEGO y
   SORELLE siguen con el reporte de liberaciones a mano). Cuando se retome, se prueba primero en CORTAFUEGO. API de

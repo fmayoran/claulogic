@@ -255,12 +255,28 @@ const Conc = (() => {
     { nombre: 'estado de cuenta de Brubank', clave: 'brubank', decimal: ',',
       columnas: { fecha: 'fecha', referencia: 'referencia', concepto: 'descripcion', credito: 'creditos', debito: 'debitos', saldo: 'saldo' },
       tambien: ['moneda', 'cuenta'] },
+    // Billetera de PedidosYa (PEYA WALLET de SORELLE, Fer 26/12/2026): fechas "12/21/2026, 3:14:55 PM" (mes primero), punto decimal,
+    // el saldo en cada fila y el contacto aparte, que va al concepto. La referencia es el id de la fila (único), así reimportar no duplica.
+    { nombre: 'movimientos de la billetera de PedidosYa', clave: 'peyawallet', decimal: '.',
+      columnas: { id: 'id', concepto: 'descripcion', saldo: 'balance', importe: 'monto', fecha: 'fecha operacion', contacto: 'nombre de contacto' },
+      tambien: ['estado', 'source'],
+      fila: f => {
+        const m = String(f.fecha).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}),?\s+(\d{1,2}):(\d{2}):(\d{2})\s*([AP]M)?/i);
+        let fecha = f.fecha, aprobada = '';
+        if (m) {
+          let h = +m[4]; if (m[7]) h = (h % 12) + (/p/i.test(m[7]) ? 12 : 0);
+          fecha = `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+          aprobada = `${fecha}T${String(h).padStart(2, '0')}:${m[5]}:${m[6]}-03:00`;
+        }
+        return { fecha, concepto: [f.concepto, f.contacto].filter(x => String(x || '').trim()).join(' · '), referencia: f.id,
+                 importe: f.importe, saldo: f.saldo, aprobada_en: aprobada };
+      } },
   ];
   function formatoDe(filas) {
     const enc = (filas[0] || []).map(sinAcento);
     for (const f of FORMATOS) {
       if (![...Object.values(f.columnas), ...f.tambien].every(c => enc.includes(c))) continue;
-      return { nombre: f.nombre, clave: f.clave, decimal: f.decimal, mapa: Object.fromEntries(Object.entries(f.columnas).map(([rol, c]) => [rol, enc.indexOf(c)])) };
+      return { nombre: f.nombre, clave: f.clave, decimal: f.decimal, fila: f.fila, mapa: Object.fromEntries(Object.entries(f.columnas).map(([rol, c]) => [rol, enc.indexOf(c)])) };
     }
     return null;
   }
@@ -378,6 +394,7 @@ const Conc = (() => {
       else if (csv.fmt) {
         dec = csv.fmt.decimal;
         filas = csv.filas.slice(1).map(f => Object.fromEntries(Object.entries(csv.fmt.mapa).map(([k, i]) => [k, f[i] ?? ''])));
+        if (csv.fmt.fila) filas = filas.map(csv.fmt.fila);
       } else {
         const mapa = {}; mHead.querySelectorAll('select').forEach(s => { if (s.value) mapa[s.value] = +s.dataset.col; });
         if (mapa.fecha === undefined || (mapa.importe === undefined && mapa.debito === undefined && mapa.credito === undefined))
