@@ -811,7 +811,8 @@ window.addEventListener('message', async e => {
 // La billetera (wallet.pedidosya.com) no exporta un archivo desde su servidor: la página pide los movimientos a la API de Wibond
 // con los tokens de su sesión (Cognito, en el localStorage) y arma el CSV en el navegador. El marcador hace lo mismo: lee los tokens
 // en el momento (nunca se guardan), trae los movimientos del último año, arma el CSV con las columnas del que baja la billetera
-// (transacciones.csv) y lo pasa con postMessage. Acá se importa y concilia en PEYA WALLET como el archivo elegido a mano; reimportar
+// (transacciones.csv) y lo pasa con postMessage. Manda los últimos 60 días hasta ayer y el nombre del archivo declara ese período
+// (periodoDeclarado en tesoreria.js): los días sin movimientos también quedan cubiertos (Fer, 26/12/2026). Acá se importa y concilia en PEYA WALLET como el archivo elegido a mano; reimportar
 // no duplica. Cada lado controla el origen del otro.
 const BILLETERA_PEYA = 'https://wallet.pedidosya.com';
 let cargadorWallet = null;
@@ -852,13 +853,16 @@ function marcadorWallet() {
         movs = movs.concat(j.movements || []); total = j.total || 0; pag++;
         if (!(j.movements || []).length) break;
       } while (movs.length < total && pag < 50);
-      const filas = movs.filter(m => !m.status || m.status === 'processed').map(m => [m.id, m.description,
+      const iso = t => new Date(t).toISOString().slice(0, 10), hoyBA = Date.now() - 3 * 3600e3;
+      const hasta = iso(hoyBA - 864e5), desde = iso(hoyBA - 60 * 864e5);
+      const diaBA = c => iso(Date.parse(/Z|[+-]\d\d:?\d\d$/.test(c) ? c : c + 'Z') - 3 * 3600e3);
+      const filas = movs.filter(m => (!m.status || m.status === 'processed') && diaBA(m.created_at) >= desde && diaBA(m.created_at) <= hasta).map(m => [m.id, m.description,
         (Math.round(Number(m.balance) * 100) / 100).toFixed(2),
         ((m.type === 'cash_out' ? -1 : 1) * Math.round(Math.abs(Number(m.amount)) * 100) / 100).toFixed(2),
         fechaBA(m.created_at), m.contact_name, m.status, m.source].map(q).join(','));
       const csv = ['id', 'descripcion', 'balance', 'monto', 'fecha operacion', 'nombre de contacto', 'estado', 'source'].map(q).join(',') + '\n' + filas.join('\n') + '\n';
       await listo;
-      w.postMessage({ tipo: 'wallet-csv', nombre: 'billetera_' + new Date().toISOString().slice(0, 10) + '.csv', texto: csv, movimientos: filas.length }, DESTINO);
+      w.postMessage({ tipo: 'wallet-csv', nombre: 'billetera ' + desde + ' al ' + hasta + '.csv', texto: csv, movimientos: filas.length }, DESTINO);
       w.focus();
     } catch (e) {
       try { w.postMessage({ tipo: 'wallet-error', mensaje: e.message }, DESTINO); } catch (e2) { }
@@ -879,7 +883,7 @@ window.addEventListener('message', async e => {
 function comoBajarWallet() {
   return el('details', { className: 'como' }, el('summary', { textContent: 'Cómo traerlo' }),
     el('p', { className: 'ayuda' }, 'Arrastrá este botón a la barra de marcadores de Chrome (una sola vez) y tocalo con la billetera de PedidosYa abierta ',
-      '(wallet.pedidosya.com, con tu usuario). Abre esta pantalla, trae los movimientos del último año y los importa y concilia en PEYA WALLET; lo ya importado no se duplica. ',
+      '(wallet.pedidosya.com, con tu usuario). Abre esta pantalla, trae los movimientos de los últimos 60 días hasta ayer y los importa y concilia en PEYA WALLET; lo ya importado no se duplica. ',
       el('a', { className: 'btn marcador-peya', href: hrefMarcadorWallet(), textContent: 'Billetera a ClauLogic', title: 'Arrastralo a la barra de marcadores',
         onclick: ev => { ev.preventDefault(); msg('Arrastralo a la barra de marcadores y tocalo desde la billetera de PedidosYa.', 'aviso'); } })),
     el('p', { className: 'ayuda', textContent: 'También sirve el archivo que baja la billetera (Movimientos > Descargar, transacciones.csv) con "Importar".' }));
