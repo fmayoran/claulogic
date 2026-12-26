@@ -159,6 +159,8 @@ const finDeMes = m => { const x = new Date(m.slice(0, 7) + '-01T12:00:00Z'); x.s
 const hastaDeMes = m => { const f = finDeMes(m), h = hoy(); return f > h ? h : f; };
 function rango(p) {
   const h = hoy();
+  // Mes anterior (Fer, 26/12/2026): el anterior y el mes en curso, con el total de los dos.
+  if (p === 'mesant') return [masMeses(h, -1) + '-01', h];
   if (p === 'trim') { const m = Math.floor((Number(h.slice(5, 7)) - 1) / 3) * 3 + 1; return [`${h.slice(0, 4)}-${String(m).padStart(2, '0')}-01`, h]; }
   if (p === 'otro') {
     let a = $('#mDesde').value, b = $('#mHasta').value; if (a > b) [a, b] = [b, a];
@@ -230,13 +232,13 @@ function pintar() {
   const ventas = totalLinea(act, 'ventas'), ventasAnt = totalLinea(ant, 'ventas');
   const varios = porMes.length > 1, anios = varios && porMes[0].m.slice(0, 4) !== porMes.at(-1).m.slice(0, 4);
   // Las columnas, de lo más viejo a lo más nuevo, cada importe con su % de las ventas de esa columna (Fer, 26/12/2026): con varios
-  // meses, cada mes y el total; con uno, el anterior y el actual (como en el trimestre).
+  // meses, cada mes y el total; con uno (este mes), sólo ese mes.
   const unMes = d => d.slice(0, 7);
   const etq = ([d, h], def) => unMes(d) === unMes(h) ? nombreMes({ m: unMes(d) }, unMes(d).slice(0, 4) !== unMes($('#hasta').value).slice(0, 4)) : def;
   const par = (t, d, cls) => [{ t, cls, d }, { t: '%', pct: true, d }];
   const cols = varios
     ? [...porMes.flatMap(x => par(nombreMes(x, anios), x.datos, 'i m')), ...par('Total', act, 'i')]
-    : [...par(etq(anterior(), 'Anterior'), ant, 'i m'), ...par(etq([$('#desde').value, $('#hasta').value], 'Período'), act, 'i')];
+    : par(etq([$('#desde').value, $('#hasta').value], 'Período'), act, 'i');   // un mes: sólo ese mes
   const celdas = (g, sinPct) => cols.map(c => c.pct ? el('span', { className: 'p', textContent: sinPct ? '' : pct(g(c.d), totalLinea(c.d, 'ventas')) }) : celda(g(c.d), c.cls));
   $('#er').classList.add('meses');
   $('#er').style.gridTemplateColumns = `minmax(160px,1fr) repeat(${cols.length}, auto)`;
