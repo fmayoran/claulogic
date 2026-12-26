@@ -317,7 +317,7 @@
 <script src="comun.js"></script>
 <script src="graficos.js"></script>
 <script>
-const TIPO = { banco: 'Banco', caja: 'Caja', cartera: 'Cartera de cheques', cobranza: 'Cobranza a acreditar', socios: 'Préstamos de socios' };
+const TIPO = { banco: 'Banco', caja: 'Caja', cartera: 'Cartera de cheques', cobranza: 'Cobranza a acreditar', socios: 'Préstamos de socios', inversion: 'Inversión' };
 const MOV = { pago: 'Pago', transferencia: 'Transferencia', ingreso: 'Ingreso', egreso: 'Egreso', arqueo: 'Arqueo',
   alta_cheque: 'Alta de cheque', endoso: 'Endoso', deposito_cheque: 'Depósito de cheque', debito_cheque: 'Débito de cheque', anulacion: 'Anulación' };
 let cuentas = [], actual = null;
@@ -666,6 +666,7 @@ function pintarDisponible() {
   if (inactivas.length) g.push(el('details', { className: 'inact' }, el('summary', { textContent: `Cuentas inactivas (${inactivas.length})` }),
     ...inactivas.map(c => filaCuenta(c, [TIPO[c.tipo]]))));
   if (filial === SIN) { const soc = grupoSocios(todas); if (soc) g.push(soc); }
+  { const inv = grupoInversion(todas, filial); if (inv) g.push(inv); }
   $('#grupos').replaceChildren(...g);
 }
 
@@ -1096,6 +1097,13 @@ function grupoSocios(todas) {
   return grupo('Préstamos de socios', pesosC(debe > 0n ? debe : 0n), deHoy() + 'Lo que los socios pusieron de su bolsillo y se les debe. No suma al disponible. Tocala para ver los movimientos.',
     ...cs.map(c => filaCuenta(c, ['Gastos que pagaron los socios; devolverles es una transferencia a esta cuenta'])));
 }
+// Inversiones (Fer, 26/12/2026: el fondo de comercio de SORELLE): no son disponible; su saldo es lo invertido.
+function grupoInversion(todas, soc) {
+  const cs = todas.filter(c => c.tipo === 'inversion' && (soc === undefined || (c.sociedad_id || SIN) === soc));
+  if (!cs.length) return null;
+  return grupo('Inversiones', pesosC(suma(cs)), deHoy() + 'Lo invertido (el fondo de comercio). No suma al disponible. Tocala para ver los movimientos.',
+    ...cs.map(c => filaCuenta(c, [c.sociedad || 'Grupo'])));
+}
 function resumenFiliales(todas, fs) {
   const de = id => todas.filter(c => filialDe(c) === id), ef = cs => cs.filter(c => c.punto_venta);
   $('#grupos').replaceChildren(grupo('Por sociedad', null, (deHoy() || 'Hoy. ') + 'Tocá una para ver sus cuentas.',
@@ -1111,6 +1119,8 @@ function resumenFiliales(todas, fs) {
       }))))));
   const soc = grupoSocios(todas);
   if (soc) $('#grupos').append(soc);
+  const inv = grupoInversion(todas);
+  if (inv) $('#grupos').append(inv);
   etiquetarTabla($('#grupos table'));
 }
 // Lo que entra de los cobros de la filial, por el punto de venta que cobró (los totales se recalculan con lo filtrado).

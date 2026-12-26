@@ -115,7 +115,7 @@ let cuentas = [], cuenta = null;
 async function cargar() {
   const { cuentas: cs } = await api('fin/cuentas');
   // A qué cuentas propias puede ir una parte de una línea dividida (bancos, cajas, préstamos de socios).
-  cuentasPropias = cs.filter(c => c.activa && ['banco', 'caja', 'socios'].includes(c.tipo)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  cuentasPropias = cs.filter(c => c.activa && ['banco', 'caja', 'socios', 'inversion'].includes(c.tipo)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const conExt = cs.filter(c => c.activa && c.tipo === 'banco');
   const datos = await Promise.all(conExt.map(c => api(`fin/conciliacion?cuenta=${c.id}&lado=egresos`).then(d => ({ c, d }))));
   // Sólo las que tienen algún extracto importado.

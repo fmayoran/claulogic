@@ -303,7 +303,7 @@ async function puente(desde, hasta, porMes) {
                 SELECT ${MES('fecha')}, 'todos', COUNT(*)::int, COALESCE(SUM(entrada - salida), 0)::text
                   FROM fin.movimiento_tes WHERE fecha BETWEEN $1 AND $2 GROUP BY 1`, P),
     // Lo que movió cada grupo de cuentas en cada mes (mes NULL = antes del período: el saldo inicial).
-    pool.query(`SELECT CASE c.tipo WHEN 'banco' THEN 'bancos' WHEN 'cobranza' THEN 'por_acreditar' WHEN 'socios' THEN 'socios' WHEN 'cartera' THEN 'cartera'
+    pool.query(`SELECT CASE c.tipo WHEN 'banco' THEN 'bancos' WHEN 'cobranza' THEN 'por_acreditar' WHEN 'socios' THEN 'socios' WHEN 'inversion' THEN 'inversion' WHEN 'cartera' THEN 'cartera'
                          ELSE CASE WHEN EXISTS (SELECT 1 FROM pos.integracion i WHERE i.cuenta_efectivo_id = c.id) THEN 'efectivo' ELSE 'cajas' END END AS grupo,
                        CASE WHEN m.fecha < $1 THEN NULL ELSE ${MES('m.fecha')} END AS mes, COALESCE(SUM(m.entrada - m.salida), 0)::text AS importe
                   FROM fin.cuenta c JOIN fin.movimiento_tes m ON m.cuenta_id = c.id WHERE m.fecha <= $2 GROUP BY 1, 2`, P),
@@ -316,7 +316,7 @@ async function puente(desde, hasta, porMes) {
   const t = c2 => { const neg = c2 < 0n, a = neg ? -c2 : c2; return (neg ? '-' : '') + (a / 100n) + '.' + String(a % 100n).padStart(2, '0'); };
   const suma = (rows, f) => rows.filter(f).reduce((s, x) => s + c(x.importe), 0n);
   const esRes = l => l != null && l !== 'fuera';
-  const GRUPOS = ['bancos', 'cajas', 'efectivo', 'por_acreditar', 'socios', 'cartera'];
+  const GRUPOS = ['bancos', 'cajas', 'efectivo', 'por_acreditar', 'socios', 'inversion', 'cartera'];
   // Un tramo: los meses que entran (null = todos) y los saldos al empezar.
   const tramo = (sel, d0, d1, ini, deudaIni) => {
     const en = x => !sel || sel.includes(x.mes);

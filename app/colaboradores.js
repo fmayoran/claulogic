@@ -243,6 +243,7 @@ r.post('/fin/colaboradores/pagos', h(async (req, res) => {
     const importe = monto(b.importe, { campo: 'El importe', requerido: true, positivo: true });
     const dia = fecha(b.fecha, { campo: 'La fecha de pago', requerido: true });
     const { rows: [cu] } = await c.query('SELECT tipo, activa FROM fin.cuenta WHERE id = $1::uuid', [texto(b.cuenta_id, { campo: 'la cuenta', requerido: true })]);
+    if (cu && cu.tipo === 'inversion') throw new ErrorUsuario('Un sueldo no se paga desde una cuenta de inversión.');
     if (cu && cu.tipo === 'socios') throw new ErrorUsuario(MSG_SOCIOS);
     if (!cu || !cu.activa || !['caja', 'banco'].includes(cu.tipo)) throw new ErrorUsuario('Elegí la caja o el banco.');
     // Sin finanzas completo, sólo en efectivo de la caja mayor (22/12/2026). La base lo vuelve a controlar.

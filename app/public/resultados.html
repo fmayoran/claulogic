@@ -349,7 +349,7 @@ async function cargar() {
 // "Sin explicar" tiene que dar cero en todos los meses: si no, hay plata que se movió sin que el resultado lo cuente (o al revés).
 let puAbiertos = new Set(), flujoDatos = null;
 const FONDOS = ['bancos', 'cajas', 'efectivo', 'cartera'];
-const GRUPO_CTA = { bancos: 'Bancos', cajas: 'Cajas', efectivo: 'Efectivo de los locales', cartera: 'Cheques en cartera', por_acreditar: 'Por acreditar', socios: 'Préstamos de socios' };
+const GRUPO_CTA = { bancos: 'Bancos', cajas: 'Cajas', efectivo: 'Efectivo de los locales', cartera: 'Cheques en cartera', por_acreditar: 'Por acreditar', socios: 'Préstamos de socios', inversion: 'Inversiones' };
 const TIPO_MOV = { pago: 'Pagos', debito_cheque: 'Débitos de cheques', ingreso: 'Ingresos', egreso: 'Egresos', arqueo: 'Arqueos', cheque: 'Cheques' };
 const MES_C = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const ren = (m, k) => m.renglones.find(r => r.k === k) || {};
@@ -370,6 +370,8 @@ const FILAS_FLUJO = [
   { k: 'fechas', t: 'Devengado en un período, acreditado en otro', n: 'Costos de cobro y diferencias de una venta: van al resultado el día de la venta y a la cuenta cuando se acreditan.' },
   { k: 'sin_clasificar', t: 'Sin clasificar', n: 'Movimientos sin rubro: mueven la plata pero no están en el resultado.', ojo: true, ir: () => detalle('sin', 'Sin clasificar') },
   { k: 'f_op', t: 'Flujo de las operaciones', cls: 'subt', v: m => centavos(m.resultado) + OPER.reduce((s, k) => s + valorFila(k, m), 0n) },
+  { sec: 'De inversión' },
+  { k: 'inversion', t: 'Inversiones', n: 'Lo que se pagó en el período por inversiones (el fondo de comercio de SORELLE): sale de los fondos y queda en la cuenta de inversión.', v: m => -delta(m, ['inversion']) },
   { sec: 'De financiamiento' },
   { k: 'socios', t: 'Préstamos de socios', n: 'Lo que los socios le prestaron a la sociedad en el período (neto de lo que se les devolvió).', v: m => -delta(m, ['socios']) },
   { k: 'fuera', t: 'Otros que no son resultado', n: 'Aportes, retiros y otros movimientos clasificados como "no es resultado".',

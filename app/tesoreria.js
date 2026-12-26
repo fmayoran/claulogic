@@ -646,6 +646,8 @@ r.post('/fin/movimientos', h(async (req, res) => {
   // pagado con su plata es primero el préstamo (transferencia a la caja o al banco) y después el egreso de esa cuenta.
   if (c.tipo === 'socios')
     throw new ErrorUsuario('Préstamos de socios sólo se mueve con transferencias: lo que ponen los socios es una transferencia a la caja o al banco donde entra, y el gasto sale de ahí.');
+  if (c.tipo === 'inversion')
+    throw new ErrorUsuario('Una cuenta de inversión sólo se mueve con transferencias: lo que se invierte sale de un banco o una caja hacia ella.');
   const imp = importe(b.importe, 'El importe');
   const fe = fecha(b.fecha, { campo: 'Fecha' }), concepto = texto(b.concepto, { campo: 'el concepto', requerido: true });
   const id = await enTransaccion(async t => {
