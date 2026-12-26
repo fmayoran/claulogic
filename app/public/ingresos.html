@@ -737,7 +737,7 @@ function marcadorPeya() {
   if (p.exp * 1000 < Date.now() + 60000) return alert('La sesión del portal venció: recargá la página y volvé a tocarlo.');
   const codigos = ((p.metadata || {}).platforms || []).map(x => String(x).split(';')).filter(x => x[0] && x[1]).map(x => ({ globalEntityId: x[1], vendorId: x[0] }));
   if (!codigos.length) return alert('La sesión del portal no tiene tiendas.');
-  const w = window.open(DESTINO + '/ingresos.html#peya', 'claulogic_peya');
+  const w = window.open(DESTINO + '/ingresos.html?v=' + Date.now() + '#peya', 'claulogic_peya_' + Date.now());
   if (!w) return alert('Chrome bloqueó la ventana: permití las ventanas emergentes de este sitio y volvé a tocarlo.');
   const esperar = (tipo, seg) => new Promise((ok, mal) => {
     const f = e => { if (e.origin === DESTINO && e.source === w && e.data && e.data.tipo === tipo) { clearTimeout(t); removeEventListener('message', f); ok(e.data); } };
@@ -819,6 +819,7 @@ let cargadorWallet = null;
 function hrefMarcadorWallet() {
   return 'javascript:' + encodeURIComponent('(' + marcadorWallet.toString().replace('__ORIGEN__', location.origin) + ')()');
 }
+/* Abre siempre una pestaña nueva: con nombre fijo, Chrome reusaba la de la vez anterior sin recargarla y nunca llegaba el aviso de lista (26/12/2026). */
 /* Corre en la billetera, no acá: sin comentarios de línea adentro (el marcador va en una sola URL). */
 function marcadorWallet() {
   const DESTINO = '__ORIGEN__', API = 'https://connect-api.wibond.co/public/wibond-connect/treasury/account/movements';
@@ -827,7 +828,7 @@ function marcadorWallet() {
   if (!k || !localStorage[k]) return alert('No encontré la sesión de la billetera: entrá con tu usuario y volvé a tocarlo.');
   const base = k.replace(/LastAuthUser$/, localStorage[k]), at = localStorage[base + '.accessToken'], it = localStorage[base + '.idToken'];
   if (!at || !it) return alert('No encontré la sesión de la billetera: entrá con tu usuario y volvé a tocarlo.');
-  const w = window.open(DESTINO + '/ingresos.html#peyawallet', 'claulogic_wallet');
+  const w = window.open(DESTINO + '/ingresos.html?v=' + Date.now() + '#peyawallet', 'claulogic_wallet_' + Date.now());
   if (!w) return alert('Chrome bloqueó la ventana: permití las ventanas emergentes de este sitio y volvé a tocarlo.');
   const esperar = (tipo, seg) => new Promise((ok, mal) => {
     const f = e => { if (e.origin === DESTINO && e.source === w && e.data && e.data.tipo === tipo) { clearTimeout(t); removeEventListener('message', f); ok(e.data); } };
