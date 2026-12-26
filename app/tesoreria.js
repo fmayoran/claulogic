@@ -541,7 +541,9 @@ r.get('/fin/cuentas/:id/movimientos', h(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT * FROM (
        SELECT m.id, m.fecha, m.ocurrido_en, m.tipo, m.entrada::text, m.salida::text, m.concepto, m.orden_pago_id,
-              m.cheque_id, m.transferencia_id, m.anula_a, m.registrado_por, COALESCE((SELECT u.nombre FROM org.usuario u WHERE u.usuario = m.registrado_por), m.registrado_por) AS registrado_por_nombre,
+              m.cheque_id, m.transferencia_id, m.anula_a, m.registrado_por,
+              (SELECT pv.nombre FROM fin.orden_pago o JOIN logic.proveedor pv ON pv.id = o.proveedor_id WHERE o.id = m.orden_pago_id) AS proveedor,
+              COALESCE((SELECT u.nombre FROM org.usuario u WHERE u.usuario = m.registrado_por), m.registrado_por) AS registrado_por_nombre,
               -- Un movimiento anulado y su anulación suman cero y no cuentan en el saldo de cada renglón, aunque la anulación
               -- tenga otra fecha (pedido de Fer, 28/11/2026: el lote del 16/10 de SANTANDER, anulado el 28/11, desacomodaba
               -- el saldo de todo octubre y noviembre). El saldo final es el mismo.
