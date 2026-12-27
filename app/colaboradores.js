@@ -119,19 +119,25 @@ r.put('/fin/colaboradores/:id', h(async (req, res) => {
 // sin empresa, los del centro) y por local del costo.
 // El tipo (fijo o eventual; Fer, 04/12/2026) va como literal: sale de una lista fija, nunca del texto del pedido.
 const tipoDe = q => { const t = texto(q); if (t && !['fijo', 'eventual'].includes(t)) throw new ErrorUsuario('El tipo es fijo o eventual.'); return t; };
-const BASE = (tipo) => `
+// Colaborador y concepto (Fer, 27/12/2026: ver lo pagado a cada persona). Van como literales después de validarlos: el colaborador es un
+// uuid y el concepto sale de la lista fija.
+const colDe = q => { const t = texto(q); if (t && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t)) throw new ErrorUsuario('El colaborador no es válido.'); return t; };
+const conceptoDe = q => { const t = texto(q); if (t && ![...CONCEPTOS.fijo, ...CONCEPTOS.eventual].includes(t)) throw new ErrorUsuario('El concepto no es válido.'); return t; };
+const BASE = (tipo, col, concepto) => `
   WITH p AS (
     SELECT m.id, m.fecha, (m.salida - m.entrada) AS importe, pg.concepto, co.id AS colaborador_id, co.nombre, co.tipo, cl.sede_id, s.nombre AS local
       FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id JOIN rrhh.colaborador co ON co.id = pg.colaborador_id
       JOIN org.sede sc ON sc.id = co.sede_id LEFT JOIN fin.clasificacion cl ON cl.movimiento_id = m.id LEFT JOIN org.sede s ON s.id = cl.sede_id
      WHERE NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)
        AND ($1::text IS NULL OR ($1 = 'grupo' AND COALESCE(co.sociedad_id, sc.sociedad_id) IS NULL) OR COALESCE(co.sociedad_id, sc.sociedad_id)::text = $1)
-       AND ($2::uuid IS NULL OR cl.sede_id = $2)` + (tipo ? ` AND co.tipo = '${tipo}'` : '') + `)`;
+       AND ($2::uuid IS NULL OR cl.sede_id = $2)` + (tipo ? ` AND co.tipo = '${tipo}'` : '') + (col ? ` AND co.id = '${col}'` : '')
+  + (concepto ? ` AND pg.concepto = '${concepto}'` : '') + `)`;
 r.get('/fin/colaboradores/tablero', h(async (req, res) => {
   const desde = fecha(req.query.desde, { campo: 'Desde', requerido: true }), hasta = fecha(req.query.hasta, { campo: 'Hasta', requerido: true });
   const ad = fecha(req.query.ant_desde, { campo: 'Desde (anterior)' }), ah = fecha(req.query.ant_hasta, { campo: 'Hasta (anterior)' });
   const soc = texto(req.query.sociedad), sede = texto(req.query.sede), f = [soc, sede], tipo = tipoDe(req.query.tipo);
-  const BASE_TABLERO = BASE(tipo);
+  const col = colDe(req.query.colaborador), concepto = conceptoDe(req.query.concepto), soloCol = col ? ` AND co.id = '${col}'` : '';
+  const BASE_TABLERO = BASE(tipo, col, concepto);
   const [tot, conc, loc, cols, meses, act, falta] = await Promise.all([
     pool.query(BASE_TABLERO + `
       SELECT COALESCE(SUM(importe) FILTER (WHERE fecha BETWEEN $3 AND $4), 0)::text AS total,
@@ -158,10 +164,10 @@ r.get('/fin/colaboradores/tablero', h(async (req, res) => {
     pool.query(`SELECT co.tipo, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE co.con_recibo)::int AS con_recibo
         FROM rrhh.colaborador co JOIN org.sede sc ON sc.id = co.sede_id
        WHERE co.activo AND ($1::text IS NULL OR ($1 = 'grupo' AND COALESCE(co.sociedad_id, sc.sociedad_id) IS NULL) OR COALESCE(co.sociedad_id, sc.sociedad_id)::text = $1)
-         AND ($2::uuid IS NULL OR co.sede_id = $2)` + (tipo ? ` AND co.tipo = '${tipo}'` : '') + ` GROUP BY 1`, f),
+         AND ($2::uuid IS NULL OR co.sede_id = $2)` + (tipo ? ` AND co.tipo = '${tipo}'` : '') + soloCol + ` GROUP BY 1`, f),
     // Lo que falta pagar a los fijos en el mes del "hasta" (Fer, 04/12/2026): salario base menos todo lo pagado en el mes por la fecha
     // de pago, sólo sueldo y adelantos (CONTRA_SUELDO), como la columna de Colaboradores; sólo lo positivo. Filtra por el local donde trabaja.
-    tipo === 'eventual' ? Promise.resolve({ rows: [{}] }) : pool.query(`
+    tipo === 'eventual' || (concepto && !CONTRA_SUELDO.includes(concepto)) ? Promise.resolve({ rows: [{}] }) : pool.query(`
       WITH f AS (
         SELECT co.id, co.importe_ref,
                COALESCE((SELECT SUM(m.salida - m.entrada) FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id
@@ -170,7 +176,7 @@ r.get('/fin/colaboradores/tablero', h(async (req, res) => {
           FROM rrhh.colaborador co JOIN org.sede sc ON sc.id = co.sede_id
          WHERE co.activo AND co.tipo = 'fijo' AND co.importe_ref > 0
            AND ($1::text IS NULL OR ($1 = 'grupo' AND COALESCE(co.sociedad_id, sc.sociedad_id) IS NULL) OR COALESCE(co.sociedad_id, sc.sociedad_id)::text = $1)
-           AND ($2::uuid IS NULL OR co.sede_id = $2))
+           AND ($2::uuid IS NULL OR co.sede_id = $2)` + soloCol + `)
       SELECT to_char($3::date, 'YYYY-MM') AS mes, COALESCE(SUM(GREATEST(importe_ref - pagado, 0)), 0)::text AS falta,
              COUNT(*) FILTER (WHERE importe_ref > pagado)::int AS deben, COALESCE(SUM(importe_ref), 0)::text AS masa
         FROM f`, [...f, hasta, CONTRA_SUELDO]),
@@ -194,14 +200,15 @@ const PAGOS_SQL = `
 r.get('/fin/colaboradores/pagos', h(async (req, res) => {
   const desde = fecha(req.query.desde, { campo: 'Desde' }), hasta = fecha(req.query.hasta, { campo: 'Hasta' });
   const col = texto(req.query.colaborador), soc = texto(req.query.sociedad), sede = texto(req.query.sede), tipo = tipoDe(req.query.tipo);
+  const concepto = conceptoDe(req.query.concepto);
   if (req.usuario.finanzas_parte === 'colaboradores' && !col) throw new ErrorUsuario('Elegí el colaborador.');
   const { rows } = await pool.query(PAGOS_SQL + `
      JOIN org.sede sc ON sc.id = co.sede_id
      WHERE ($1::date IS NULL OR m.fecha >= $1) AND ($2::date IS NULL OR m.fecha <= $2) AND ($3::uuid IS NULL OR pg.colaborador_id = $3)
        AND ($4::text IS NULL OR ($4 = 'grupo' AND COALESCE(co.sociedad_id, sc.sociedad_id) IS NULL) OR COALESCE(co.sociedad_id, sc.sociedad_id)::text = $4)
-       AND ($5::uuid IS NULL OR cl.sede_id = $5) AND ($6::text IS NULL OR co.tipo = $6)
+       AND ($5::uuid IS NULL OR cl.sede_id = $5) AND ($6::text IS NULL OR co.tipo = $6) AND ($7::text IS NULL OR pg.concepto = $7)
        AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)
-     ORDER BY m.fecha DESC, m.id DESC LIMIT 1000`, [desde, hasta, col, soc, sede, tipo]);
+     ORDER BY m.fecha DESC, m.id DESC LIMIT 1000`, [desde, hasta, col, soc, sede, tipo, concepto]);
   res.json({ ok: true, pagos: rows });
 }));
 

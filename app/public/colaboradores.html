@@ -18,6 +18,11 @@
   .kpi.ir{cursor:pointer;} .kpi.ir:hover{border-color:var(--acento);}
   @media (min-width:601px){ #kpis .va{font-size:clamp(1.45rem,1.7vw,2.05rem);} }
   .tabs-c{margin:4px 0 12px;}
+  /* Filtros debajo de las cifras (Fer, 27/12/2026): período, local, tipo, colaborador y concepto. */
+  .filtros-c{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:4px 0 6px;padding:12px 0 0;border-top:1px solid var(--line);}
+  .filtros-c .t-filtros select{max-width:240px;}
+  #fichaCol{font-size:.9rem;white-space:nowrap;} #fichaCol[hidden]{display:none;}
+  @media (max-width:600px){ .filtros-c .t-filtros{width:100%;} .filtros-c .t-filtros select,.filtros-c .t-filtros .cb{width:100%;max-width:none;} }
   td.acc{white-space:nowrap;text-align:right;} td.acc button + button{margin-left:6px;}
   .resumen-p{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 12px;font-size:.92rem;color:var(--mut);}
   .resumen-p b{color:var(--fg);font-variant-numeric:tabular-nums;font-weight:600;}
@@ -44,21 +49,24 @@
     <h1>Tablero de colaboradores</h1>
     <p class="sub">Lo que se le paga al personal, fijo y eventual, por concepto, local y colaborador, contra el período anterior. Cada pago es un egreso
       de la caja, el banco o préstamos de socios. El padrón y la ficha de cada uno están en <a href="legajos.html">Colaboradores</a>.</p>
+    <div class="t-filtros"><button type="button" class="prim" id="nuevoPago">Registrar pago</button></div>
+  </div>
+  <span class="msg" id="msg"></span>
+  <div class="kpis" id="kpis"></div>
+  <div class="filtros-c">
+    <div class="segm" id="periodo" role="group" aria-label="Período">
+      <button type="button" data-p="mes">Este mes</button><button type="button" data-p="mesant">Mes anterior</button><button type="button" data-p="anio">Este año</button><button type="button" data-p="anioant">Año anterior</button><button type="button" data-p="otro">Fechas</button>
+    </div>
+    <div id="fechas" class="t-filtros" hidden><input id="desde" type="date" aria-label="Desde"><input id="hasta" type="date" aria-label="Hasta"></div>
     <div class="t-filtros">
       <select id="sede" aria-label="Local"></select>
       <select id="tipo" aria-label="Tipo" data-nativo><option value="">Fijos y eventuales</option><option value="fijo">Sólo fijos</option><option value="eventual">Sólo eventuales</option></select>
-      <button type="button" class="prim" id="nuevoPago">Registrar pago</button>
+      <select id="fCol" aria-label="Colaborador"></select>
+      <select id="fConc" aria-label="Concepto" data-nativo></select>
+      <a id="fichaCol" hidden>Ver su ficha</a>
     </div>
   </div>
-  <div class="t-cab" style="margin-top:-8px">
-    <div class="segm" id="periodo" role="group" aria-label="Período">
-      <button type="button" data-p="7">7 días</button><button type="button" data-p="mes">Este mes</button><button type="button" data-p="mesant">Mes anterior</button><button type="button" data-p="anio">Este año</button><button type="button" data-p="anioant">Año anterior</button><button type="button" data-p="otro">Fechas</button>
-    </div>
-    <div id="fechas" class="t-filtros" hidden><input id="desde" type="date" aria-label="Desde"><input id="hasta" type="date" aria-label="Hasta"></div>
-  </div>
-  <p class="t-rango" id="rango"></p>
-  <span class="msg" id="msg"></span>
-  <div class="kpis" id="kpis"></div>
+  <p class="t-rango" id="rango" style="margin:0 0 16px"></p>
   <section class="card" style="margin:0 0 16px">
     <h2>Pagado por mes</h2>
     <p class="cap">Los doce meses que terminan en el del período, fijos y eventuales.</p>
@@ -69,7 +77,7 @@
     <section class="card"><h2>Por local</h2><p class="cap">El local al que va el costo de cada pago.</p><div id="gLocal"></div></section>
   </div>
   <section class="card" style="margin:0 0 16px">
-    <h2>Por colaborador</h2><p class="cap">Lo pagado en el período contra el anterior. Tocá uno para abrir su ficha.</p>
+    <h2>Por colaborador</h2><p class="cap">Lo pagado en el período contra el anterior. Tocá uno para ver sólo sus pagos.</p>
     <div id="gCol"></div><button type="button" class="chico" id="masCol" hidden style="margin-top:8px"></button>
   </section>
   <section class="card">
@@ -129,10 +137,21 @@ const periodo = p => !p.desde ? '' : p.desde === p.hasta ? fecha(p.desde)
 const kpi = (et, valor, variacion, nota, ir) => el('div', { className: 'card kpi' + (ir ? ' ir' : ''), onclick: ir || null }, el('span', { className: 'et', textContent: et }),
   el('span', { className: 'va', textContent: valor }), el('span', { className: 'pie' }, variacion || '', nota ? el('span', { textContent: nota }) : ''));
 const rango = () => per === 'otro' ? [$('#desde').value, $('#hasta').value] : rangoPeriodo(per);
-const filtrosQ = () => ($('#sede').value ? '&sede=' + $('#sede').value : '') + ($('#tipo').value ? '&tipo=' + $('#tipo').value : '');
+const filtrosQ = () => ($('#sede').value ? '&sede=' + $('#sede').value : '') + ($('#tipo').value ? '&tipo=' + $('#tipo').value : '')
+  + ($('#fCol').value ? '&colaborador=' + $('#fCol').value : '') + ($('#fConc').value ? '&concepto=' + $('#fConc').value : '');
+// Colaborador y concepto (Fer, 27/12/2026): para ver lo pagado a cada persona. El combo de colaboradores sigue al tipo elegido.
+function llenarFiltros() {
+  const tp = $('#tipo').value, v = $('#fCol').value;
+  const L = cols.filter(c => !tp || c.tipo === tp).sort((a, b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre, 'es'));
+  opciones($('#fCol'), L.map(c => [c.id, c.nombre + (c.activo ? '' : ' (inactivo)')]), L.some(c => c.id === v) ? v : '', 'Todos los colaboradores');
+  const vc = $('#fConc').value, C = tp ? conceptos[tp] || [] : Object.keys(CONCEPTO);
+  opciones($('#fConc'), C.map(c => [c, CONCEPTO[c] || c]), C.includes(vc) ? vc : '', 'Todos los conceptos');
+  fichaCol();
+}
+function fichaCol() { const v = $('#fCol').value; $('#fichaCol').hidden = !v; if (v) $('#fichaCol').href = 'legajos.html#c/' + v; }
 const sinAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-async function cargarCols() { const d = await api('fin/colaboradores'); cols = d.colaboradores; conceptos = d.conceptos; }
+async function cargarCols() { const d = await api('fin/colaboradores'); cols = d.colaboradores; conceptos = d.conceptos; llenarFiltros(); }
 async function cargar() {
   const [desde, hasta] = rango(); if (!desde || !hasta) return;
   const [ad, ah] = anteriorPeriodo(desde, hasta);
@@ -177,7 +196,7 @@ function pintarCol() {
   if (!C.length) { $('#gCol').replaceChildren(el('p', { className: 'vacio', textContent: 'No hubo pagos en el período.' })); $('#masCol').hidden = true; return; }
   Graf.ranking($('#gCol'), { items: C.slice(0, verCol).map(x => ({ clave: x.colaborador_id, etiqueta: x.nombre, valor: Number(x.total), ant: Number(x.anterior), n: x.pagos, tipo: x.tipo })),
     nota: it => [TIPO[it.tipo], `${it.n} pago${it.n === 1 ? '' : 's'}`, it.ant ? `anterior ${pesos(String(it.ant))}` : 'sin pagos en el anterior'].join(' · '),
-    alElegir: c => { location.href = 'legajos.html#c/' + c; } });
+    alElegir: c => { $('#fCol').value = c; fichaCol(); cargar().then(() => $('#tabs').scrollIntoView({ behavior: 'smooth' })); } });
   $('#masCol').hidden = C.length <= 10;
   $('#masCol').textContent = C.length > verCol ? `Ver los ${Math.min(C.length - verCol, 10)} siguientes` : 'Ver menos';
 }
@@ -334,13 +353,14 @@ function elegirPer(p) {
   per = p; $$('#periodo button').forEach(b => b.classList.toggle('act', b.dataset.p === p));
   $('#fechas').hidden = p !== 'otro';
   if (p === 'otro' && !$('#desde').value) { const [a, b] = rangoPeriodo('mes'); $('#desde').value = a; $('#hasta').value = b; }
-  try { localStorage.setItem('tcolab-per', p); } catch {}
   cargar();
 }
 $$('#periodo button').forEach(b => b.onclick = () => elegirPer(b.dataset.p));
 $('#desde').onchange = $('#hasta').onchange = () => cargar();
 $('#sede').onchange = () => { try { localStorage.setItem('tcolab-sede', $('#sede').value); } catch {} cargar(); };
-$('#tipo').onchange = () => { try { localStorage.setItem('tcolab-tipo', $('#tipo').value); } catch {} cargar(); };
+$('#tipo').onchange = () => { try { localStorage.setItem('tcolab-tipo', $('#tipo').value); } catch {} llenarFiltros(); cargar(); };
+$('#fCol').onchange = () => { fichaCol(); cargar(); };
+$('#fConc').onchange = () => cargar();
 (async () => {
   try {
     const [s, so, cu] = await Promise.all([api('sedes'), api('sociedades').catch(() => ({ sociedades: [] })), api('fin/cuentas')]);
@@ -350,7 +370,6 @@ $('#tipo').onchange = () => { try { localStorage.setItem('tcolab-tipo', $('#tipo
     try {
       const sd = localStorage.getItem('tcolab-sede'); if (sd && sedes.some(x => x.id === sd)) $('#sede').value = sd;
       const tp = localStorage.getItem('tcolab-tipo'); if (tp === 'fijo' || tp === 'eventual') $('#tipo').value = tp;
-      const p = localStorage.getItem('tcolab-per'); if (p && p !== 'otro') per = p;
     } catch {}
     await cargarCols();
     elegirPer(per);
