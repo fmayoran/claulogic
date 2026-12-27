@@ -221,11 +221,20 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
 - **Menú por perfil** (Fer, 22/12/2026; migración 20261196): `org.perfil.menu_oculto` (los href del menú de `comun.js` que no muestra;
   se eligen en el perfil, un tilde por área y por pantalla). Es sólo el menú: los permisos no cambian. Operaciones no ve Ventas importadas,
   Abastecimiento ni Producción (todavía no se usan).
-- **Pagar colaboradores en efectivo** (Fer, 22/12/2026; migración 20261197): casilla `fin_colab_efectivo` (usuario y perfil; Operaciones la
-  tiene). En Inicio y en el menú (Colaboradores > Pagar a un colaborador, pantalla propia `pagar-colaborador.html`), abre el diálogo de siempre (`PagoColab`) con la caja mayor como única cuenta. `FIN_COLAB` en
-  `auth.js` abre `POST /fin/colaboradores/pagos` y lo que lee el diálogo; `GET /fin/colaboradores` le da sólo los activos, con lo que cobran
-  y lo pagado (sin datos personales), y sus pagos se piden por colaborador. La base: con este permiso sólo un egreso de la caja mayor
-  (`fin.movimiento_tes_firma`), atado a un colaborador al terminar la transacción (`fin.movimiento_tes_colaborador`, diferido).
+- **Órdenes de pago a colaboradores** (Fer, 27/12/2026; migración 20261208; reemplaza a "Pagar colaboradores en efectivo" del 22/12, migración
+  20261197): la casilla sigue siendo `fin_colab_efectivo` (usuario y perfil; Operaciones la tiene) y ahora quiere decir órdenes de pago.
+  Operaciones entra a **Colaboradores** (`legajos.html`, `body.solo-orden`: sin "Nuevo colaborador", ve la ficha entera y cambia sólo el alias,
+  `PUT /fin/colaboradores/:id/alias`) y en cada fila, la ficha o el panel de pagos toca **"Orden de pago"**: el diálogo de siempre (`PagoColab`
+  con `orden: true`) sin cuenta ni fecha, sólo **efectivo o transferencia**; por transferencia exige el alias del colaborador (pantalla y
+  servidor). Queda en `rrhh.orden_pago` (pendiente, ejecutada o anulada; no se edita ni se borra) **sin mover plata**. El administrador (finanzas
+  completo) las paga en **Colaboradores > Órdenes de pago** (`ordenes-colaboradores.html`): elige la caja (efectivo) o el banco (transferencia,
+  con el alias y el CBU para copiar) y la fecha; `POST /fin/colaboradores/ordenes/:id/ejecutar` registra el egreso y el pago como
+  `POST /fin/colaboradores/pagos` (`registrarPago`) y ata el movimiento a la orden. Anular pide motivo (también quien la armó). Las pendientes se ven
+  debajo de "Falta pagar" en la grilla, en el panel de pagos y en la tarjeta del diálogo, que las descuenta de lo que resta. `FIN_COLAB` en
+  `auth.js` abre armar y anular órdenes, el alias y lo que leen esas pantallas (`GET /fin/colaboradores`, ahora con la ficha completa,
+  `/pagos` y `/ordenes`). La base: `rrhh.orden_pago_firma` (arma o anula quien tiene finanzas o el permiso; ejecuta sólo finanzas) y quien sólo
+  tiene este permiso ya no asienta movimientos (salió su rama de `fin.movimiento_tes_firma` y `fin.movimiento_tes_colaborador`).
+  `pagar-colaborador.html` redirige a Colaboradores.
 - **Pantalla de entrada por perfil** (Fer, 22/12/2026; migración 20261198): `org.perfil.inicio` (href del menú; NULL = Inicio). Con
   una elegida, Inicio sale del menú, sus enlaces van a esa pantalla e `index.html` redirige (`u.inicio` en `/sesion`, también en "Ver como").
   Operaciones entra al Tablero de ventas (Inicio tenía demasiada información). Se elige en el perfil, en Usuarios.

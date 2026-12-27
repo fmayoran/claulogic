@@ -45,6 +45,12 @@
   .secs .card.ancha{grid-column:1 / -1;}
   .falta-f{color:var(--aviso);font-size:.88rem;margin:0 0 12px;}
   .de-mas{display:block;color:var(--aviso);font-size:.82rem;}
+  .ordenado{display:block;color:var(--info);font-size:.8rem;font-weight:400;}
+  /* Quien sólo arma órdenes (Operaciones, 27/12/2026): ve la ficha y cambia sólo el alias. */
+  body.solo-orden #nuevo,body.solo-orden #cActivo{display:none;}
+  .dp-o{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 0;border-top:1px solid var(--line);font-size:.92rem;}
+  .dp-o .i{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;} .dp-o small{grid-column:1 / -1;color:var(--mut);font-size:.82rem;}
+  .dp-t{margin:14px 0 2px;font-size:.92rem;}
 </style>
 </head>
 <body>
@@ -153,6 +159,9 @@ const ROLES = ['Supervisor', 'Cajero', 'Camarero', 'Jefe de Cocina', 'Cocinero',
 const CAMPOS = ['nombre', 'puesto', 'tipo', 'modalidad', 'categoria', 'sociedad_id', 'sede_id', 'ingreso', 'egreso', 'dni', 'cuil', 'nacimiento', 'telefono',
   'domicilio', 'localidad', 'email', 'emergencia', 'cbu', 'alias', 'banco', 'titular', 'notas'];
 let cols = [], conceptos = {}, cuentas = [], sedes = [], sociedades = [], central = null, filtro = '', tipoSel = '', actual = null;
+// Sin finanzas completo (el permiso de órdenes de pago a colaboradores): "Orden de pago" en vez de pagar, y de la ficha sólo el alias.
+let soloOrden = false;
+const pagarO = (id, opc) => PagoColab.abrir(id, { ...opc, orden: soloOrden });
 // Orden de la grilla por cualquier columna (Fer, 27/12/2026); sin elegir, el del servidor (activos y por nombre). Se recuerda.
 const orden = (() => { try { return JSON.parse(localStorage.getItem('legajos-orden')) || { campo: null, dir: 1 }; } catch { return { campo: null, dir: 1 }; } })();
 const VALOR_ORDEN = {
@@ -211,9 +220,10 @@ function pintarLista() {
         return [el('td', { className: 'num ver-p', title: 'Ver los pagos del mes', onclick: ver }, su ? pesos(deCentavos(su)) : '–', su ? n : ''),
           el('td', { className: 'num ver-p', title: 'Ver los pagos del mes', onclick: ver }, o ? pesos(deCentavos(o)) : '–', su ? '' : n)];
       })(),
-      (() => { const t = tdSaldo(c); t.classList.add('ver-p'); t.title = 'Ver los pagos del mes'; t.onclick = e => { e.stopPropagation(); verPagos(c); }; return t; })(),
-      el('td', { className: 'acc' }, c.activo ? el('button', { type: 'button', className: 'chico', textContent: 'Pagar', title: 'Registrar un pago',
-        onclick: e => { e.stopPropagation(); PagoColab.abrir(c.id, { mes: $('#fMes').value }); } }) : ''));
+      (() => { const t = tdSaldo(c); if (c.ordenes) t.append(el('small', { className: 'ordenado', textContent: `${pesos(c.ordenado)} en ${c.ordenes === 1 ? 'orden' : 'órdenes'}` })); t.classList.add('ver-p'); t.title = 'Ver los pagos del mes'; t.onclick = e => { e.stopPropagation(); verPagos(c); }; return t; })(),
+      el('td', { className: 'acc' }, c.activo ? el('button', { type: 'button', className: 'chico', textContent: soloOrden ? 'Orden de pago' : 'Pagar',
+        title: soloOrden ? 'Armar una orden de pago (la ejecuta finanzas)' : 'Registrar un pago',
+        onclick: e => { e.stopPropagation(); pagarO(c.id, { mes: $('#fMes').value }); } }) : ''));
     tr.onclick = () => { location.hash = 'c/' + c.id; };
     return tr;
   }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 7);
@@ -274,7 +284,7 @@ function verFicha(c) {
   $('#fNombre').textContent = c ? c.nombre : 'Nuevo colaborador';
   $('#fSub').textContent = c ? [TIPO[c.tipo] + (c.modalidad ? ' por ' + c.modalidad : ''), c.con_recibo ? 'con recibo' : 'sin recibo', c.empresa || 'Grupo', c.sede,
     c.activo ? '' : 'inactivo'].filter(Boolean).join(' · ') : 'Cargá lo que tengas; el resto se completa después.';
-  $('#fAcc').replaceChildren(...(c ? [el('button', { type: 'button', className: 'prim', textContent: 'Registrar pago', onclick: () => PagoColab.abrir(c.id, { mes: $('#fMes').value }) })] : []));
+  $('#fAcc').replaceChildren(...(c && c.activo ? [el('button', { type: 'button', className: 'prim', textContent: soloOrden ? 'Orden de pago' : 'Registrar pago', onclick: () => pagarO(c.id, { mes: $('#fMes').value }) })] : []));
   $('#fTabs').hidden = !c;
   f.reset(); msg('', '', '#msgF');
   opciones(f.sede_id, sedes.map(s => [s.id, s.nombre]), c ? c.sede_id : (central || {}).id);
@@ -285,6 +295,8 @@ function verFicha(c) {
   f.con_recibo.checked = c ? c.con_recibo : true; f.activo.checked = c ? c.activo : true; $('#cActivo').hidden = !c;
   const fl = c ? falta(c) : [];
   $('#fFalta').hidden = !fl.length; $('#fFalta').textContent = fl.length ? `Falta en la ficha: ${fl.join(', ')}.` : '';
+  if (soloOrden) [...f.elements].forEach(x => { if (x.name && x.name !== 'alias') x.disabled = true; });
+  $('#guardar').textContent = soloOrden ? 'Guardar el alias' : 'Guardar';
   tipoF(); sinCambios(f); elegirTabF('datos');
   if (!c) f.nombre.focus();
 }
@@ -301,11 +313,13 @@ async function verPagos(c) {
   $('#dpNombre').textContent = c.nombre;
   $('#dpSub').textContent = `Pagos de ${nomMes} · ${TIPO[c.tipo]}${c.modalidad ? ' por ' + c.modalidad : ''}`;
   $('#dpFicha').href = '#c/' + c.id; $('#dpFicha').onclick = () => $('#dPag').close();
-  $('#dpPagar').hidden = !c.activo; $('#dpPagar').onclick = () => { $('#dPag').close(); PagoColab.abrir(c.id, { mes: m }); };
+  $('#dpPagar').hidden = !c.activo; $('#dpPagar').textContent = soloOrden ? 'Orden de pago' : 'Registrar pago';
+  $('#dpPagar').onclick = () => { $('#dPag').close(); pagarO(c.id, { mes: m }); };
   $('#dpCifras').replaceChildren(); $('#dpLista').replaceChildren(el('p', { className: 'vacio', textContent: 'Consultando…' }));
   if (!$('#dPag').open) $('#dPag').showModal();
   try {
-    const { pagos } = await api(`fin/colaboradores/pagos?colaborador=${c.id}&desde=${m}-01&hasta=${finMes(m)}`);
+    const [{ pagos }, { ordenes }] = await Promise.all([api(`fin/colaboradores/pagos?colaborador=${c.id}&desde=${m}-01&hasta=${finMes(m)}`),
+      api(`fin/colaboradores/ordenes?colaborador=${c.id}&estado=pendiente`)]);
     const su = pagos.filter(p => CONTRA_SUELDO.includes(p.concepto)).reduce((t, p) => t + centavos(p.importe), 0n);
     const ot = pagos.reduce((t, p) => t + centavos(p.importe), 0n) - su, sal = saldoDe(c);
     const cifra = (et, v, cls) => el('div', {}, el('span', { textContent: et }), el('b', { className: cls || '', textContent: v }));
@@ -317,7 +331,11 @@ async function verPagos(c) {
       el('span', { className: 'f', textContent: fecha(p.fecha) }), el('span', { className: 'c', textContent: CONCEPTO[p.concepto] + (periodo(p) ? ' · ' + periodo(p) : '') }),
       el('span', { className: 'i', textContent: pesos(p.importe) }),
       el('small', { textContent: [p.cuenta, p.local, p.detalle].filter(Boolean).join(' · ') })))
-      : [el('p', { className: 'vacio', textContent: `Sin pagos en ${nomMes}.` })]));
+      : [el('p', { className: 'vacio', textContent: `Sin pagos en ${nomMes}.` })]),
+      ...(ordenes.length ? [el('h3', { className: 'dp-t', textContent: `Órdenes de pago pendientes (${ordenes.length})` }),
+        ...ordenes.map(o => el('div', { className: 'dp-o' }, el('span', { textContent: CONCEPTO[o.concepto] + (periodo(o) ? ' · ' + periodo(o) : '') }),
+          el('span', { className: 'i', textContent: pesos(o.importe) }),
+          el('small', { textContent: [o.medio === 'transferencia' ? 'Transferencia' : 'Efectivo', `pedida el ${fecha(o.creada_en.slice(0, 10))} por ${o.creada_por}`, o.detalle].filter(Boolean).join(' · ') })))] : []));
   } catch (e) { $('#dpLista').replaceChildren(el('p', { className: 'msg mal', textContent: e.message })); }
 }
 $('#dPag').addEventListener('click', e => { if (e.target === $('#dPag')) $('#dPag').close(); });
@@ -334,6 +352,13 @@ async function pintarPagosF() {
 }
 f.onsubmit = async e => {
   e.preventDefault();
+  if (soloOrden) {
+    try {
+      await api(`fin/colaboradores/${actual.id}/alias`, { method: 'PUT', body: { alias: f.alias.value.trim() } });
+      await cargar(); verFicha(cols.find(c => c.id === actual.id)); msg('Alias guardado.', 'ok', '#msgF');
+    } catch (err) { msg(err.message, 'mal', '#msgF'); }
+    return;
+  }
   const b = Object.fromEntries(CAMPOS.map(n => [n, f[n].value.trim()]));
   b.importe_ref = f.importe_ref.value.replace(/\./g, '').trim(); b.con_recibo = f.con_recibo.checked; b.activo = f.activo.checked;
   if (!b.nombre) return msg('Cargá el nombre.', 'mal', '#msgF');
@@ -350,7 +375,7 @@ $('#fVolver').onclick = e => { e.preventDefault(); location.hash = ''; };
 function ruta() {
   const m = location.hash.match(/^#c\/(.+)$/);
   if (m) { const c = cols.find(x => x.id === m[1]); if (c) return verFicha(c); }
-  if (location.hash === '#nuevo') return verFicha(null);
+  if (location.hash === '#nuevo' && !soloOrden) return verFicha(null);
   actual = null; $('#vFicha').hidden = true; $('#vLista').hidden = false; pintarLista();
 }
 window.addEventListener('hashchange', ruta);
@@ -358,12 +383,14 @@ window.addEventListener('hashchange', ruta);
 PagoColab.iniciar({ colaboradores: () => cols, conceptos: () => conceptos, sedes: () => sedes, cuentas: () => cuentas, central: () => central,
   alListo: async () => {
     await cargar();
-    if (actual) { verFicha(cols.find(c => c.id === actual.id)); elegirTabF('pagos'); msg('Pago registrado.', 'ok', '#msgF'); }
-    else { pintarLista(); msg('Pago registrado.', 'ok'); }
+    if (actual) { verFicha(cols.find(c => c.id === actual.id)); elegirTabF('pagos'); msg((soloOrden ? 'Orden de pago registrada: la ejecuta finanzas.' : 'Pago registrado.'), 'ok', '#msgF'); }
+    else { pintarLista(); msg((soloOrden ? 'Orden de pago registrada: la ejecuta finanzas.' : 'Pago registrado.'), 'ok'); }
   } });
 (async () => {
   try {
-    const [s, so, cu] = await Promise.all([api('sedes'), api('sociedades').catch(() => ({ sociedades: [] })), api('fin/cuentas')]);
+    const { usuario: u } = await cargarSesion();
+    soloOrden = !u.puede.finanzas; document.body.classList.toggle('solo-orden', soloOrden);
+    const [s, so, cu] = await Promise.all([api('sedes'), api('sociedades').catch(() => ({ sociedades: [] })), soloOrden ? { cuentas: [] } : api('fin/cuentas')]);
     cuentas = cu.cuentas;
     $('#fMes').value = hoy().slice(0, 7);
     sedes = s.sedes.filter(x => x.activa); central = sedes.find(x => x.es_central);

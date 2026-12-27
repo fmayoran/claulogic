@@ -76,7 +76,9 @@ r.get('/fin/colaboradores', h(async (req, res) => {
             to_char(co.ingreso, 'YYYY-MM-DD') AS ingreso, to_char(co.egreso, 'YYYY-MM-DD') AS egreso,
             p.ultimo, p.ultimo_importe, COALESCE(p.mes, 0)::text AS pagado_mes, COALESCE(p.pagos, 0)::int AS pagos,
             COALESCE(p.periodo, 0)::text AS pagado_periodo, COALESCE(p.pagos_periodo, 0)::int AS pagos_periodo,
-            COALESCE(p.sueldo_periodo, 0)::text AS sueldo_periodo
+            COALESCE(p.sueldo_periodo, 0)::text AS sueldo_periodo,
+            (SELECT SUM(o.importe)::text FROM rrhh.orden_pago o WHERE o.colaborador_id = co.id AND o.estado = 'pendiente') AS ordenado,
+            (SELECT COUNT(*)::int FROM rrhh.orden_pago o WHERE o.colaborador_id = co.id AND o.estado = 'pendiente') AS ordenes
        FROM rrhh.colaborador co JOIN org.sede s ON s.id = co.sede_id LEFT JOIN org.sociedad so ON so.id = co.sociedad_id
        LEFT JOIN org.sociedad se ON se.id = s.sociedad_id
        LEFT JOIN LATERAL (
@@ -89,10 +91,7 @@ r.get('/fin/colaboradores', h(async (req, res) => {
            FROM rrhh.pago pg JOIN fin.movimiento_tes m ON m.id = pg.movimiento_id
           WHERE pg.colaborador_id = co.id AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = m.id)) p ON true
       ORDER BY co.activo DESC, co.nombre`, [pd, ph || pd, CONTRA_SUELDO]);
-  // Quien sólo paga en efectivo (22/12/2026) ve lo justo para pagar: los activos, con lo que cobran y lo pagado; sin datos personales.
-  if (req.usuario.finanzas_parte === 'colaboradores')
-    return res.json({ ok: true, conceptos: CONCEPTOS, colaboradores: rows.filter(c => c.activo).map(c => ({ id: c.id, nombre: c.nombre, tipo: c.tipo,
-      modalidad: c.modalidad, puesto: c.puesto, con_recibo: c.con_recibo, sede_id: c.sede_id, sede: c.sede, importe_ref: c.importe_ref, activo: c.activo, pagado_mes: c.pagado_mes })) });
+  // Con el permiso de órdenes de pago (27/12/2026, Fer) se mira la ficha entera; sólo el alias se cambia.
   res.json({ ok: true, colaboradores: rows, conceptos: CONCEPTOS });
 }));
 
@@ -242,9 +241,7 @@ const NOMBRE_CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto
   jornal: 'Jornal', liquidacion_final: 'Liquidación final', otro: 'Pago' };
 
 // Un pago nuevo (en efectivo, casi siempre): el egreso de la cuenta, clasificado, y atado al colaborador.
-r.post('/fin/colaboradores/pagos', h(async (req, res) => {
-  const b = req.body;
-  const out = await enTransaccion(async c => {
+async function registrarPago(c, b) {
     const co = await colaborador(c, b.colaborador_id);
     const p = leerPago(b, co.tipo);
     const importe = monto(b.importe, { campo: 'El importe', requerido: true, positivo: true });
@@ -253,9 +250,6 @@ r.post('/fin/colaboradores/pagos', h(async (req, res) => {
     if (cu && cu.tipo === 'inversion') throw new ErrorUsuario('Un sueldo no se paga desde una cuenta de inversión.');
     if (cu && cu.tipo === 'socios') throw new ErrorUsuario(MSG_SOCIOS);
     if (!cu || !cu.activa || !['caja', 'banco'].includes(cu.tipo)) throw new ErrorUsuario('Elegí la caja o el banco.');
-    // Sin finanzas completo, sólo en efectivo de la caja mayor (22/12/2026). La base lo vuelve a controlar.
-    if (req.usuario.finanzas_parte === 'colaboradores' && !(await c.query('SELECT fin.es_caja_mayor($1::uuid) AS ok', [b.cuenta_id])).rows[0].ok)
-      throw new ErrorUsuario('El pago se registra en efectivo de la caja mayor.');
     const concepto = `${NOMBRE_CONCEPTO[p.concepto]} · ${co.nombre}` + (p.detalle ? ` · ${p.detalle}` : '');
     const cuenta = b.cuenta_id;
     const { rows: [m] } = await c.query(
@@ -263,8 +257,84 @@ r.post('/fin/colaboradores/pagos', h(async (req, res) => {
       [dia, cuenta, importe, concepto]);
     await atar(c, m.id, co, p, texto(b.sede_id));
     return m.id;
-  });
+}
+r.post('/fin/colaboradores/pagos', h(async (req, res) => {
+  const out = await enTransaccion(c => registrarPago(c, req.body));
   res.status(201).json({ ok: true, movimiento_id: out });
+}));
+
+// ── Órdenes de pago (Fer, 27/12/2026) ──
+// Operaciones arma la orden (efectivo o transferencia, sin cuenta) y finanzas la ejecuta desde una caja o un banco: recién ahí está el
+// egreso y el pago del colaborador. Por transferencia hace falta el alias del colaborador.
+const MEDIOS = { efectivo: 'Efectivo', transferencia: 'Transferencia' };
+r.get('/fin/colaboradores/ordenes', h(async (req, res) => {
+  const estado = texto(req.query.estado), col = texto(req.query.colaborador);
+  if (estado && !['pendiente', 'ejecutada', 'anulada', 'cerrada'].includes(estado)) throw new ErrorUsuario('Estado no válido.');
+  const { rows } = await pool.query(
+    `SELECT o.id, o.colaborador_id, co.nombre AS colaborador, co.tipo, co.alias, co.cbu, co.banco, co.titular, o.concepto,
+            to_char(o.desde, 'YYYY-MM-DD') AS desde, to_char(o.hasta, 'YYYY-MM-DD') AS hasta, o.jornadas::text, o.detalle, o.importe::text, o.medio,
+            o.sede_id, COALESCE(s.nombre, sc.nombre) AS local, o.estado, o.creada_en, COALESCE(uc.nombre, o.creada_por) AS creada_por,
+            o.movimiento_id, o.ejecutada_en, COALESCE(ue.nombre, o.ejecutada_por) AS ejecutada_por, cu.nombre AS cuenta, to_char(m.fecha, 'YYYY-MM-DD') AS fecha_pago,
+            o.anulada_en, COALESCE(ua.nombre, o.anulada_por) AS anulada_por, o.anulada_motivo
+       FROM rrhh.orden_pago o JOIN rrhh.colaborador co ON co.id = o.colaborador_id JOIN org.sede sc ON sc.id = co.sede_id
+       LEFT JOIN org.sede s ON s.id = o.sede_id LEFT JOIN fin.movimiento_tes m ON m.id = o.movimiento_id LEFT JOIN fin.cuenta cu ON cu.id = m.cuenta_id
+       LEFT JOIN org.usuario uc ON uc.usuario = o.creada_por LEFT JOIN org.usuario ue ON ue.usuario = o.ejecutada_por LEFT JOIN org.usuario ua ON ua.usuario = o.anulada_por
+      WHERE ($1::text IS NULL OR o.estado = $1 OR ($1 = 'cerrada' AND o.estado <> 'pendiente' AND COALESCE(o.ejecutada_en, o.anulada_en) > now() - interval '30 days'))
+        AND ($2::uuid IS NULL OR o.colaborador_id = $2)
+      ORDER BY o.creada_en DESC LIMIT 500`, [estado, col]);
+  res.json({ ok: true, ordenes: rows });
+}));
+r.post('/fin/colaboradores/ordenes', h(async (req, res) => {
+  const b = req.body;
+  const id = await enTransaccion(async c => {
+    const co = await colaborador(c, b.colaborador_id);
+    if (!co.activo) throw new ErrorUsuario(`${co.nombre} está inactivo.`);
+    const p = leerPago(b, co.tipo);
+    const importe = monto(b.importe, { campo: 'El importe', requerido: true, positivo: true });
+    const medio = texto(b.medio, { campo: 'cómo se paga', requerido: true });
+    if (!MEDIOS[medio]) throw new ErrorUsuario('Se paga en efectivo o por transferencia.');
+    if (medio === 'transferencia' && !co.alias) throw new ErrorUsuario(`Para pagarle por transferencia falta el alias de ${co.nombre}: cargalo en su ficha.`);
+    const { rows: [o] } = await c.query(
+      `INSERT INTO rrhh.orden_pago (colaborador_id, concepto, desde, hasta, jornadas, detalle, importe, medio, sede_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [co.id, p.concepto, p.desde, p.hasta, p.jornadas, p.detalle, importe, medio, texto(b.sede_id)]);
+    return o.id;
+  });
+  res.status(201).json({ ok: true, id });
+}));
+async function ordenPendiente(c, id) {
+  const { rows: [o] } = await c.query('SELECT * FROM rrhh.orden_pago WHERE id = $1 FOR UPDATE', [numero(id, { campo: 'la orden', requerido: true })]);
+  if (!o) throw new ErrorUsuario('No existe esa orden de pago.', 404);
+  if (o.estado !== 'pendiente') throw new ErrorUsuario(`La orden de pago ya está ${o.estado}.`);
+  return o;
+}
+// Ejecutar (sólo finanzas completo: lo controlan la app y la base): el pago desde la caja o el banco elegido, con la fecha elegida.
+r.post('/fin/colaboradores/ordenes/:id/ejecutar', h(async (req, res) => {
+  if (req.usuario.finanzas_parte) throw new ErrorUsuario('Ejecutar una orden de pago es de finanzas.', 403);
+  const mov = await enTransaccion(async c => {
+    const o = await ordenPendiente(c, req.params.id);
+    const fmt = d => d && (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
+    const m = await registrarPago(c, { colaborador_id: o.colaborador_id, concepto: o.concepto, desde: fmt(o.desde), hasta: fmt(o.hasta),
+      jornadas: o.jornadas, detalle: o.detalle, importe: String(Number(o.importe)), sede_id: o.sede_id, cuenta_id: req.body.cuenta_id, fecha: req.body.fecha });
+    await c.query(`UPDATE rrhh.orden_pago SET estado = 'ejecutada', movimiento_id = $2 WHERE id = $1`, [o.id, m]);
+    return m;
+  });
+  res.json({ ok: true, movimiento_id: mov });
+}));
+r.post('/fin/colaboradores/ordenes/:id/anular', h(async (req, res) => {
+  await enTransaccion(async c => {
+    const o = await ordenPendiente(c, req.params.id);
+    await c.query(`UPDATE rrhh.orden_pago SET estado = 'anulada', anulada_motivo = $2 WHERE id = $1`,
+      [o.id, texto(req.body.motivo, { campo: 'el motivo', requerido: true })]);
+  });
+  res.json({ ok: true });
+}));
+// El alias, lo único de la ficha que cambia quien arma órdenes (para pagarle por transferencia).
+r.put('/fin/colaboradores/:id/alias', h(async (req, res) => {
+  const alias = texto(req.body.alias);
+  if (alias && !/^[A-Za-z0-9.-]{6,20}$/.test(alias)) throw new ErrorUsuario('El alias tiene de 6 a 20 letras, números, punto o guion.');
+  const { rowCount } = await pool.query('UPDATE rrhh.colaborador SET alias = $2 WHERE id = $1::uuid', [texto(req.params.id, { requerido: true }), alias]);
+  if (!rowCount) throw new ErrorUsuario('No existe ese colaborador.', 404);
+  res.json({ ok: true });
 }));
 
 // Atar a un colaborador un egreso que ya está registrado (desde el extracto, o un gasto de Fudo).

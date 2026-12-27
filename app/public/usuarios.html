@@ -76,7 +76,7 @@
       <label class="check"><input type="checkbox" name="fin_ingresos_ver"> Ver el proceso de ingresos (sin ejecutarlo: no trae ventas, no rinde ni concilia)</label>
       <label class="check"><input type="checkbox" name="fin_proveedores"> Proveedores y pagos (facturas de proveedor, órdenes de pago desde las cajas, cuenta corriente)</label>
       <label class="check"><input type="checkbox" name="fin_efectivo"> Rendir efectivo (el de los locales a la caja mayor, con sus gastos, y diferencias de caja, que se le avisan al administrador)</label>
-      <label class="check"><input type="checkbox" name="fin_colab_efectivo"> Pagar colaboradores en efectivo (desde la caja mayor, en Inicio)</label>
+      <label class="check"><input type="checkbox" name="fin_colab_efectivo"> Órdenes de pago a colaboradores (las paga finanzas; ve la ficha y cambia el alias)</label>
     </div>
     <div class="roles" id="roles"></div>
     </div>
@@ -109,7 +109,7 @@
         <label class="check"><input type="checkbox" name="fin_ingresos_ver"> Ver el proceso de ingresos (sin ejecutarlo)</label>
         <label class="check"><input type="checkbox" name="fin_proveedores"> Proveedores y pagos</label>
         <label class="check"><input type="checkbox" name="fin_efectivo"> Rendir efectivo (a la caja mayor; las diferencias de caja se le avisan al administrador)</label>
-        <label class="check"><input type="checkbox" name="fin_colab_efectivo"> Pagar colaboradores en efectivo (desde la caja mayor)</label>
+        <label class="check"><input type="checkbox" name="fin_colab_efectivo"> Órdenes de pago a colaboradores (las paga finanzas; ve la ficha y cambia el alias)</label>
       </div>
       <label>Rol en todas las sedes<select name="rol_sedes" data-nativo></select></label>
     </div>
@@ -152,7 +152,7 @@ const f = $('#f');
 
 function permisosPerfil(p) {
   if (p.es_admin) return 'Administrador: todo, en todas las sedes';
-  return [p.finanzas ? 'Finanzas' : null, p.fin_ingresos_ver ? 'Ve ingresos' : null, p.fin_proveedores ? 'Proveedores y pagos' : null, p.fin_efectivo ? 'Rinde efectivo' : null, p.fin_colab_efectivo ? 'Paga colaboradores en efectivo' : null,
+  return [p.finanzas ? 'Finanzas' : null, p.fin_ingresos_ver ? 'Ve ingresos' : null, p.fin_proveedores ? 'Proveedores y pagos' : null, p.fin_efectivo ? 'Rinde efectivo' : null, p.fin_colab_efectivo ? 'Órdenes de pago a colaboradores' : null,
           p.rol_sedes ? `${ROL[p.rol_sedes].toLowerCase()} en todas las sedes` : null,
           p.inicio ? `entra a ${(GRUPOS.flatMap(([, ps]) => ps).find(([h]) => h === p.inicio) || [, p.inicio])[1]}` : null,
           (p.menu_oculto || []).length ? `esconde ${p.menu_oculto.length} pantalla(s) del menú` : null].filter(Boolean).join(' · ');
@@ -161,7 +161,7 @@ function acceso(u) {
   const p = perfiles.find(x => x.id === u.perfil_id);
   if (p) return p.nombre;
   if (u.es_admin) return 'Administrador (personalizado)';
-  return [u.finanzas ? 'Finanzas' : null, u.fin_ingresos_ver ? 'Ve ingresos' : null, u.fin_proveedores ? 'Proveedores y pagos' : null, u.fin_efectivo ? 'Rinde efectivo' : null, u.fin_colab_efectivo ? 'Paga colaboradores en efectivo' : null,
+  return [u.finanzas ? 'Finanzas' : null, u.fin_ingresos_ver ? 'Ve ingresos' : null, u.fin_proveedores ? 'Proveedores y pagos' : null, u.fin_efectivo ? 'Rinde efectivo' : null, u.fin_colab_efectivo ? 'Órdenes de pago a colaboradores' : null,
           ...u.roles.map(r => `${(sedes.find(s => s.id === r.sede_id) || {}).nombre || '?'}: ${ROL[r.rol].toLowerCase()}`)].filter(Boolean).join(' · ');
 }
 function estados(u) {

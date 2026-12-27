@@ -3,7 +3,8 @@
 // cómo se pagó. A un fijo todo se le imputa a un mes (también adelantos y horas extra), salvo la liquidación final; a un eventual, la
 // semana o el día. Lo pagado se cuenta por la fecha de pago (Fer, 28/11/2026; el período que paga se guarda igual).
 // Uso: PagoColab.iniciar({ colaboradores: () => [...], conceptos: () => ({...}), sedes: () => [...], cuentas: () => [...], central: () => sede,
-//        alta: async () => id | null (opcional: "+ Nuevo colaborador…"), alListo: () => {} }); PagoColab.abrir(idColaborador?, { mes: 'AAAA-MM' }?)
+//        alta: async () => id | null (opcional: "+ Nuevo colaborador…"), alListo: () => {} }); PagoColab.abrir(idColaborador?, { mes: 'AAAA-MM', orden: bool }?)
+// Con orden: true (Operaciones, 27/12/2026) arma una orden de pago: sólo efectivo o transferencia, sin cuenta ni fecha; la ejecuta finanzas.
 const PagoColab = (() => {
   const TIPO = { fijo: 'Fijo', eventual: 'Eventual' };
   const CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC (aguinaldo)', vacaciones: 'Vacaciones',
@@ -12,8 +13,8 @@ const PagoColab = (() => {
   const finMes = m => { const [a, b] = m.split('-').map(Number); return new Date(Date.UTC(a, b, 0)).toISOString().slice(0, 10); };
   const NOMBRE_MES = m => new Date(m + '-15T12:00:00Z').toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const esPorMes = (c, v) => c && (c.tipo === 'fijo' ? v !== 'liquidacion_final' : POR_MES.includes(v));
-  let o = null, fp = null, dlg = null;
-  const pagosDe = new Map();
+  let o = null, fp = null, dlg = null, modoOrden = false;
+  const pagosDe = new Map(), ordenesDe = new Map();
   const col = () => o.colaboradores().find(x => x.id === fp.colaborador_id.value);
 
   function armar() {
@@ -47,15 +48,16 @@ const PagoColab = (() => {
         </div>
         <div class="fila">
           <label>Importe *<input name="importe" inputmode="numeric"></label>
-          <label>Cómo se pagó *<select name="cuenta_id"></select></label>
+          <label data-cuenta>Cómo se pagó *<select name="cuenta_id"></select></label>
+          <label data-medio>Cómo se paga *<select name="medio" data-nativo><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option></select></label>
         </div>
         <div class="fila">
-          <label>Fecha de pago *<input type="date" name="fecha"></label>
+          <label data-fecha>Fecha de pago *<input type="date" name="fecha"></label>
           <label>Local (para el costo)<select name="sede_id"></select></label>
         </div>
         <div class="fila"><label>Detalle<input name="detalle" placeholder="horas del sábado, a cuenta del sueldo…"></label></div>
         <div class="acciones">
-          <button type="submit" class="prim">Registrar</button>
+          <button type="submit" class="prim" data-enviar>Registrar</button>
           <button type="button" data-cancelar>Cancelar</button>
           <span class="msg" data-msg></span>
         </div>
@@ -65,6 +67,8 @@ const PagoColab = (() => {
     const q = s => dlg.querySelector(s);
     fp._info = q('[data-info]'); fp._permes = q('[data-permes]'); fp._perrango = q('[data-perrango]');
     fp._titulo = q('[data-titulo]'); fp._elegir = q('[data-elegir]');
+    fp._cuenta = q('[data-cuenta]'); fp._medio = q('[data-medio]'); fp._fecha = q('[data-fecha]'); fp._enviar = q('[data-enviar]');
+    fp.medio.onchange = controlAlias;
     fp._desde = q('[data-desde]'); fp._hasta = q('[data-hasta]'); fp._jor = q('[data-jor]'); fp._msg = q('[data-msg]');
     q('[data-cancelar]').onclick = () => dlg.close();
     fp.colaborador_id.onchange = colPago;
@@ -74,6 +78,12 @@ const PagoColab = (() => {
     fp.onsubmit = registrar;
   }
   const aviso = (t, tipo) => { fp._msg.textContent = t; fp._msg.className = 'msg ' + (tipo || ''); };
+  // Por transferencia hace falta el alias del colaborador (Fer, 27/12/2026); el servidor lo vuelve a controlar.
+  const faltaAlias = () => modoOrden && fp.medio.value === 'transferencia' && col() && !col().alias;
+  function controlAlias() {
+    if (faltaAlias()) aviso(`Falta el alias de ${col().nombre}: cargalo en su ficha (Datos > Para transferir) antes de pedir la transferencia.`, 'mal');
+    else if (fp._msg.classList.contains('mal')) aviso('');
+  }
 
   function opcionesCol(valor) {
     const items = o.colaboradores().filter(c => c.activo).map(c => [c.id, c.nombre]);
@@ -107,7 +117,10 @@ const PagoColab = (() => {
     if (!c) { box.hidden = true; return; }
     if (!pagosDe.has(c.id)) {
       box.hidden = false; box.replaceChildren(el('p', { className: 'ip-sub', textContent: 'Consultando lo pagado…' }));
-      try { pagosDe.set(c.id, (await api(`fin/colaboradores/pagos?colaborador=${c.id}`)).pagos); } catch (e) { box.replaceChildren(el('p', { className: 'ip-sub', textContent: e.message })); return; }
+      try {
+        const [a, b] = await Promise.all([api(`fin/colaboradores/pagos?colaborador=${c.id}`), api(`fin/colaboradores/ordenes?colaborador=${c.id}&estado=pendiente`)]);
+        pagosDe.set(c.id, a.pagos); ordenesDe.set(c.id, b.ordenes);
+      } catch (e) { box.replaceChildren(el('p', { className: 'ip-sub', textContent: e.message })); return; }
       if (fp.colaborador_id.value !== c.id) return;
     }
     const per = periodoInfo();
@@ -115,8 +128,10 @@ const PagoColab = (() => {
     const pagado = P.reduce((t, p) => t + centavos(p.importe), 0n);
     // Contra el salario base cuentan sueldo, adelantos y presentismo (Fer, 22/12 y 27/12/2026): SAC, horas extra y lo demás se muestran pero no restan.
     const aSueldo = P.filter(p => ['sueldo', 'adelanto', 'presentismo'].includes(p.concepto)).reduce((t, p) => t + centavos(p.importe), 0n);
+    // Las órdenes pendientes también cuentan (lo que ya se pidió y falta ejecutar), para no pedir dos veces.
+    const O = ordenesDe.get(c.id) || [], aSueldoO = O.filter(x => ['sueldo', 'adelanto', 'presentismo'].includes(x.concepto)).reduce((t, x) => t + centavos(x.importe), 0n);
     const ref = c.importe_ref ? centavos(c.importe_ref) : null;
-    const mensual = c.tipo === 'fijo' && ref !== null, resta = mensual ? ref - aSueldo : null;
+    const mensual = c.tipo === 'fijo' && ref !== null, resta = mensual ? ref - aSueldo - aSueldoO : null;
     box.hidden = false;
     box.replaceChildren(
       el('p', { className: 'ip-sub', textContent: [`${TIPO[c.tipo]}${c.modalidad ? ' por ' + c.modalidad : ''}`, c.puesto, c.con_recibo ? 'con recibo' : 'sin recibo', c.sede].filter(Boolean).join(' · ') }),
@@ -125,8 +140,10 @@ const PagoColab = (() => {
           el('span', { textContent: ref === null ? 'cargalo en su ficha' : c.tipo === 'fijo' ? 'por mes' : c.modalidad === 'semana' ? 'por semana' : 'por jornal' })),
         el('div', {}, el('span', { textContent: 'Pagado en ' + per.nombre }), el('b', { textContent: pesos(deCentavos(pagado)) }), el('span', { textContent: `${P.length} pago${P.length === 1 ? '' : 's'}` })),
         mensual ? el('div', {}, el('span', { textContent: resta >= 0n ? 'Resta pagar' : 'Pagado de más' }),
-          el('b', { className: resta > 0n ? 'aviso' : 'ok', textContent: pesos(deCentavos(resta < 0n ? -resta : resta)) }), el('span', { textContent: 'sueldo, adelantos y presentismo contra el salario base' })) : ''),
-      P.length ? el('ul', {}, ...P.map(p => el('li', {}, el('span', { textContent: `${fecha(p.fecha)} · ${CONCEPTO[p.concepto]}${p.detalle ? ' · ' + p.detalle : ''}` }), el('span', { textContent: pesos(p.importe) })))) : '');
+          el('b', { className: resta > 0n ? 'aviso' : 'ok', textContent: pesos(deCentavos(resta < 0n ? -resta : resta)) }),
+          el('span', { textContent: 'sueldo, adelantos y presentismo contra el salario base' + (aSueldoO ? ', con las órdenes pendientes' : '') })) : ''),
+      P.length || O.length ? el('ul', {}, ...P.map(p => el('li', {}, el('span', { textContent: `${fecha(p.fecha)} · ${CONCEPTO[p.concepto]}${p.detalle ? ' · ' + p.detalle : ''}` }), el('span', { textContent: pesos(p.importe) }))),
+        ...O.map(x => el('li', {}, el('span', { textContent: `Orden pendiente · ${CONCEPTO[x.concepto]} · ${x.medio === 'transferencia' ? 'transferencia' : 'efectivo'}` }), el('span', { textContent: pesos(x.importe) })))) : '');
     // En un sueldo, se propone lo que resta del mes (si no se tocó el importe).
     if (mensual && fp.concepto.value === 'sueldo' && !fp.importe.dataset.tocado) fp.importe.value = resta > 0n ? miles(deCentavos(resta)) : '';
   }
@@ -137,16 +154,20 @@ const PagoColab = (() => {
     else opciones(fp.concepto, [], '', 'Elegí primero el colaborador');
     fp.concepto.disabled = !c;
     if (c) fp.sede_id.value = c.sede_id;
-    fp.desde.value = fp.hasta.value = ''; fp.importe.value = ''; delete fp.importe.dataset.tocado; conceptoPago();
+    fp.desde.value = fp.hasta.value = ''; fp.importe.value = ''; delete fp.importe.dataset.tocado; conceptoPago(); controlAlias();
   }
   function abrir(id, opc = {}) {
     if (!dlg) armar();
-    fp.reset(); aviso(''); pagosDe.clear(); delete fp.importe.dataset.tocado;
+    fp.reset(); aviso(''); pagosDe.clear(); ordenesDe.clear(); delete fp.importe.dataset.tocado;
+    modoOrden = !!opc.orden;
+    fp._cuenta.hidden = modoOrden; fp._fecha.hidden = modoOrden; fp._medio.hidden = !modoOrden;
+    fp._enviar.textContent = modoOrden ? 'Registrar la orden' : 'Registrar';
     opcionesCol(id || null);
     // Abierto desde un colaborador (su fila o su ficha), va directo al pago: el colaborador queda en el título, sin la lista para elegir.
     const fijo = id && o.colaboradores().find(c => c.id === id);
     fp._elegir.hidden = !!fijo;
-    fp._titulo.textContent = fijo ? `Registrar pago · ${fijo.nombre}` : 'Registrar pago';
+    const tit = modoOrden ? 'Orden de pago' : 'Registrar pago';
+    fp._titulo.textContent = fijo ? `${tit} · ${fijo.nombre}` : tit;
     // Cómo se pagó: efectivo de una caja o transferencia de un banco. Sin el efectivo de los locales (Fer, 04/12/2026: es plata por
     // rendir, los sueldos se pagan de lo consolidado) ni préstamos de socios (Fer, 23/12/2026: si lo pusieron los socios, primero el
     // préstamo a la caja con una transferencia, y el pago sale de la caja).
@@ -170,8 +191,9 @@ const PagoColab = (() => {
     else if (!porMes) { b.desde = fp.desde.value; b.hasta = v === 'jornal' ? fp.desde.value : fp.hasta.value; }
     if (!b.colaborador_id) return aviso('Elegí el colaborador.', 'mal');
     if (!b.importe) return aviso('Cargá el importe.', 'mal');
+    if (modoOrden) { delete b.cuenta_id; delete b.fecha; b.medio = fp.medio.value; if (faltaAlias()) return controlAlias(); }
     try {
-      await api('fin/colaboradores/pagos', { method: 'POST', body: b });
+      await api(modoOrden ? 'fin/colaboradores/ordenes' : 'fin/colaboradores/pagos', { method: 'POST', body: b });
       dlg.close();
       if (o.alListo) await o.alListo(b);
     } catch (err) { aviso(err.message, 'mal'); }

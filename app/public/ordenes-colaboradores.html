@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Órdenes de pago a colaboradores · ClauLogic</title>
+<script src="tema.js"></script>
+<link rel="stylesheet" href="comun.css">
+<link rel="stylesheet" href="graficos.css">
+<style>
+  /* Órdenes de pago a colaboradores (pedido de Fer, 27/12/2026): Operaciones las arma desde Colaboradores (efectivo o transferencia) y acá
+     finanzas las ejecuta, eligiendo la caja o el banco de donde sale la plata. Recién ahí hay egreso y pago del colaborador. */
+  td.acc{white-space:nowrap;text-align:right;} td.acc button + button{margin-left:6px;}
+  .medio{display:inline-block;font-size:.8rem;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mut);}
+  .medio.tr{border-color:var(--info);color:var(--info);}
+  td small{display:block;color:var(--mut);font-size:.8rem;}
+  #dEj .res{border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin:4px 0 12px;}
+  #dEj .res b{font-size:1.25rem;font-variant-numeric:tabular-nums;} #dEj .res p{margin:2px 0;color:var(--mut);font-size:.9rem;}
+  details.cerr{margin-top:18px;} details.cerr summary{cursor:pointer;font-weight:600;}
+</style>
+</head>
+<body>
+<main class="ancho">
+  <h1>Órdenes de pago a colaboradores</h1>
+  <p class="sub">Las órdenes que se arman en Colaboradores (botón "Orden de pago") esperan acá. Ejecutar una es pagarla: se elige la caja o el banco de donde
+    sale la plata y la fecha, y queda el egreso y el pago del colaborador. Una orden no se edita: si está mal, se anula con el motivo y se arma otra.</p>
+  <div class="franja" id="cifras"></div>
+  <span class="msg" id="msg"></span>
+  <div class="tabla-wrap"><table class="datos movil" id="tabla">
+    <thead><tr><th>Pedida</th><th>Colaborador</th><th>Concepto</th><th>Cómo</th><th class="num">Importe</th><th></th></tr></thead>
+    <tbody id="lista"><tr><td colspan="6" class="vacio">Consultando…</td></tr></tbody>
+  </table></div>
+  <details class="cerr" id="cerr">
+    <summary>Ejecutadas y anuladas en los últimos 30 días</summary>
+    <div class="tabla-wrap" style="margin-top:10px"><table class="datos movil" id="tablaC">
+      <thead><tr><th>Pedida</th><th>Colaborador</th><th>Concepto</th><th class="num">Importe</th><th>Qué pasó</th></tr></thead>
+      <tbody id="listaC"></tbody>
+    </table></div>
+  </details>
+</main>
+
+<dialog id="dEj" style="width:min(560px,calc(100vw - 32px))">
+  <form id="fe" novalidate>
+    <h2 id="eTitulo">Ejecutar la orden</h2>
+    <div class="res" id="eRes"></div>
+    <div id="eTr"></div>
+    <div class="fila"><label>Sale de *<select name="cuenta_id"></select></label><label>Fecha de pago *<input type="date" name="fecha"></label></div>
+    <div class="acciones"><button type="submit" class="prim">Pagar</button><button type="button" id="eCancelar">Cancelar</button><span class="msg" id="msgE"></span></div>
+  </form>
+</dialog>
+
+<script src="comun.js"></script>
+<script>
+const CONCEPTO = { sueldo: 'Sueldo', presentismo: 'Presentismo', adelanto: 'Adelanto', extra: 'Horas extra', sac: 'SAC (aguinaldo)', vacaciones: 'Vacaciones', semana: 'Semana',
+  jornal: 'Jornal', liquidacion_final: 'Liquidación final', otro: 'Otro' };
+const finMes = m => { const [a, b] = m.split('-').map(Number); return new Date(Date.UTC(a, b, 0)).toISOString().slice(0, 10); };
+const periodo = p => !p.desde ? '' : p.desde === p.hasta ? fecha(p.desde)
+  : p.desde.slice(8) === '01' && p.hasta === finMes(p.desde.slice(0, 7)) ? new Date(p.desde + 'T12:00:00Z').toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  : `${fecha(p.desde)} al ${fecha(p.hasta)}`;
+const cuando = t => new Date(t).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' });
+const medio = o => el('span', { className: 'medio' + (o.medio === 'transferencia' ? ' tr' : ''), textContent: o.medio === 'transferencia' ? 'Transferencia' : 'Efectivo' });
+const fe = $('#fe');
+let cuentas = [], actual = null;
+
+async function cargar() {
+  try {
+    const [{ ordenes }, { ordenes: cerradas }] = await Promise.all([api('fin/colaboradores/ordenes?estado=pendiente'), api('fin/colaboradores/ordenes?estado=cerrada')]);
+    const tot = l => l.reduce((t, o) => t + centavos(o.importe), 0n);
+    const ef = ordenes.filter(o => o.medio === 'efectivo'), tr = ordenes.filter(o => o.medio === 'transferencia');
+    const k = (et, va, pie) => el('div', { className: 'k' }, el('span', { className: 'et', textContent: et }), el('span', { className: 'va', textContent: va }), el('span', { className: 'pie', textContent: pie }));
+    $('#cifras').replaceChildren(k('Pendientes', pesos(deCentavos(tot(ordenes))), `${ordenes.length} ${ordenes.length === 1 ? 'orden' : 'órdenes'}`),
+      k('En efectivo', pesos(deCentavos(tot(ef))), `${ef.length} de la caja`), k('Por transferencia', pesos(deCentavos(tot(tr))), `${tr.length} de un banco`));
+    filas($('#lista'), ordenes, o => el('tr', {}, el('td', {}, cuando(o.creada_en), el('small', { textContent: o.creada_por || '' })),
+      el('td', {}, el('b', { textContent: o.colaborador }), el('small', { textContent: o.local || '' })),
+      el('td', {}, CONCEPTO[o.concepto] + (periodo(o) ? ' · ' + periodo(o) : ''), o.detalle ? el('small', { textContent: o.detalle }) : ''),
+      el('td', {}, medio(o), o.medio === 'transferencia' && o.alias ? el('small', { textContent: o.alias }) : ''),
+      td(pesos(o.importe), 'num'),
+      el('td', { className: 'acc' }, el('button', { type: 'button', className: 'chico prim', textContent: 'Pagar', onclick: () => abrir(o) }),
+        el('button', { type: 'button', className: 'chico', textContent: 'Anular', onclick: () => anular(o) }))),
+      'No hay órdenes de pago pendientes.', 6);
+    etiquetarTabla($('#tabla'));
+    $('#cerr').hidden = !cerradas.length;
+    filas($('#listaC'), cerradas, o => el('tr', {}, el('td', {}, cuando(o.creada_en), el('small', { textContent: o.creada_por || '' })),
+      el('td', {}, o.colaborador), el('td', {}, CONCEPTO[o.concepto] + (periodo(o) ? ' · ' + periodo(o) : '')), td(pesos(o.importe), 'num'),
+      el('td', {}, ...(o.estado === 'ejecutada'
+        ? [el('span', { className: 'tag ok', textContent: 'Pagada' }), el('small', { textContent: `${fecha(o.fecha_pago)} · ${o.cuenta} · ${o.ejecutada_por || ''}` })]
+        : [el('span', { className: 'tag', textContent: 'Anulada' }), el('small', { textContent: `${o.anulada_motivo} · ${o.anulada_por || ''}` })]))), '', 5);
+    etiquetarTabla($('#tablaC'));
+  } catch (e) { msg(e.message, 'mal'); }
+}
+
+// Pagar: efectivo, de una caja (la caja mayor primero); transferencia, de un banco. Sin el efectivo de los locales ni préstamos de socios.
+function abrir(o) {
+  actual = o; msg('', '', '#msgE');
+  $('#eTitulo').textContent = `Pagar la orden · ${o.colaborador}`;
+  $('#eRes').replaceChildren(el('b', { textContent: pesos(o.importe) }),
+    el('p', { textContent: [CONCEPTO[o.concepto] + (periodo(o) ? ' · ' + periodo(o) : ''), o.medio === 'transferencia' ? 'por transferencia' : 'en efectivo', o.local].filter(Boolean).join(' · ') }),
+    el('p', { textContent: `Pedida el ${cuando(o.creada_en)} por ${o.creada_por || '—'}` + (o.detalle ? ` · ${o.detalle}` : '') }));
+  $('#eTr').replaceChildren(...(o.medio === 'transferencia' ? [datosTransferencia(o) || el('p', { className: 'msg mal', textContent: 'Falta el alias del colaborador.' })] : []));
+  const tipo = o.medio === 'transferencia' ? 'banco' : 'caja';
+  const cs = cuentas.filter(c => c.activa && !c.punto_venta && c.tipo === tipo);
+  opciones(fe.cuenta_id, cs.map(c => [c.id, c.nombre]), (cs.find(c => /mayor/i.test(c.nombre)) || cs[0] || {}).id);
+  fe.fecha.value = hoy();
+  $('#dEj').showModal();
+}
+fe.onsubmit = async e => {
+  e.preventDefault();
+  if (!fe.cuenta_id.value) return msg('Elegí de dónde sale.', 'mal', '#msgE');
+  try {
+    await api(`fin/colaboradores/ordenes/${actual.id}/ejecutar`, { method: 'POST', body: { cuenta_id: fe.cuenta_id.value, fecha: fe.fecha.value } });
+    $('#dEj').close(); msg(`Pagada la orden de ${actual.colaborador}.`, 'ok'); cargar();
+  } catch (err) { msg(err.message, 'mal', '#msgE'); }
+};
+$('#eCancelar').onclick = () => $('#dEj').close();
+async function anular(o) {
+  const motivo = prompt(`Anular la orden de ${pesos(o.importe)} a ${o.colaborador}. ¿Por qué?`);
+  if (motivo === null) return;
+  if (!motivo.trim()) return msg('Hace falta el motivo para anular.', 'mal');
+  try { await api(`fin/colaboradores/ordenes/${o.id}/anular`, { method: 'POST', body: { motivo: motivo.trim() } }); msg('Orden anulada.', 'ok'); cargar(); }
+  catch (e) { msg(e.message, 'mal'); }
+}
+(async () => {
+  try { cuentas = (await api('fin/cuentas')).cuentas; } catch (e) { msg(e.message, 'mal'); }
+  cargar();
+})();
+</script>
+</body>
+</html>

@@ -326,7 +326,7 @@ function atajos() {
     if (u.puede.fin_proveedores) xs.push(ir('Cargar factura', 'comprobantes.html'), ir('Proveedores', 'proveedores.html'));
     if (u.puede.fin_ingresos) xs.push(ir('Proceso de ingresos', 'ingresos.html'));
     // Pagar a colaboradores en efectivo (22/12/2026): el diálogo de siempre, con la caja mayor como única cuenta.
-    if (u.puede.fin_colab_efectivo) xs.push(ir('Pagar a un colaborador', 'pagar-colaborador.html'));
+    if (u.puede.fin_colab_efectivo && !u.puede.finanzas) xs.push(ir('Orden de pago a un colaborador', 'legajos.html'));
   }
   return xs;
 }

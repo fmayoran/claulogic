@@ -63,7 +63,7 @@ function validarPermisos(roles) {
 }
 
 const descPermisos = p => (p.es_admin ? 'administrador; ' : '') + (p.finanzas ? 'finanzas; ' : '') +
-  (p.fin_ingresos_ver ? 've ingresos; ' : '') + (p.fin_proveedores ? 'proveedores y pagos; ' : '') + (p.fin_efectivo ? 'rinde efectivo; ' : '') + (p.fin_colab_efectivo ? 'paga colaboradores en efectivo; ' : '');
+  (p.fin_ingresos_ver ? 've ingresos; ' : '') + (p.fin_proveedores ? 'proveedores y pagos; ' : '') + (p.fin_efectivo ? 'rinde efectivo; ' : '') + (p.fin_colab_efectivo ? 'órdenes de pago a colaboradores; ' : '');
 
 // Lo que queda registrado en accesos: el perfil, o las casillas y las sedes.
 async function descAcceso(c, u) {

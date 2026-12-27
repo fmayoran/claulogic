@@ -218,7 +218,7 @@ function puede(u, permiso) {
     case 'fin_proveedores': return !!u.finanzas || !!u.fin_proveedores;
     // Rendir el efectivo de los locales a la caja mayor y cargar diferencias de caja (22/12/2026).
     case 'fin_efectivo': return !!u.finanzas || !!u.fin_efectivo;
-    // Pagar a colaboradores en efectivo desde la caja mayor (22/12/2026).
+    // Órdenes de pago a colaboradores (27/12/2026; antes, pagar en efectivo desde la caja mayor).
     case 'fin_colab_efectivo': return !!u.finanzas || !!u.fin_colab_efectivo;
     case 'proveedor': return puede(u, 'catalogo') || puede(u, 'fin_proveedores');
     case 'medios': return puede(u, 'admin') || puede(u, 'finanzas');
@@ -324,12 +324,13 @@ const FIN_PROVEEDORES_LECTURA = /^\/fin\/(cuentas|rubros|cheques|pagos-sin-factu
 const FIN_INGRESOS_LECTURA = /^\/(fin\/(procesadores\/resumen|procesadores\/[^/]+\/operaciones|conciliacion(\/(ingresos-libres|medios-para\/[^/]+))?|tesoreria\/[a-z-]+(\/movimientos)?|cuentas(\/[^/]+\/(movimientos|cuadre|sin-conciliar))?|liquidaciones|rubros)|pos\/.+)$/;
 // Rendir efectivo (22/12/2026): rendir y la diferencia de caja; la base controla que sea el efectivo de un local a la caja mayor.
 const FIN_EFECTIVO = /^\/pos\/efectivo\/[^/]+\/(rendir|diferencia)$/;
-// Pagar a colaboradores en efectivo (22/12/2026): registrar el pago, y lo que lee el diálogo (la lista acotada, sus pagos y las cuentas).
-const FIN_COLAB = /^\/fin\/colaboradores\/pagos$/, FIN_COLAB_LECTURA = /^\/fin\/(colaboradores(\/pagos)?|cuentas)$/;
+// Órdenes de pago a colaboradores (27/12/2026; antes, pagar en efectivo): armar y anular órdenes, cambiar el alias, y lo que leen
+// Colaboradores y el diálogo (la lista, sus pagos y las órdenes). Ejecutar es de finanzas completo.
+const FIN_COLAB = /^\/fin\/colaboradores\/(ordenes(\/\d+\/anular)?|[0-9a-f-]{36}\/alias)$/, FIN_COLAB_LECTURA = /^\/fin\/colaboradores(\/(pagos|ordenes))?$/;
 function parteFinanzas(req) {
   const u = req.usuario, lee = req.method === 'GET' || req.method === 'HEAD';
   if (u.fin_efectivo && req.method === 'POST' && FIN_EFECTIVO.test(req.path)) return 'efectivo';
-  if (u.fin_colab_efectivo && ((req.method === 'POST' && FIN_COLAB.test(req.path)) || (lee && FIN_COLAB_LECTURA.test(req.path)))) return 'colaboradores';
+  if (u.fin_colab_efectivo && ((['POST', 'PUT'].includes(req.method) && FIN_COLAB.test(req.path)) || (lee && FIN_COLAB_LECTURA.test(req.path)))) return 'colaboradores';
   if (u.fin_proveedores && (FIN_PROVEEDORES.test(req.path) || (lee && FIN_PROVEEDORES_LECTURA.test(req.path)))) return 'proveedores';
   // La conciliación, sólo del lado de los ingresos (la de egresos muestra a quién se pagó).
   if ((u.fin_ingresos_ver || u.fin_efectivo) && lee && FIN_INGRESOS_LECTURA.test(req.path) && (req.path !== '/fin/conciliacion' || req.query.lado === 'ingresos')) return 'ingresos';
