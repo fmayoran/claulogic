@@ -61,7 +61,7 @@
   </div>
   <p class="msg" id="msg"></p>
   <div class="tabla-wrap"><table class="datos movil" id="tabla">
-    <thead><tr><th>Colaborador</th><th>Rol</th><th>Tipo</th><th>Local</th><th class="num">Salario base</th><th class="num" id="thPagado">Pagado</th><th class="num" id="thSaldo">Falta pagar</th><th></th></tr></thead>
+    <thead><tr><th>Colaborador</th><th>Rol</th><th>Tipo</th><th class="num">Salario base</th><th class="num" id="thPagado">Sueldo, adelanto y presentismo</th><th class="num">Extras, SAC y otros</th><th class="num" id="thSaldo">Falta pagar</th><th></th></tr></thead>
     <tbody id="lista"><tr><td class="vacio">Consultando…</td></tr></tbody>
   </table></div>
  </div>
@@ -161,7 +161,6 @@ async function cargar() {
   const m = $('#fMes').value || hoy().slice(0, 7);
   const d = await api(`fin/colaboradores?desde=${m}-01&hasta=${finMes(m)}`);
   cols = d.colaboradores; conceptos = d.conceptos;
-  $('#thPagado').textContent = 'Pagado';
 }
 function pintarLista() {
   const q = sinAc($('#q').value.trim()), loc = $('#fLocal').value, rl = $('#fRol').value, rec = $('#fRec').value;
@@ -179,9 +178,13 @@ function pintarLista() {
       td(c.puesto || el('span', { className: 'mut', textContent: 'sin rol' })),
       el('td', {}, el('span', { className: 'tag-t', textContent: TIPO[c.tipo] + (c.modalidad ? ` · ${c.modalidad}` : '') }), ' ',
         c.con_recibo ? el('span', { className: 'tag-t rec', textContent: 'con recibo' }) : el('span', { className: 'tag-t', textContent: 'sin recibo' })),
-      td(c.sede), td(c.importe_ref ? pesos(c.importe_ref) : '–', 'num'),
-      el('td', { className: 'num' }, centavos(c.pagado_periodo) ? pesos(c.pagado_periodo) : '–',
-        c.pagos_periodo ? el('small', { className: 'mut', style: 'display:block', textContent: `${c.pagos_periodo} pago${c.pagos_periodo === 1 ? '' : 's'}` }) : ''),
+      td(c.importe_ref ? pesos(c.importe_ref) : '–', 'num'),
+      // Sin la columna del local (Fer, 27/12/2026): lo pagado en el mes, abierto en lo que va contra el salario base y lo demás.
+      ...(() => {
+        const su = centavos(c.sueldo_periodo || '0'), o = centavos(c.pagado_periodo || '0') - su;
+        const n = c.pagos_periodo ? el('small', { className: 'mut', style: 'display:block', textContent: `${c.pagos_periodo} pago${c.pagos_periodo === 1 ? '' : 's'} en el mes` }) : '';
+        return [el('td', { className: 'num' }, su ? pesos(deCentavos(su)) : '–', su ? n : ''), el('td', { className: 'num' }, o ? pesos(deCentavos(o)) : '–', su ? '' : n)];
+      })(),
       tdSaldo(c),
       el('td', { className: 'acc' }, c.activo ? el('button', { type: 'button', className: 'chico', textContent: 'Pagar', title: 'Registrar un pago',
         onclick: e => { e.stopPropagation(); PagoColab.abrir(c.id, { mes: $('#fMes').value }); } }) : ''));
@@ -190,8 +193,8 @@ function pintarLista() {
   }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 8);
   etiquetarTabla($('#tabla'));
 }
-// Lo que falta pagar en el mes elegido (Fer, 04/12/2026): el salario base de un fijo menos lo pagado en el mes en sueldo y adelantos
-// (Fer, 22/12/2026: SAC, horas extra y lo demás no bajan el saldo), como lo calcula "Registrar pago". Un eventual cobra por semana o jornal: no tiene saldo mensual.
+// Lo que falta pagar en el mes elegido (Fer, 04/12/2026): el salario base de un fijo menos lo pagado en el mes en sueldo, adelantos y
+// presentismo (Fer, 22/12 y 27/12/2026: SAC, horas extra y lo demás no bajan el saldo), como lo calcula "Registrar pago". Un eventual cobra por semana o jornal: no tiene saldo mensual.
 const saldoDe = c => c.tipo === 'fijo' && c.importe_ref ? centavos(c.importe_ref) - centavos(c.sueldo_periodo || '0') : null;
 function tdSaldo(c) {
   const v = saldoDe(c);
