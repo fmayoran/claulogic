@@ -117,6 +117,9 @@
 /* Panel lateral (detalle de un registro) */
 dialog.panel-lado{margin:0 0 0 auto;height:100%;max-height:100%;width:min(460px,100vw);border-radius:12px 0 0 12px;border:0;padding:22px 24px;}
 dialog.panel-lado::backdrop{background:rgba(10,16,14,.35);}
+/* Cerrar del panel (arriba a la derecha); algunas pantallas todavía lo redefinen en su <style>. */
+dialog.panel-lado .cerrar-x{all:unset;position:absolute;top:14px;right:16px;font-size:1.6rem;line-height:1;cursor:pointer;color:var(--mut);padding:4px 8px;border-radius:8px;}
+dialog.panel-lado .cerrar-x:hover{background:var(--sel);color:var(--fg);} dialog.panel-lado .cerrar-x:focus-visible{outline:2px solid var(--acento);}
 @media (max-width:899px){
   .t-g2,.t-g3{grid-template-columns:minmax(0,1fr);}
   dialog.panel-lado{margin:auto 0 0;width:100vw;max-width:100vw;height:auto;max-height:88vh;border-radius:16px 16px 0 0;}

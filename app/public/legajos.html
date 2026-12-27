@@ -19,6 +19,15 @@
   .tag-t{display:inline-block;font-size:.78rem;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut);white-space:nowrap;}
   .tag-t.rec{border-color:var(--ok);color:var(--ok);}
   .falta-t{color:var(--aviso);}
+  td.ver-p{cursor:pointer;} td.ver-p:hover{color:var(--acento);text-decoration:underline;text-underline-offset:3px;}
+  #lista td.nom b{cursor:pointer;} #lista td.nom b:hover{color:var(--acento);}
+  .dp-cifras{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;margin:0 0 16px;}
+  .dp-cifras div{display:flex;flex-direction:column;} .dp-cifras span{color:var(--mut);font-size:.82rem;}
+  .dp-cifras b{font-size:1.15rem;font-variant-numeric:tabular-nums;font-weight:600;} .dp-cifras b.aviso{color:var(--aviso);} .dp-cifras b.ok{color:var(--ok);}
+  .dp-p{display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px;padding:10px 0;border-top:1px solid var(--line);font-size:.92rem;}
+  .dp-p .f{color:var(--mut);white-space:nowrap;} .dp-p .i{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;}
+  .dp-p small{grid-column:2 / -1;color:var(--mut);font-size:.82rem;}
+  .dp-p.extra .c::after{content:' · no baja el saldo';color:var(--mut);font-size:.82rem;}
   .mes-l{display:flex;align-items:center;gap:6px;color:var(--mut);font-size:.9rem;margin:0;} .mes-l input{width:auto;}
   td.acc{white-space:nowrap;text-align:right;}
   /* Cifras que filtran (Fer, 28/11/2026): tocar una muestra esos; tocarla de nuevo, todos. */
@@ -125,6 +134,15 @@
  </div>
 </main>
 
+<!-- Pagos del mes de un colaborador (Fer, 27/12/2026): tocar lo pagado o el saldo en la grilla; el nombre abre la ficha. -->
+<dialog id="dPag" class="panel-lado">
+  <button type="button" class="cerrar-x" aria-label="Cerrar" onclick="this.closest('dialog').close()">×</button>
+  <h2 id="dpNombre" style="margin:0 0 2px;font-size:1.2rem;padding-right:72px"></h2>
+  <p class="mut" id="dpSub" style="margin:0 0 14px;font-size:.9rem"></p>
+  <div class="dp-cifras" id="dpCifras"></div>
+  <div id="dpLista"></div>
+  <div class="acciones" style="margin-top:16px"><button type="button" class="prim" id="dpPagar">Registrar pago</button><a href="#" id="dpFicha">Ver la ficha y todos sus pagos</a></div>
+</dialog>
 <script src="comun.js"></script>
 <script src="pago-colaborador.js"></script>
 <script>
@@ -189,9 +207,11 @@ function pintarLista() {
       ...(() => {
         const su = centavos(c.sueldo_periodo || '0'), o = centavos(c.pagado_periodo || '0') - su;
         const n = c.pagos_periodo ? el('small', { className: 'mut', style: 'display:block', textContent: `${c.pagos_periodo} pago${c.pagos_periodo === 1 ? '' : 's'} en el mes` }) : '';
-        return [el('td', { className: 'num' }, su ? pesos(deCentavos(su)) : '–', su ? n : ''), el('td', { className: 'num' }, o ? pesos(deCentavos(o)) : '–', su ? '' : n)];
+        const ver = e => { e.stopPropagation(); verPagos(c); };
+        return [el('td', { className: 'num ver-p', title: 'Ver los pagos del mes', onclick: ver }, su ? pesos(deCentavos(su)) : '–', su ? n : ''),
+          el('td', { className: 'num ver-p', title: 'Ver los pagos del mes', onclick: ver }, o ? pesos(deCentavos(o)) : '–', su ? '' : n)];
       })(),
-      tdSaldo(c),
+      (() => { const t = tdSaldo(c); t.classList.add('ver-p'); t.title = 'Ver los pagos del mes'; t.onclick = e => { e.stopPropagation(); verPagos(c); }; return t; })(),
       el('td', { className: 'acc' }, c.activo ? el('button', { type: 'button', className: 'chico', textContent: 'Pagar', title: 'Registrar un pago',
         onclick: e => { e.stopPropagation(); PagoColab.abrir(c.id, { mes: $('#fMes').value }); } }) : ''));
     tr.onclick = () => { location.hash = 'c/' + c.id; };
@@ -274,6 +294,33 @@ function elegirTabF(t) {
   if (t === 'pagos') pintarPagosF().catch(e => msg(e.message, 'mal'));
 }
 $$('#fTabs button').forEach(b => b.onclick = () => elegirTabF(b.dataset.t));
+// Pagos del mes elegido de un colaborador, en un panel lateral: lo que va contra el salario base y lo demás, y el saldo.
+const CONTRA_SUELDO = ['sueldo', 'adelanto', 'presentismo'];
+async function verPagos(c) {
+  const m = $('#fMes').value || hoy().slice(0, 7), nomMes = new Date(m + '-15T12:00:00Z').toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  $('#dpNombre').textContent = c.nombre;
+  $('#dpSub').textContent = `Pagos de ${nomMes} · ${TIPO[c.tipo]}${c.modalidad ? ' por ' + c.modalidad : ''}`;
+  $('#dpFicha').href = '#c/' + c.id; $('#dpFicha').onclick = () => $('#dPag').close();
+  $('#dpPagar').hidden = !c.activo; $('#dpPagar').onclick = () => { $('#dPag').close(); PagoColab.abrir(c.id, { mes: m }); };
+  $('#dpCifras').replaceChildren(); $('#dpLista').replaceChildren(el('p', { className: 'vacio', textContent: 'Consultando…' }));
+  if (!$('#dPag').open) $('#dPag').showModal();
+  try {
+    const { pagos } = await api(`fin/colaboradores/pagos?colaborador=${c.id}&desde=${m}-01&hasta=${finMes(m)}`);
+    const su = pagos.filter(p => CONTRA_SUELDO.includes(p.concepto)).reduce((t, p) => t + centavos(p.importe), 0n);
+    const ot = pagos.reduce((t, p) => t + centavos(p.importe), 0n) - su, sal = saldoDe(c);
+    const cifra = (et, v, cls) => el('div', {}, el('span', { textContent: et }), el('b', { className: cls || '', textContent: v }));
+    $('#dpCifras').replaceChildren(
+      ...(c.importe_ref ? [cifra(c.tipo === 'fijo' ? 'Salario base' : `Salario base (${c.modalidad === 'semana' ? 'semana' : 'jornal'})`, pesos(c.importe_ref))] : []),
+      cifra('Sueldo, adelanto y presentismo', pesos(deCentavos(su))), cifra('Extras, SAC y otros', pesos(deCentavos(ot))),
+      ...(sal === null ? [] : [cifra(sal >= 0n ? 'Falta pagar' : 'Pagado de más', sal === 0n ? 'Pagado' : pesos(deCentavos(sal < 0n ? -sal : sal)), sal > 0n ? 'aviso' : 'ok')]));
+    $('#dpLista').replaceChildren(...(pagos.length ? pagos.map(p => el('div', { className: 'dp-p' + (CONTRA_SUELDO.includes(p.concepto) || c.tipo !== 'fijo' ? '' : ' extra') },
+      el('span', { className: 'f', textContent: fecha(p.fecha) }), el('span', { className: 'c', textContent: CONCEPTO[p.concepto] + (periodo(p) ? ' · ' + periodo(p) : '') }),
+      el('span', { className: 'i', textContent: pesos(p.importe) }),
+      el('small', { textContent: [p.cuenta, p.local, p.detalle].filter(Boolean).join(' · ') })))
+      : [el('p', { className: 'vacio', textContent: `Sin pagos en ${nomMes}.` })]));
+  } catch (e) { $('#dpLista').replaceChildren(el('p', { className: 'msg mal', textContent: e.message })); }
+}
+$('#dPag').addEventListener('click', e => { if (e.target === $('#dPag')) $('#dPag').close(); });
 async function pintarPagosF() {
   const { pagos } = await api(`fin/colaboradores/pagos?colaborador=${actual.id}`);
   const tot = pagos.reduce((t, p) => t + centavos(p.importe), 0n), por = new Map();
