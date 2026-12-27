@@ -61,7 +61,7 @@
   </div>
   <p class="msg" id="msg"></p>
   <div class="tabla-wrap"><table class="datos movil" id="tabla">
-    <thead><tr><th>Colaborador</th><th>Rol</th><th>Tipo</th><th class="num">Salario base</th><th class="num" id="thPagado">Sueldo, adelanto y presentismo</th><th class="num">Extras, SAC y otros</th><th class="num" id="thSaldo">Falta pagar</th><th></th></tr></thead>
+    <thead><tr><th data-orden="nombre">Colaborador</th><th data-orden="rol">Rol</th><th data-orden="tipo">Tipo</th><th class="num" data-orden="base">Salario base</th><th class="num" id="thPagado" data-orden="sueldo">Sueldo, adelanto y presentismo</th><th class="num" data-orden="extras">Extras, SAC y otros</th><th class="num" id="thSaldo" data-orden="saldo">Falta pagar</th><th></th></tr></thead>
     <tbody id="lista"><tr><td class="vacio">Consultando…</td></tr></tbody>
   </table></div>
  </div>
@@ -135,6 +135,13 @@ const ROLES = ['Supervisor', 'Cajero', 'Camarero', 'Jefe de Cocina', 'Cocinero',
 const CAMPOS = ['nombre', 'puesto', 'tipo', 'modalidad', 'categoria', 'sociedad_id', 'sede_id', 'ingreso', 'egreso', 'dni', 'cuil', 'nacimiento', 'telefono',
   'domicilio', 'localidad', 'email', 'emergencia', 'cbu', 'alias', 'banco', 'titular', 'notas'];
 let cols = [], conceptos = {}, cuentas = [], sedes = [], sociedades = [], central = null, filtro = '', tipoSel = '', actual = null;
+// Orden de la grilla por cualquier columna (Fer, 27/12/2026); sin elegir, el del servidor (activos y por nombre). Se recuerda.
+const orden = (() => { try { return JSON.parse(localStorage.getItem('legajos-orden')) || { campo: null, dir: 1 }; } catch { return { campo: null, dir: 1 }; } })();
+const VALOR_ORDEN = {
+  nombre: c => c.nombre, rol: c => c.puesto || null, tipo: c => TIPO[c.tipo] + (c.modalidad ? ' ' + c.modalidad : ''),
+  base: c => c.importe_ref ? centavos(c.importe_ref) : null, sueldo: c => centavos(c.sueldo_periodo || '0'),
+  extras: c => centavos(c.pagado_periodo || '0') - centavos(c.sueldo_periodo || '0'), saldo: c => saldoDe(c),
+};
 const f = $('#f');
 const cuilFmt = c => c && c.length === 11 ? `${c.slice(0, 2)}-${c.slice(2, 10)}-${c.slice(10)}` : c || '';
 const sinAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -169,7 +176,7 @@ function pintarLista() {
     && (!loc || c.sede_id === loc) && (!rl || (rl === '-' ? !c.puesto : c.puesto === rl)) && (!rec || c.con_recibo === (rec === 'si'))
     && (!q || sinAc([c.nombre, c.dni, c.cuil, c.puesto].join(' ')).includes(q)));
   pintarCifras(base);
-  const vis = base.filter(c => !tipoSel || c.tipo === tipoSel);
+  const f = base.filter(c => !tipoSel || c.tipo === tipoSel), vis = VALOR_ORDEN[orden.campo] ? ordenarPor(f, VALOR_ORDEN[orden.campo], orden.dir) : f;
   filas($('#lista'), vis, c => {
     const fl = falta(c);
     const tr = el('tr', { className: 'ir' + (c.activo ? '' : ' inactivo') },
@@ -205,6 +212,7 @@ function tdSaldo(c) {
 }
 $('#fMes').onchange = async () => { try { await cargar(); pintarLista(); } catch (e) { msg(e.message, 'mal'); } };
 $('#q').oninput = pintarLista; $('#fLocal').onchange = pintarLista; $('#fRol').onchange = pintarLista; $('#fRec').onchange = pintarLista;
+columnasOrdenables($('#tabla'), orden, () => { try { localStorage.setItem('legajos-orden', JSON.stringify(orden)); } catch {} pintarLista(); });
 // Cantidad, fijos, eventuales y masa salarial (la suma del salario base de los fijos); cada una filtra la lista ("Masa salarial", los fijos).
 function pintarCifras(base) {
   const fijos = base.filter(c => c.tipo === 'fijo'), ev = base.length - fijos.length;

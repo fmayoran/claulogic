@@ -178,9 +178,10 @@
 
   <section>
     <h2>Tabla</h2>
-    <p class="regla"><code>.tabla-wrap</code> con <code>table.datos</code>; con <code>movil</code> pasa a tarjetas en el celular.</p>
+    <p class="regla"><code>.tabla-wrap</code> con <code>table.datos</code>; con <code>movil</code> pasa a tarjetas en el celular. Una columna con <code>data-orden</code> se ordena
+      tocándola (<code>columnasOrdenables</code> y <code>ordenarPor</code> en <code>comun.js</code>).</p>
     <div class="tabla-wrap"><table class="datos">
-      <thead><tr><th>Fecha</th><th>Proveedor</th><th>Comprobante</th><th class="num">Total</th><th>Estado</th></tr></thead>
+      <thead><tr><th data-orden="f" aria-sort="descending">Fecha</th><th data-orden="p">Proveedor</th><th>Comprobante</th><th class="num" data-orden="t">Total</th><th>Estado</th></tr></thead>
       <tbody>
         <tr><td>13/11/2026</td><td>Frigorífico Don Pedro</td><td>A 0004-00018231</td><td class="num">$2.184.000</td><td><span class="tag info">Por pagar</span></td></tr>
         <tr><td>12/11/2026</td><td>Verdulería La Huerta</td><td>X 00000-000412</td><td class="num">$386.000</td><td><span class="tag mal">Vencida</span></td></tr>

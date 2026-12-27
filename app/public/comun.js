@@ -1162,6 +1162,27 @@ function nuevoProducto(nombreInicial = '') {
 // ── Tablas que en el celular se leen como tarjetas ──────────────────────────────────────────
 // Con la clase `movil`, cada fila pasa a ser una tarjeta y cada celda lleva el título de su columna
 // (data-label, lo pone esta función a partir del encabezado). Se llama después de llenar la tabla.
+// Columnas ordenables (Fer, 27/12/2026): un th con data-orden="<campo>" se toca (o Enter) para ordenar por ese campo, y otra vez para
+// invertir; los números arrancan de mayor a menor. `estado` ({ campo, dir }) es de la pantalla, que ordena con ordenarPor y repinta en
+// alCambiar. Lo vacío va siempre al final.
+function columnasOrdenables(tabla, estado, alCambiar) {
+  const ths = [...tabla.querySelectorAll('thead th[data-orden]')];
+  const marcar = () => ths.forEach(th => th.setAttribute('aria-sort', th.dataset.orden !== estado.campo ? 'none' : estado.dir > 0 ? 'ascending' : 'descending'));
+  for (const th of ths) {
+    th.tabIndex = 0; th.title = 'Ordenar';
+    const ir = () => { const c = th.dataset.orden; estado.dir = estado.campo === c ? -estado.dir : th.classList.contains('num') ? -1 : 1; estado.campo = c; marcar(); alCambiar(); };
+    th.onclick = ir; th.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ir(); } };
+  }
+  marcar();
+}
+function ordenarPor(lista, valor, dir) {
+  const vacio = v => v === null || v === undefined || v === '';
+  return [...lista].sort((a, b) => {
+    const x = valor(a), y = valor(b);
+    if (vacio(x) || vacio(y)) return vacio(x) - vacio(y);
+    return (typeof x === 'string' ? x.localeCompare(y, 'es', { sensitivity: 'base' }) : x < y ? -1 : x > y ? 1 : 0) * dir;
+  });
+}
 function etiquetarTabla(tabla) {
   const titulos = [...tabla.querySelectorAll('thead th')].map(th => th.textContent.trim());
   tabla.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (titulos[i]) td.dataset.label = titulos[i]; }));

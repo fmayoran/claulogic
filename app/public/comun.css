@@ -197,6 +197,11 @@ button.icono svg{width:20px;height:20px;}
 .tabla-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);}
 table{width:100%;border-collapse:collapse;}
 th{font-size:.8rem;color:var(--mut);font-weight:600;text-align:left;padding:9px 10px;white-space:nowrap;}
+/* Columna ordenable (columnasOrdenables en comun.js): la flecha dice el orden; la columna elegida, en el color de foco. */
+th[data-orden]{cursor:pointer;user-select:none;} th[data-orden]:hover{color:var(--fg);}
+th[data-orden]::after{content:'\2195';margin-left:4px;opacity:.35;font-weight:400;}
+th[aria-sort="ascending"],th[aria-sort="descending"]{color:var(--fg);}
+th[aria-sort="ascending"]::after{content:'\2191';opacity:1;color:var(--acento);} th[aria-sort="descending"]::after{content:'\2193';opacity:1;color:var(--acento);}
 td{padding:8px 10px;vertical-align:middle;}
 .datos tbody tr{border-top:1px solid var(--line);}
 /* Fechas, lotes y cantidades no se parten; el texto libre sí. La tabla se desplaza dentro de su marco. */
