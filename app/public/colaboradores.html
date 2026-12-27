@@ -18,8 +18,8 @@
   .kpi.ir{cursor:pointer;} .kpi.ir:hover{border-color:var(--acento);}
   @media (min-width:601px){ #kpis .va{font-size:clamp(1.45rem,1.7vw,2.05rem);} }
   .tabs-c{margin:4px 0 12px;}
-  /* Filtros debajo de las cifras (Fer, 27/12/2026): período, local, tipo, colaborador y concepto. */
-  .filtros-c{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:4px 0 6px;padding:12px 0 0;border-top:1px solid var(--line);}
+  /* El período arriba; local, tipo, colaborador y concepto antes del detalle por colaborador (Fer, 27/12/2026). */
+  .filtros-c{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;margin:0 0 16px;}
   .filtros-c .t-filtros select{max-width:240px;}
   #fichaCol{font-size:.9rem;white-space:nowrap;} #fichaCol[hidden]{display:none;}
   @media (max-width:600px){ .filtros-c .t-filtros{width:100%;} .filtros-c .t-filtros select,.filtros-c .t-filtros .cb{width:100%;max-width:none;} }
@@ -51,13 +51,25 @@
       de la caja, el banco o préstamos de socios. El padrón y la ficha de cada uno están en <a href="legajos.html">Colaboradores</a>.</p>
     <div class="t-filtros"><button type="button" class="prim" id="nuevoPago">Registrar pago</button></div>
   </div>
-  <span class="msg" id="msg"></span>
-  <div class="kpis" id="kpis"></div>
-  <div class="filtros-c">
+  <div class="t-cab" style="margin-top:-8px">
     <div class="segm" id="periodo" role="group" aria-label="Período">
       <button type="button" data-p="mes">Este mes</button><button type="button" data-p="mesant">Mes anterior</button><button type="button" data-p="anio">Este año</button><button type="button" data-p="anioant">Año anterior</button><button type="button" data-p="otro">Fechas</button>
     </div>
     <div id="fechas" class="t-filtros" hidden><input id="desde" type="date" aria-label="Desde"><input id="hasta" type="date" aria-label="Hasta"></div>
+  </div>
+  <p class="t-rango" id="rango"></p>
+  <span class="msg" id="msg"></span>
+  <div class="kpis" id="kpis"></div>
+  <div class="t-grid t-gm">
+    <section class="card"><h2>Por concepto</h2><div id="gConc"></div></section>
+    <section class="card"><h2>Por local</h2><p class="cap">El local al que va el costo de cada pago.</p><div id="gLocal"></div></section>
+  </div>
+  <section class="card" style="margin:0 0 16px">
+    <h2>Pagado por mes</h2>
+    <p class="cap">Los doce meses que terminan en el del período, fijos y eventuales.</p>
+    <div id="gMeses"></div>
+  </section>
+  <div class="filtros-c">
     <div class="t-filtros">
       <select id="sede" aria-label="Local"></select>
       <select id="tipo" aria-label="Tipo" data-nativo><option value="">Fijos y eventuales</option><option value="fijo">Sólo fijos</option><option value="eventual">Sólo eventuales</option></select>
@@ -65,16 +77,6 @@
       <select id="fConc" aria-label="Concepto" data-nativo></select>
       <a id="fichaCol" hidden>Ver su ficha</a>
     </div>
-  </div>
-  <p class="t-rango" id="rango" style="margin:0 0 16px"></p>
-  <section class="card" style="margin:0 0 16px">
-    <h2>Pagado por mes</h2>
-    <p class="cap">Los doce meses que terminan en el del período, fijos y eventuales.</p>
-    <div id="gMeses"></div>
-  </section>
-  <div class="t-grid t-gm">
-    <section class="card"><h2>Por concepto</h2><div id="gConc"></div></section>
-    <section class="card"><h2>Por local</h2><p class="cap">El local al que va el costo de cada pago.</p><div id="gLocal"></div></section>
   </div>
   <section class="card" style="margin:0 0 16px">
     <h2>Por colaborador</h2><p class="cap">Lo pagado en el período contra el anterior. Tocá uno para ver sólo sus pagos.</p>
