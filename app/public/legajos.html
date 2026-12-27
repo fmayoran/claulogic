@@ -61,7 +61,7 @@
   </div>
   <p class="msg" id="msg"></p>
   <div class="tabla-wrap"><table class="datos movil" id="tabla">
-    <thead><tr><th data-orden="nombre">Colaborador</th><th data-orden="rol">Rol</th><th data-orden="tipo">Tipo</th><th class="num" data-orden="base">Salario base</th><th class="num" id="thPagado" data-orden="sueldo">Sueldo, adelanto y presentismo</th><th class="num" data-orden="extras">Extras, SAC y otros</th><th class="num" id="thSaldo" data-orden="saldo">Falta pagar</th><th></th></tr></thead>
+    <thead><tr><th data-orden="nombre">Colaborador</th><th data-orden="tipo">Tipo</th><th class="num" data-orden="base">Salario base</th><th class="num" id="thPagado" data-orden="sueldo">Sueldo, adelanto y presentismo</th><th class="num" data-orden="extras">Extras, SAC y otros</th><th class="num" id="thSaldo" data-orden="saldo">Falta pagar</th><th></th></tr></thead>
     <tbody id="lista"><tr><td class="vacio">Consultando…</td></tr></tbody>
   </table></div>
  </div>
@@ -138,7 +138,7 @@ let cols = [], conceptos = {}, cuentas = [], sedes = [], sociedades = [], centra
 // Orden de la grilla por cualquier columna (Fer, 27/12/2026); sin elegir, el del servidor (activos y por nombre). Se recuerda.
 const orden = (() => { try { return JSON.parse(localStorage.getItem('legajos-orden')) || { campo: null, dir: 1 }; } catch { return { campo: null, dir: 1 }; } })();
 const VALOR_ORDEN = {
-  nombre: c => c.nombre, rol: c => c.puesto || null, tipo: c => TIPO[c.tipo] + (c.modalidad ? ' ' + c.modalidad : ''),
+  nombre: c => c.nombre, tipo: c => TIPO[c.tipo] + (c.modalidad ? ' ' + c.modalidad : ''),
   base: c => c.importe_ref ? centavos(c.importe_ref) : null, sueldo: c => centavos(c.sueldo_periodo || '0'),
   extras: c => centavos(c.pagado_periodo || '0') - centavos(c.sueldo_periodo || '0'), saldo: c => saldoDe(c),
 };
@@ -182,7 +182,6 @@ function pintarLista() {
     const tr = el('tr', { className: 'ir' + (c.activo ? '' : ' inactivo') },
       el('td', { className: 'nom' }, el('b', { textContent: c.nombre }), el('small', { textContent: c.categoria || '' },
         fl.length ? el('span', { className: 'falta-t', title: 'Falta: ' + fl.join(', '), textContent: `${c.categoria ? ' · ' : ''}ficha incompleta (${fl.length})` }) : '')),
-      td(c.puesto || el('span', { className: 'mut', textContent: 'sin rol' })),
       el('td', {}, el('span', { className: 'tag-t', textContent: TIPO[c.tipo] + (c.modalidad ? ` · ${c.modalidad}` : '') }), ' ',
         c.con_recibo ? el('span', { className: 'tag-t rec', textContent: 'con recibo' }) : el('span', { className: 'tag-t', textContent: 'sin recibo' })),
       td(c.importe_ref ? pesos(c.importe_ref) : '–', 'num'),
@@ -197,7 +196,7 @@ function pintarLista() {
         onclick: e => { e.stopPropagation(); PagoColab.abrir(c.id, { mes: $('#fMes').value }); } }) : ''));
     tr.onclick = () => { location.hash = 'c/' + c.id; };
     return tr;
-  }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 8);
+  }, cols.length ? 'No hay colaboradores con ese filtro.' : 'Todavía no hay colaboradores: cargá el primero con "Nuevo colaborador".', 7);
   etiquetarTabla($('#tabla'));
 }
 // Lo que falta pagar en el mes elegido (Fer, 04/12/2026): el salario base de un fijo menos lo pagado en el mes en sueldo, adelantos y
