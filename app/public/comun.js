@@ -686,8 +686,9 @@ async function pagarComprobante({ proveedor_id, comprobante_id, cuenta, importe,
 // grupo. Sin el efectivo de los locales, que no es disponible (lo que se paga con él va en la rendición).
 const cuentasParaPagar = (cuentas, sociedad) => cuentas
   // Una caja se ofrece aunque esté en cero o en negativo (Fer, 12/12/2026: la caja mayor quedó en −$41.250 hasta el arqueo y no se podía
-  // pagar en efectivo); un banco, sólo con saldo.
-  .filter(c => c.activa && !c.punto_venta && (c.tipo === 'caja' || (c.tipo === 'banco' && (!sesion || sesion.puede.finanzas) && centavos(c.saldo || '0') > 0n)))
+  // pagar en efectivo). Un banco también, aunque esté en negativo (Fer, 28/12/2026: BRUBANK quedó negativo porque una acreditación todavía
+  // no está en el extracto y había que pagar desde ahí).
+  .filter(c => c.activa && !c.punto_venta && (c.tipo === 'caja' || (c.tipo === 'banco' && (!sesion || sesion.puede.finanzas))))
   .sort((a, b) => ((a.sociedad_id && a.sociedad_id !== sociedad) - (b.sociedad_id && b.sociedad_id !== sociedad)) || a.nombre.localeCompare(b.nombre));
 const etiquetaCuentaPago = c => `${c.nombre}${c.sociedad ? ' (' + c.sociedad + ')' : ' (grupo)'} · ${c.tipo === 'caja' ? 'efectivo' : 'transferencia'} · saldo ${pesos(c.saldo)}`;
 // Varias facturas juntas (Fer, 30/11/2026: sacar el pago completo de un proveedor): `comprobantes` = [{ id, pendiente, nro }], del
