@@ -666,8 +666,34 @@ const Conc = (() => {
               await ctx.recargar();
             } catch (e) { alert(e.message); ev.target.disabled = false; }
           } })] : [];
+      // Otro medio de pago (pedido de Fer, 28/12/2026): casi siempre se cargó mal en el sistema de venta. Otro medio del mismo sistema
+      // con cuenta; la plata pasa a la cuenta del medio nuevo en el día de la venta (la misma ruta que el tablero de tesorería).
+      const otroMedio = async () => {
+        acc.replaceChildren(el('small', { textContent: 'Buscando los medios del sistema de venta…' }));
+        let medios;
+        try { ({ medios } = await api('fin/conciliacion/medios-para/' + c.id)); }
+        catch (e) { acc.replaceChildren(el('small', { textContent: e.message }), el('button', { type: 'button', textContent: 'Volver', onclick: inicial })); return; }
+        if (!medios.length) { acc.replaceChildren(el('small', { textContent: 'El sistema de venta no tiene otro medio con cuenta asignada.' }),
+          el('button', { type: 'button', textContent: 'Volver', onclick: inicial })); return; }
+        const sel = el('select', { 'aria-label': 'Medio de pago correcto' }, ...medios.map(m => el('option', { value: m.id,
+          textContent: (e => e + (m.nombre && m.nombre !== e ? ` (${m.nombre})` : ''))(m.tipo_operacion ? etiquetaMedio(m) : m.nombre) })));
+        const motivo = el('input', { placeholder: 'Motivo: cómo se confirmó', 'aria-label': 'Motivo' });
+        const ok = el('button', { type: 'button', className: 'prim', textContent: 'Cambiar el medio' });
+        ok.onclick = async () => {
+          if (!motivo.value.trim()) return (motivo.focus(), ctx.aviso('Indicá el motivo.', 'mal'));
+          ok.disabled = true;
+          try {
+            const r = await api('fin/conciliacion/cambiar-medio', { method: 'POST', body: { ticket_pago_id: c.id, medio_id: sel.value, motivo: motivo.value.trim() } });
+            ctx.aviso(`La venta #${c.id_externo} pasó a ${r.medio}.`, 'ok');
+            await ctx.recargar();
+          } catch (e) { alert(e.message); ok.disabled = false; }
+        };
+        acc.replaceChildren(sel, motivo, ok, el('button', { type: 'button', textContent: 'Cancelar', onclick: inicial }));
+        sel.focus();
+      };
       const inicial = () => acc.replaceChildren(...tarjeta,
         ...(c.con_efectivo ? [el('button', { type: 'button', textContent: 'Se cobró en efectivo', onclick: () => abrir('efectivo') })] : []),
+        ...(c.marca !== 'pedidosya' ? [el('button', { type: 'button', textContent: 'Otro medio de pago…', onclick: otroMedio })] : []),
         el('button', { type: 'button', textContent: 'No va a llegar', onclick: () => abrir('no_llega') }));
       inicial();
       return el('div', { className: 'pend' },
