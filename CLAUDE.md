@@ -611,7 +611,7 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   por comprobante **y forma de pago**: con una sola forma el importe es `total`; con dos, el comprobante se repite y `subtotal` es lo
   de cada forma. Así octubre de Sorelle da 808 comprobantes y $55.200.445, como sus pantallas. Tipo: Salon/Mostrador/Delivery; mozo
   sólo el código ("Mozo 3"); forma vacía = medio "SIN NOMBRE". No trae artículos por comprobante (sólo el total por artículo del día,
-  `…/totales/articulos`) ni mesas abiertas. En la ficha de la sede: usuario (mail), clave y código del restaurante (49502), cifrados.
+  `…/totales/articulos`) ni mesas abiertas. En la ficha de la sede: usuario (mail), clave y código del restaurante (49502), cifrados. Guardar conserva campo por campo lo que no se volvió a tipear, y el usuario tiene que ser un mail (30/12/2026: la clave quedó guardada como usuario).
   **Probar conexión** (pedido de Fer, 03/11/2026): botón en la ficha de la sede, con modo API (`POST /pos/integraciones/probar`,
   sólo administrador). Prueba lo que está en la ficha sin guardar; lo que no se volvió a tipear sale de lo guardado. Maxirest: el
   login en dos pasos y las ventas de ayer ("Restaurante 49503 · …: N comprobante(s) ayer"); Fudo: el token y una venta de ayer

@@ -137,10 +137,15 @@ function leerIntegracion(b) {
   if ((i.mail && !i.password) || (!i.mail && i.password)) throw new ErrorUsuario('Cargá juntos el usuario y la clave de Maxirest.');
   return i;
 }
+// El usuario de Maxirest es un mail: así no se guarda la clave en su lugar (pasó el 30/12/2026).
+const mailMaxirest = m => { if (!/^[^@\s]+@[^@\s]+$/.test(m)) throw new ErrorUsuario('El usuario de Maxirest es el mail con el que se entra (lleva @).'); };
 // Las credenciales se cifran con la clave propia de ClauLogic y nunca se devuelven. Sin credenciales nuevas, null.
-const cifrar = i => i.sistema === 'maxirest'
-  ? (i.mail ? crypto.encrypt(JSON.stringify({ mail: i.mail, password: i.password, cliente: i.cliente || null })) : null)
-  : (i.apiKey ? crypto.encrypt(JSON.stringify({ apiKey: i.apiKey, apiSecret: i.apiSecret })) : null);
+const cifrar = i => {
+  if (i.sistema !== 'maxirest') return i.apiKey ? crypto.encrypt(JSON.stringify({ apiKey: i.apiKey, apiSecret: i.apiSecret })) : null;
+  if (!i.mail) return null;
+  mailMaxirest(i.mail);
+  return crypto.encrypt(JSON.stringify({ mail: i.mail, password: i.password, cliente: i.cliente || null }));
+};
 const faltanCredenciales = i => i.sistema === 'maxirest' ? 'El modo API necesita el usuario y la clave de Maxirest.' : 'El modo API necesita apiKey y apiSecret.';
 
 // Probar la conexión con la API del sistema de venta (botón de la ficha de la sede), con lo que está en la ficha: lo que no se
@@ -155,6 +160,7 @@ r.post('/pos/integraciones/probar', h(async (req, res) => {
   }
   const de = k => texto(b[k]) || guardadas[k] || null;
   const cred = sistema === 'maxirest' ? { mail: de('mail'), password: de('password'), cliente: de('cliente') } : { apiKey: de('apiKey'), apiSecret: de('apiSecret') };
+  if (sistema === 'maxirest' && cred.mail) mailMaxirest(cred.mail);
   if (sistema === 'maxirest' ? !cred.mail || !cred.password : !cred.apiKey || !cred.apiSecret)
     throw new ErrorUsuario(sistema === 'maxirest' ? 'Cargá el usuario y la clave de Maxirest.' : 'Cargá el apiKey y el apiSecret de Fudo.');
   try { res.json({ ok: true, ...await (sistema === 'maxirest' ? maxirest : fudo).probar(cred) }); }
@@ -213,7 +219,10 @@ r.put('/pos/integraciones/:id', h(async (req, res) => {
     i = await datosDeSede(c, i);
     // Sin credenciales nuevas se conservan las que había (no se muestran, así que no se reenvían).
     // Cambiar de sistema obliga a cargar las credenciales del nuevo (las del otro no le sirven).
-    const nuevas = cifrar(i);
+    // Campo por campo: lo que no se volvió a tipear se toma de lo guardado (como al probar la conexión).
+    const guardadas = ant.sistema === i.sistema && ant.credenciales ? JSON.parse(crypto.decrypt(ant.credenciales)) : {};
+    const campos = i.sistema === 'maxirest' ? ['mail', 'password', 'cliente'] : ['apiKey', 'apiSecret'];
+    const nuevas = campos.some(k => i[k]) ? cifrar({ sistema: i.sistema, ...Object.fromEntries(campos.map(k => [k, i[k] || guardadas[k] || null])) }) : null;
     const cred = i.modo !== 'api' ? null : nuevas || (ant.sistema === i.sistema ? ant.credenciales : null);
     if (i.modo === 'api' && !cred) throw new ErrorUsuario(faltanCredenciales(i));
     await c.query(`UPDATE pos.integracion SET nombre=$1, sistema=$2, modo=$3, almacen_id=$4, ubicacion_id=$5, activa=$6, credenciales=$7, codigo=$9,
