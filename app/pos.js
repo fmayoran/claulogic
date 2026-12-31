@@ -2293,5 +2293,5 @@ r.post('/pos/efectivo/:integracion/diferencia', h(async (req, res) => {
   res.status(201).json({ ok: true });
 }));
 
-Object.assign(r, { correrAutomaticas, reintentarArticulos, correr, vincularPedidos });
+Object.assign(r, { correrAutomaticas, reintentarArticulos, correr, vincularPedidos, importarPedidosYa });
 module.exports = r;

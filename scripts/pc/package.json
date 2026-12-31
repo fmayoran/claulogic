@@ -1,0 +1,8 @@
+{
+  "name": "claulogic-pc",
+  "private": true,
+  "description": "Interfaces de ClauLogic que corren en una PC en Argentina (PedidosYa con Chrome). npm install en esta carpeta.",
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

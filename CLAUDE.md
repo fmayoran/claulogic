@@ -1117,7 +1117,15 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   el túnel con el botón del portal): `scripts/pc/interfaces-claulogic.cmd` abre el túnel y en la misma conexión SSH corre
   `scripts/interfaces.sh` → `app/interfaces.js` en el contenedor (firmado por `sistema`): las ventas pendientes de los puntos de venta por
   API (`pos.correr`), el extracto de cada procesador con portal hasta el último día de ventas (`traerPortal`, concilia) y lo acreditado hoy
-  (parcial); muestra el resultado, la conexión termina y el túnel se cierra solo. `tunel-claulogic.cmd` queda para usar los botones de la app. Pendiente (Fer): decidir dónde va lo definitivo (la PC con una
+  (parcial); muestra el resultado, la conexión termina y el túnel se cierra solo. `tunel-claulogic.cmd` queda para usar los botones de la app.
+  **PedidosYa desde la PC** (Fer, 31/12/2026: reemplaza al marcador): PerimeterX sólo le responde a un navegador real, así que el túnel no
+  alcanza. `scripts/pc/peya.js <cuenta>` (Node + `playwright-core`, `npm install` en la carpeta de la PC; usa el Chrome instalado) abre Chrome
+  con un perfil propio por cuenta del portal (`%USERPROFILE%\.claulogic\chrome-peya-<cuenta>`, la sesión queda guardada; la primera vez o si
+  vence, se entra a mano en esa ventana), pide por SSH `interfaces.sh peya-rango <tiendas>` (del primer día sin importar de los locales de esa
+  sociedad, hasta 62 días atrás, a ayer), baja el orderDetails con el mismo `DownloadReport` del marcador desde la página del portal y lo
+  manda a `interfaces.sh peya-importar <archivo>` por la entrada: `app/interfaces.js` lo parsea como el navegador y llama a
+  `importarPedidosYa` (exportada en `pos.js`) en el local de PedidosYa con esas tiendas, como `sistema` con rol de operador en los locales
+  sólo para esto. `interfaces-claulogic.cmd` lo corre después de las ventas y Pago24, por ahora sólo con la cuenta `cortafuego`. Pendiente (Fer): decidir dónde va lo definitivo (la PC con una
   llave sólo para el túnel y una tarea programada, o un VPS chico en Argentina: la app y el relé no cambian) y usar el mismo camino para
   automatizar lo que hoy se corre a mano, como PedidosYa.
 - **Nombres de las cuentas de Pago24** (Fer, 02/12/2026): la del portal 210973 es **PAGO 24 BLUE** (antes "PAGO 24 - 210973"), con
