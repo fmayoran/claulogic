@@ -131,7 +131,7 @@ async function peyaImportar(nombre) {
   const d = salida || {}, c = d.cobros || {};
   const pr = d.principal;
   console.log(`  ${d.desde && d.hasta ? `Del ${dmy(d.desde)} al ${dmy(d.hasta)}: ` : ''}${n(d.nuevos)} nuevo(s), ${n(d.repetidos)} ya estaban`
-    + (pr ? `; ${n(pr.emparejados)} emparejado(s) con su venta del sistema${pr.pendientes ? `, ${n(pr.pendientes)} sin venta (revisalos en Ingresos)` : ''}` : '')
+    + (pr ? `; ${n(pr.emparejados)} emparejado(s) ahora con su venta del sistema${pr.ya ? `, ${n(pr.ya)} ya lo estaban` : ''}${pr.pendientes ? `, ${n(pr.pendientes)} sin venta (revisalos en Ingresos)` : ''}` : '')
     + (d.completados ? `; a ${n(d.completados)} cancelado(s) se les sumó el cargo` : '')
     + (c.procesados ? `; ${c.procesados.length} día(s) cobrado(s)` : '') + (c.revisar && c.revisar.length ? `, ${c.revisar.length} para revisar` : '') + '.');
 }
