@@ -2232,6 +2232,19 @@ r.post('/pos/efectivo/:integracion/rendir', h(async (req, res) => {
     await c.query('SELECT 1 FROM fin.cuenta WHERE id = $1 FOR UPDATE', [integ.cuenta_efectivo_id]);
     const { rows: [sd] } = await c.query('SELECT COALESCE((SELECT saldo FROM fin.saldo_cuenta WHERE cuenta_id = $1), 0)::text AS saldo', [integ.cuenta_efectivo_id]);
     const saldo = centavos(sd.saldo);
+    // Una rendición igual (mismo local, mismo importe y misma cuenta) en los últimos 15 minutos es casi siempre un doble toque o un
+    // reintento por la conexión (Fer, 31/12/2026: entraron cuatro iguales en 10 segundos). Se rechaza salvo que se confirme.
+    if (imp && !req.body.repetir) {
+      const { rows: [igual] } = await c.query(
+        `SELECT to_char(s.ocurrido_en AT TIME ZONE 'America/Argentina/Buenos_Aires', 'HH24:MI') AS hora, s.registrado_por
+           FROM fin.movimiento_tes s JOIN fin.movimiento_tes e ON e.transferencia_id = s.transferencia_id AND e.id <> s.id
+          WHERE s.cuenta_id = $1 AND s.tipo = 'transferencia' AND s.salida = $2 AND e.cuenta_id = $3::uuid
+            AND s.ocurrido_en > now() - interval '15 minutes' AND s.concepto LIKE 'Rendición de efectivo%'
+            AND NOT EXISTS (SELECT 1 FROM fin.movimiento_tes a WHERE a.anula_a = s.id)
+          ORDER BY s.ocurrido_en DESC LIMIT 1`, [integ.cuenta_efectivo_id, imp, destino]);
+      if (igual) throw Object.assign(new ErrorUsuario(`Ya se rindieron ${$p(imp)} de ${integ.nombre} a esa cuenta a las ${igual.hora}`
+        + ` (${igual.registrado_por}). Si es otra rendición, confirmala.`, 409), { repetida: true });
+    }
     if (total > saldo) {
       sobrante = total - saldo;
       if (!motivoSobrante) throw new ErrorUsuario(`Es ${$p(deCentavos(sobrante))} más de lo que ${integ.nombre} tiene a rendir: indicá de dónde viene (va como sobrante de caja).`);

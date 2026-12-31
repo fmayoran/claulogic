@@ -6,6 +6,7 @@
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 
+const _apiEnCurso = new Set();
 async function api(url, opt = {}) {
   // Toda modificación lleva cuerpo JSON, aunque sea vacío: el servidor exige JSON (es la defensa
   // contra CSRF), y un DELETE sin cuerpo no manda tipo de contenido.
@@ -13,13 +14,18 @@ async function api(url, opt = {}) {
   // Lo que guarda o procesa y tarda muestra un aviso fijo arriba (pedido de Fer, 08/11/2026: importar un archivo parecía no
   // hacer nada); opt.trabajando cambia el texto.
   const fin = modifica ? trabajando(opt.trabajando) : () => {};
+  // La misma modificación (misma ruta y mismo cuerpo) no sale dos veces mientras la primera está en curso (Fer, 31/12/2026: con la
+  // conexión lenta se tocó cuatro veces "Rendir" y entraron cuatro rendiciones).
+  const clave = modifica ? opt.method + ' ' + url + ' ' + JSON.stringify(opt.body || {}) : null;
+  if (clave && _apiEnCurso.has(clave)) { fin(); throw new Error('Ya se está procesando: esperá la respuesta antes de volver a tocar.'); }
+  if (clave) _apiEnCurso.add(clave);
   let r;
   try {
     r = await fetch('api/' + url, {
       ...opt, headers: { 'content-type': 'application/json' },
       body: opt.body ? JSON.stringify(opt.body) : modifica ? '{}' : undefined,
     });
-  } finally { fin(); }
+  } finally { fin(); if (clave) _apiEnCurso.delete(clave); }
   // Lo que no es JSON no lo contestó la app: el proxy (502/504: la app no respondió o se reinició) u otra cosa.
   const d = await r.json().catch(() => ({ ok: false, error: [502, 503, 504].includes(r.status)
     ? `El servidor no respondió (HTTP ${r.status}): puede estar reiniciándose. Probá de nuevo en un minuto.`
@@ -29,7 +35,7 @@ async function api(url, opt = {}) {
   // terminaba en "#login.html" con el mensaje, sin pedir la clave).
   if (r.status === 401 && d.sesion === false) _irAPagina('login.html');
   if (r.status === 403 && d.cambiar_clave) _irAPagina('cuenta.html');
-  if (!d.ok) { _guardando = null; throw new Error(d.error || 'Error del servidor.'); }
+  if (!d.ok) { _guardando = null; throw Object.assign(new Error(d.error || 'Error del servidor.'), { status: r.status, datos: d }); }
   if (modifica && _guardando) { sinCambios(_guardando); _guardando = null; }
   return d;
 }

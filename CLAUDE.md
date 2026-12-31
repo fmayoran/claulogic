@@ -986,7 +986,10 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
     opcional y detalle; el importe que llegó se calcula solo (días elegidos − gastos) mientras no se toque a mano, y con gastos puede ser
     cero. **Rendir más de lo pendiente** (Fer, 22/12/2026: arrastre de caja de días anteriores): el excedente se asienta como **sobrante de
     caja** en la misma rendición (`sobrante_motivo`, obligatorio; aviso al administrador si no lo cargó él) y entra todo a la caja; si pasa
-    seguido, se busca otra forma. `POST /pos/efectivo/:id/rendir` con `gastos`, en una transacción: cada gasto es un egreso de "Efectivo · <local>" con la fecha
+    seguido, se busca otra forma. **Rendición repetida** (Fer, 31/12/2026: con la conexión lenta entraron cuatro rendiciones iguales de SORELLE en
+    10 segundos, cada una con su sobrante; se anularon tres): el servidor rechaza con 409 una rendición del mismo local, importe y cuenta de
+    los últimos 15 minutos salvo `repetir: true` (la pantalla lo pregunta), el botón queda apagado hasta la respuesta, y `api()` en `comun.js`
+    no manda la misma modificación (ruta y cuerpo) mientras la anterior está en curso, en toda la app. `POST /pos/efectivo/:id/rendir` con `gastos`, en una transacción: cada gasto es un egreso de "Efectivo · <local>" con la fecha
     del último día elegido, concepto "Gasto pagado con el efectivo · <local>: <detalle>", clasificado con su rubro y el local (los rubros
     del centro van a la central por el trigger); después la transferencia de lo que llegó. Con proveedor, su comprobante X pagado
     (`armarComprobantes`, aparte: si falla, el gasto queda y la pantalla lo avisa).

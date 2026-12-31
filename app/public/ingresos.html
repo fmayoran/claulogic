@@ -1168,9 +1168,18 @@ fR.onsubmit = async e => {
   try {
     // Los días elegidos con su pendiente: el servidor reparte lo rendido entre ellos, del más viejo al más nuevo.
     const dias = rSel.filas.filter(f => f.dia).map(f => ({ dia: f.dia, importe: deCentavos(f.imp) }));
-    const d = await api(`pos/efectivo/${actual.id}/rendir`, { method: 'POST', body: { importe: fR.importe.value, fecha: fR.fecha.value, destino_id: fR.destino_id.value, gastos, dias,
+    const body = { importe: fR.importe.value, fecha: fR.fecha.value, destino_id: fR.destino_id.value, gastos, dias,
       sobrante_motivo: $('#rSobra').hidden ? null : fR.sobrante_motivo.value.trim(),
-      concepto: fR.concepto.value.trim() || (fR.concepto.placeholder.startsWith('Efectivo') ? fR.concepto.placeholder : '') } });
+      concepto: fR.concepto.value.trim() || (fR.concepto.placeholder.startsWith('Efectivo') ? fR.concepto.placeholder : '') };
+    // El botón queda apagado hasta la respuesta, y una rendición igual a otra de hace minutos se confirma (Fer, 31/12/2026).
+    const boton = fR.querySelector('button[type=submit]'); boton.disabled = true;
+    let d;
+    try { d = await api(`pos/efectivo/${actual.id}/rendir`, { method: 'POST', body, trabajando: 'Rindiendo…' }); }
+    catch (err) {
+      if (err.status !== 409) throw err;
+      if (!confirm(err.message + '\n\n¿Registrar otra rendición igual?\n\nAceptar: es otra, registrarla.\nCancelar: no registrar nada.')) { $('#dlgRendir').close(); await refrescar(); return; }
+      d = await api(`pos/efectivo/${actual.id}/rendir`, { method: 'POST', body: { ...body, repetir: true }, trabajando: 'Rindiendo…' });
+    } finally { boton.disabled = false; }
     const errs = d.comprobantes ? d.comprobantes.errores : [];
     $('#dlgRendir').close();
     msg(`Efectivo de ${actual.nombre} rendido${gastos.length ? `, con ${gastos.length} gasto(s) del local` : ''}${d.sobrante ? `, y ${pesos(d.sobrante)} de sobrante de caja` : ''}.`
@@ -1186,10 +1195,11 @@ function abrirDif(p) {
 fD.onsubmit = async e => {
   e.preventDefault();
   if (!fD.motivo.value.trim()) return msg('Indicá el motivo.', 'mal', '#msgD');
+  const boton = fD.querySelector('button[type=submit]'); if (boton.disabled) return; boton.disabled = true;
   try {
     await api(`pos/efectivo/${actual.id}/diferencia`, { method: 'POST', body: { tipo: fD.tipo.value, importe: fD.importe.value, fecha: fD.fecha.value, motivo: fD.motivo.value } });
     $('#dlgDif').close(); msg('Diferencia registrada.', 'ok'); await refrescar();
-  } catch (err) { msg(err.message, 'mal', '#msgD'); }
+  } catch (err) { msg(err.message, 'mal', '#msgD'); } finally { boton.disabled = false; }
 };
 $('#dCancelar').onclick = () => $('#dlgDif').close();
 
