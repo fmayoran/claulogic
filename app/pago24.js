@@ -19,6 +19,22 @@ const ESPERA_MS = 30000;
 const ESPERA_BUSQUEDA_MS = 120000;
 class ErrorPago24 extends Error {}
 
+// Pago24 corta las conexiones desde fuera de Argentina (desde el 30/12/2026): el portal se pide por un túnel que abre una PC en
+// Argentina (scripts/pc/tunel-claulogic.cmd, `ssh -R 8443:<portal>:443`) y que el relé del servidor (scripts/tunel_rele.js,
+// servicio claulogic-tunel) acerca al contenedor. PAGO24_TUNEL=host:puerto (por defecto 172.18.0.1:8443, el servidor visto desde
+// el contenedor); "no" para ir directo. Sólo pasa por ahí el host del portal: la PC reenvía a ése y a ningún otro.
+const HOST_TUNEL = 'traxion.telerecargas.com.ar';
+const TUNEL = process.env.PAGO24_TUNEL === 'no' ? null : (process.env.PAGO24_TUNEL || '172.18.0.1:8443');
+const despachador = (() => {
+  if (!TUNEL) return undefined;
+  const { Agent, buildConnector } = require('undici');
+  const [host, puerto] = TUNEL.split(':'), directo = buildConnector({});
+  return new Agent({ connect: (o, cb) => o.hostname === HOST_TUNEL
+    ? directo({ ...o, hostname: host, port: Number(puerto), servername: HOST_TUNEL }, cb) : directo(o, cb) });
+})();
+const porTunel = url => !!TUNEL && new URL(url).hostname === HOST_TUNEL;
+const SIN_TUNEL = 'No se pudo conectar con el portal de Pago24 por el túnel: abrilo en la PC (tunel-claulogic.cmd) y volvé a intentar.';
+
 // Lo mínimo de HTML que hace falta: atributos de una etiqueta y texto visible, sin dependencias.
 const entidades = s => s.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
   .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&');
@@ -33,13 +49,14 @@ class Sesion {
   async pedir(url, { method = 'GET', cuerpo, ajax, espera = ESPERA_MS } = {}) {
     let r;
     try {
-      r = await fetch(new URL(url, this.base), { method, redirect: 'manual', signal: AbortSignal.timeout(espera), headers: {
+      r = await fetch(new URL(url, this.base), { method, redirect: 'manual', dispatcher: despachador, signal: AbortSignal.timeout(espera), headers: {
         Accept: '*/*', 'User-Agent': 'Mozilla/5.0 (ClauLogic)',
         ...(this.cookies.size ? { Cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; ') } : {}),
         ...(cuerpo ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
         ...(ajax ? { 'X-Requested-With': ajax } : {}) }, body: cuerpo });
     } catch (e) {
-      throw new ErrorPago24(e.name === 'TimeoutError' ? 'El portal de Pago24 no respondió a tiempo.' : 'No se pudo conectar con el portal de Pago24.');
+      throw new ErrorPago24(e.name === 'TimeoutError' ? 'El portal de Pago24 no respondió a tiempo.'
+        : porTunel(new URL(url, this.base).href) ? SIN_TUNEL : 'No se pudo conectar con el portal de Pago24.');
     }
     for (const c of r.headers.getSetCookie ? r.headers.getSetCookie() : []) {
       const [par] = c.split(';'), i = par.indexOf('=');
@@ -188,9 +205,9 @@ async function extracto(cred, desde, hasta) {
   // La descarga es un archivo común (no Ajaxifier), en ISO-8859-1.
   let r;
   try {
-    r = await fetch(new URL(entidades(hExp), s.base), { signal: AbortSignal.timeout(ESPERA_BUSQUEDA_MS),
+    r = await fetch(new URL(entidades(hExp), s.base), { dispatcher: despachador, signal: AbortSignal.timeout(ESPERA_BUSQUEDA_MS),
       headers: { Accept: '*/*', 'User-Agent': 'Mozilla/5.0 (ClauLogic)', Cookie: [...s.cookies].map(([k, v]) => `${k}=${v}`).join('; ') } });
-  } catch { throw new ErrorPago24('No se pudo bajar el reporte de Pago24.'); }
+  } catch { throw new ErrorPago24(porTunel(s.base) ? SIN_TUNEL : 'No se pudo bajar el reporte de Pago24.'); }
   if (!r.ok) throw new ErrorPago24(`Pago24 respondió ${r.status} al bajar el reporte.`);
   const csv = Buffer.from(await r.arrayBuffer()).toString('latin1');
   if (!/^\s*Fecha;/i.test(csv)) throw cambio('el archivo exportado');

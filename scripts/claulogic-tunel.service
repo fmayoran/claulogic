@@ -1,0 +1,13 @@
+# Relé de los túneles de la PC de Argentina hacia la app (ver scripts/tunel_rele.js).
+# Instalar: cp scripts/claulogic-tunel.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now claulogic-tunel
+[Unit]
+Description=ClauLogic: rele de tuneles hacia la app (Pago24)
+After=network-online.target docker.service
+
+[Service]
+ExecStart=/usr/bin/node /root/claulogic/scripts/tunel_rele.js 8443
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

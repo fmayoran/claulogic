@@ -1105,6 +1105,17 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   el portal devuelve el CSV vacío sin error, así que se trae en tramos (un extracto cada uno) y se concilia al final. **Esperas**: cada pedido al portal corta a los 30 s (`ESPERA_MS`), salvo la búsqueda por fechas (extracto y operaciones) y la descarga del CSV, que esperan 2 minutos (`ESPERA_BUSQUEDA_MS`; 17/12/2026: el 16/12 la 210973 tuvo 424 líneas, la búsqueda pasó los 30 s y la automática y la manual fallaron con "no respondió a tiempo"). Pasó el 03/11/2026: la automática trajo
   noviembre con las ventas sólo hasta octubre, asentó una apertura al 31/10 y pareó cobros con ventas de otros días (se deshizo y se
   volvió a traer del 01/10). La apertura de un extracto no cuenta lo anulado: una cuenta a la que se le deshizo todo vuelve a empezar.
+- **Pago24 por un túnel desde una PC en Argentina** (31/12/2026: desde el 30/12 a las 10:00 el portal corta las conexiones de fuera de
+  Argentina, también las del servidor; desde el navegador de Fer anda). Fer no puede pedirle a Pago24 que habilite la IP, así que el servidor
+  sale al portal por su PC: `scripts/pc/tunel-claulogic.cmd` (doble clic en Windows; `ssh -N -R 8443:traxion.telerecargas.com.ar:443
+  root@72.60.166.136`, se reconecta solo) deja el túnel en 127.0.0.1:8443 del servidor; el relé `scripts/tunel_rele.js` (servicio systemd
+  **claulogic-tunel**, `scripts/claulogic-tunel.service`) lo expone en 172.18.0.1:8443, la puerta del puente de Docker, que sólo alcanzan los
+  contenedores (sin tocar sshd ni abrir puertos a internet). `pago24.js` pide ese host por ahí con un `Agent` de undici (dependencia
+  `undici` 6.29.2, la versión que trae Node 22; SNI y certificado del portal, así el túnel sólo lleva bytes cifrados); `PAGO24_TUNEL=host:puerto`
+  lo cambia y `no` va directo. Con el túnel cerrado el error dice que hay que abrirlo. **Por ahora Fer lo abre a mano antes de traer el
+  extracto** (las corridas automáticas de las 6:00 fallan si no está abierto). Pendiente (Fer): decidir dónde va lo definitivo (la PC con una
+  llave sólo para el túnel y una tarea programada, o un VPS chico en Argentina: la app y el relé no cambian) y usar el mismo camino para
+  automatizar lo que hoy se corre a mano, como PedidosYa.
 - **Nombres de las cuentas de Pago24** (Fer, 02/12/2026): la del portal 210973 es **PAGO 24 BLUE** (antes "PAGO 24 - 210973"), con
   **PAGO 24 BLUE a acreditar**; la de Acepto, **PAGO 24 ACEPTO** y **PAGO 24 ACEPTO a acreditar**. Los conceptos ya asentados conservan el nombre viejo.
 - **Pago24 con varias cuentas** (pedido de Fer, 29/11/2026; migración 20261183): CORTAFUEGO abrió "Pago24 Acepto" y lo que se cobra por
