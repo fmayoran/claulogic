@@ -1113,7 +1113,11 @@ conciliación) → 4 integración POS → 5 tablero (food cost, CMV, teórico vs
   contenedores (sin tocar sshd ni abrir puertos a internet). `pago24.js` pide ese host por ahí con un `Agent` de undici (dependencia
   `undici` 6.29.2, la versión que trae Node 22; SNI y certificado del portal, así el túnel sólo lleva bytes cifrados); `PAGO24_TUNEL=host:puerto`
   lo cambia y `no` va directo. Con el túnel cerrado el error dice que hay que abrirlo. **Por ahora Fer lo abre a mano antes de traer el
-  extracto** (las corridas automáticas de las 6:00 fallan si no está abierto). Pendiente (Fer): decidir dónde va lo definitivo (la PC con una
+  extracto** (las corridas automáticas de las 6:00 fallan si no está abierto). **Interfaces en un doble clic** (Fer, 31/12/2026: no coordinar
+  el túnel con el botón del portal): `scripts/pc/interfaces-claulogic.cmd` abre el túnel y en la misma conexión SSH corre
+  `scripts/interfaces.sh` → `app/interfaces.js` en el contenedor (firmado por `sistema`): las ventas pendientes de los puntos de venta por
+  API (`pos.correr`), el extracto de cada procesador con portal hasta el último día de ventas (`traerPortal`, concilia) y lo acreditado hoy
+  (parcial); muestra el resultado, la conexión termina y el túnel se cierra solo. `tunel-claulogic.cmd` queda para usar los botones de la app. Pendiente (Fer): decidir dónde va lo definitivo (la PC con una
   llave sólo para el túnel y una tarea programada, o un VPS chico en Argentina: la app y el relé no cambian) y usar el mismo camino para
   automatizar lo que hoy se corre a mano, como PedidosYa.
 - **Nombres de las cuentas de Pago24** (Fer, 02/12/2026): la del portal 210973 es **PAGO 24 BLUE** (antes "PAGO 24 - 210973"), con
